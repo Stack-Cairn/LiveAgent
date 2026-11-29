@@ -60,7 +60,6 @@ export {
   isSkillMentionToken,
   tokenizeUserMessage,
   type UserMessageSegment,
-  type UserMessageTokenizeOptions,
 } from "@liveagent/ui/lib/chat/userMessageText";
 
 function formatPastedTextCount(value: number) {

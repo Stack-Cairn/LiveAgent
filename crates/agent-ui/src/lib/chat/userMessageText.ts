@@ -77,7 +77,7 @@ export type UserMessageSegment =
       file: PendingUploadedFile;
     };
 
-export type UserMessageTokenizeOptions = {
+type UserMessageTokenizeOptions = {
   legacyInlineFileMentions?: boolean;
 };
 
