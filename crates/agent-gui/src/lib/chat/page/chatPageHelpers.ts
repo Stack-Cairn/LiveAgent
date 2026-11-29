@@ -11,6 +11,8 @@ export {
 } from "@liveagent/ui/lib/models/modelOptions";
 export { isAbortLikeError } from "@liveagent/ui/lib/providers/errorMessage";
 
+import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
+import { buildUserMessageDisplayText } from "@liveagent/ui/lib/chat/userMessageText";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import type { Locale } from "../../../i18n/config";
 import type { ChatHistorySummary } from "../history/chatHistory";
@@ -96,6 +98,26 @@ export function buildFallbackConversationTitle(content: string) {
   if (!singleLine) return "新对话";
   if (singleLine.length <= FALLBACK_TITLE_MAX_CHARS) return singleLine;
   return `${singleLine.slice(0, FALLBACK_TITLE_MAX_CHARS).trimEnd()}...`;
+}
+
+/**
+ * Readable text of a sent message for the fallback title and the title model:
+ * reference and mention tokens as their chip text, quotes and comment blocks
+ * dropped; the uploaded files' names when no text is left.
+ */
+export function buildTitleSourceText(
+  text: string,
+  uploadedFiles: readonly PendingUploadedFile[],
+): string {
+  return (
+    buildUserMessageDisplayText(text, uploadedFiles) ||
+    uploadedFiles.map((file) => file.fileName).join(", ")
+  );
+}
+
+/** A turn's fallback title: the conversation's first user message, else the turn's title source. */
+export function buildTurnFallbackTitle(context: Context, titleSourceText: string) {
+  return buildFallbackConversationTitle(getFirstUserMessageText(context) || titleSourceText);
 }
 
 const TRAILING_ELLIPSIS_PATTERN = /(?:\.{3}|…)$/u;

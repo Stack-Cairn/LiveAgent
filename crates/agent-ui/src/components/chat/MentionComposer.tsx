@@ -49,6 +49,7 @@ import {
 } from "@liveagent/ui/lib/chat/composerText";
 import type { ConversationReferenceInsertResult } from "@liveagent/ui/lib/chat/conversationReferenceDrag";
 import { composerBlockSeparator } from "@liveagent/ui/lib/chat/diffLineComments";
+import { mergeConversationSearch } from "@liveagent/ui/lib/chat/mentionConversationScope";
 import type { CodeMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -671,23 +672,16 @@ export const MentionComposer = memo(
         if (conversationMentionLimitReached) return [];
         const next: MentionSuggestion[] = [];
         const source = normalizedMentionQuery
-          ? [...conversationSearchResults, ...conversations]
+          ? mergeConversationSearch(
+              conversationSearchResults,
+              conversations,
+              normalizedMentionQuery,
+            )
           : conversations;
         const seen = new Set<string>();
         for (const conversation of source) {
           if (seen.has(conversation.id) || selectedConversationIds.has(conversation.id)) continue;
           seen.add(conversation.id);
-          const haystack =
-            `${conversation.title}\n${conversation.cwd ?? ""}\n${conversation.id}\n${conversation.searchPreview ?? ""}`.toLowerCase();
-          const isServerMatch = conversationSearchResults.some(
-            (result) => result.id === conversation.id,
-          );
-          if (
-            normalizedMentionQuery &&
-            !isServerMatch &&
-            !haystack.includes(normalizedMentionQuery)
-          )
-            continue;
           next.push({ type: "conversation", conversation });
           if (next.length >= MAX_SUGGESTIONS) break;
         }

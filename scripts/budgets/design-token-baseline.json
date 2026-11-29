@@ -27,7 +27,7 @@
     },
     "crates/agent-ui/src/components/chat/mentionChipStyles.ts": {
       "color-literal": 1,
-      "palette-color": 34,
+      "palette-color": 33,
       "arbitrary-color": 1
     },
     "crates/agent-ui/src/components/chat/MentionComposer.tsx": {

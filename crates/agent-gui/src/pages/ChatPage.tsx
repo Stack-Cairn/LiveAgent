@@ -62,6 +62,7 @@ import type {
   ComposerTurnCommand,
 } from "@liveagent/ui/lib/chat/composerCommands";
 import { searchMentionConversations } from "@liveagent/ui/lib/chat/conversationSearch";
+import { mentionableSidebarConversations } from "@liveagent/ui/lib/chat/mentionConversationScope";
 import { rememberSshHostNames } from "@liveagent/ui/lib/chat/sshManagerDisplay";
 import { nextThinkingLevel } from "@liveagent/ui/lib/chat/thinkingLevels";
 import { useChangedFilesActions } from "@liveagent/ui/lib/chat/useChangedFilesActions";
@@ -186,6 +187,7 @@ import { tauriGitClient } from "../lib/git/tauriGitClient";
 import { isKBrainBackendEnabled, isKBrainBrowserHost } from "../lib/host";
 import { useKBrainCatalogSettings } from "../lib/kbrain/catalog";
 import { createKBrainClient } from "../lib/kbrain/client";
+import { useKBrainConversationReferencesSupported } from "../lib/kbrain/conversationReferences";
 import {
   createKBrainFolderTrustClient,
   subscribeKBrainFolderTrustChanged,
@@ -552,18 +554,10 @@ function ChatPageContent(props: ChatPageProps) {
   // render needs (draft detection, pending-item effect, workspace root).
   const historyItems = useSidebarSelector(sidebarStore, selectConversations);
   const mentionableConversations = useMemo(
-    () =>
-      historyItems
-        .filter((item) => !item.isPending)
-        .map(({ id, title, cwd, updatedAt, messageCount }) => ({
-          id,
-          title,
-          cwd,
-          updatedAt,
-          messageCount,
-        })),
+    () => mentionableSidebarConversations(historyItems),
     [historyItems],
   );
+  const conversationReferencesSupported = useKBrainConversationReferencesSupported();
   const sidebarConversationsById = useSidebarSelector(sidebarStore, (s) => s.byId);
   const {
     canShareHistory,
@@ -2635,6 +2629,7 @@ function ChatPageContent(props: ChatPageProps) {
         enabledSkills: enabledComposerSkills,
         mentionableConversations,
         searchMentionableConversations,
+        conversationReferencesSupported,
         mentionApps,
         executionMode: settings.system.executionMode,
         hasModels,
@@ -2687,6 +2682,7 @@ function ChatPageContent(props: ChatPageProps) {
     }),
     [
       composerCommandHost,
+      conversationReferencesSupported,
       currentConversationWorkspaceRoot,
       currentModelContextWindow,
       currentModelLabel,
@@ -3894,6 +3890,7 @@ function ChatPageContent(props: ChatPageProps) {
             currentConversationId: conversationId,
             currentWorkdir: workspaceRoot ?? "",
           }),
+        conversationReferencesSupported,
         mentionApps,
         executionMode: settings.system.executionMode,
         hasModels,

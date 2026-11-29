@@ -118,7 +118,18 @@ export function startConversationTitleJob(params: StartConversationTitleJobParam
   })
     .then((assistant) => normalizeGeneratedConversationTitle(assistantMessageToText(assistant)))
     .then((title) => title || null)
-    .catch(() => null);
+    .catch((error: unknown) => {
+      // An aborted turn cancels its title job on purpose; anything else is a
+      // real generation failure the fallback title silently replaces.
+      const aborted = signal.aborted || (error instanceof Error && error.name === "AbortError");
+      if (!aborted) {
+        console.warn("conversation title generation failed", {
+          conversationId,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+      return null;
+    });
 
   titleJobRef.current = {
     conversationId,
