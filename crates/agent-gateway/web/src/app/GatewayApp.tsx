@@ -510,7 +510,6 @@ function useGatewayAppController({ token, clearSession }: GatewaySession) {
     () =>
       [...sidebarConversationsById.values()]
         .filter((item) => !item.isPending)
-        .sort((a, b) => b.updatedAt - a.updatedAt)
         .map(({ id, title, cwd, updatedAt, messageCount }) => ({
           id,
           title,

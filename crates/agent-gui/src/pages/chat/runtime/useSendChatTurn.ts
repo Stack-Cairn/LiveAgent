@@ -51,9 +51,9 @@ import { createTurnCancellation } from "../../../lib/chat/conversation/turnCance
 import type { ChatHistorySummary } from "../../../lib/chat/history/chatHistory";
 import {
   BRANCH_CONVERSATION_DEFAULT_TITLE,
-  buildFallbackConversationTitle,
+  buildTitleSourceText,
+  buildTurnFallbackTitle,
   createPendingHistoryItem,
-  getFirstUserMessageText,
   isAbortLikeError,
 } from "../../../lib/chat/page/chatPageHelpers";
 import { skillMentionInjection } from "../../../lib/chat/skills/mentionInjection";
@@ -629,7 +629,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     const content =
       typeof pendingUserMessage.content === "string" ? pendingUserMessage.content : "";
 
-    const titleSourceText = text || uploadedFiles.map((file) => file.fileName).join(", ");
+    const titleSourceText = buildTitleSourceText(text, uploadedFiles);
 
     const sessionId = runtimeEntry.sessionId;
     const createdAt = runtimeEntry.createdAt;
@@ -677,9 +677,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       existingHistoryItem &&
       (!existingHistoryItem.isPending || existingHistoryItem.title !== pendingConversationTitle)
         ? existingHistoryItem.title
-        : buildFallbackConversationTitle(
-            getFirstUserMessageText(buildRequestContext(baseConversationState)) || titleSourceText,
-          );
+        : buildTurnFallbackTitle(buildRequestContext(baseConversationState), titleSourceText);
 
     let titlePromise: Promise<string | null> | null = null;
     if (isFirstTurn || isBranchDefaultTitle) {

@@ -73,6 +73,7 @@ import {
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import { nextComposerPermissionMode } from "@liveagent/ui/lib/chat/permissionModes";
 import { readSendShortcut } from "@liveagent/ui/lib/chat/sendShortcut";
+import { useConversationMentions } from "@liveagent/ui/lib/chat/useConversationMentions";
 import {
   clearActiveWorkspacePathDrag,
   getActiveWorkspacePathDrag,
@@ -307,6 +308,11 @@ export type ChatComposerBarProps = {
   mentionableConversations?: MentionComposerConversation[];
   /** Searches all persisted conversations beyond the sidebar's loaded page. */
   searchMentionableConversations?: (query: string) => Promise<MentionComposerConversation[]>;
+  /**
+   * 后端能读取被引用的会话（K-brain capability conversation_references）。缺省 false：
+   * “@ → 会话”、粘贴和拖入的会话引用都按不可用处理。
+   */
+  conversationReferencesSupported?: boolean;
   /** @ 弹层的应用候选（computer use 目标）；由宿主门控，缺省不显示。 */
   mentionApps?: MentionComposerApp[];
   /** “/”指令宿主；缺省时输入框只有 Skill 弹层，没有指令。 */
@@ -434,8 +440,6 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     inputPlaceholder,
     workdir,
     enabledSkills,
-    mentionableConversations = [],
-    searchMentionableConversations,
     mentionApps,
     commandHost,
     executionMode,
@@ -585,6 +589,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
   const isAgentMode = isAgentExecutionMode(executionMode);
   const uploadDisabled =
     isInputDisabled || stt.active || isUploadingFiles || !isAgentMode || !workdir;
+  const conversationMentions = useConversationMentions(props, isAgentMode);
   const controlsDisabled = isInputDisabled || stt.active;
   // /model 无参数时打开模型弹层：弹层开关在这里受控，宿主没提供
   // openModelPicker 时由本组件补上。
@@ -643,7 +648,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     focusComposer: () => composerRef.current?.focus(),
     openModelPicker: modelPickerAvailable ? () => setModelPickerOpen(true) : undefined,
   });
-  const canDropConversationReference = isAgentMode && !controlsDisabled && !hidden;
+  const canDropConversationReference = conversationMentions.enabled && !controlsDisabled && !hidden;
   // "+"菜单不只有上传:plan 开关不依赖 workdir/上传状态,菜单触发键只按
   // 最宽松的可用项禁用,各菜单项再单独按自身前置条件禁用。
   const composerAddMenuDisabled = isAgentMode ? controlsDisabled : uploadDisabled;
@@ -1736,15 +1741,9 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 disabled={isInputDisabled || stt.active}
                 workdir={workdir}
                 enabledSkills={enabledSkills}
-                conversationMentionsEnabled={isAgentExecutionMode(executionMode)}
-                conversations={
-                  isAgentExecutionMode(executionMode)
-                    ? mentionableConversations.filter((item) => item.id !== conversationId)
-                    : []
-                }
-                searchConversations={
-                  isAgentExecutionMode(executionMode) ? searchMentionableConversations : undefined
-                }
+                conversationMentionsEnabled={conversationMentions.enabled}
+                conversations={conversationMentions.conversations}
+                searchConversations={conversationMentions.search}
                 currentConversationId={conversationId}
                 mentionApps={mentionApps}
                 commandHost={effectiveCommandHost}

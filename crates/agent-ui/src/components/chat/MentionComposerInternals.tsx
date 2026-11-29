@@ -1151,13 +1151,6 @@ export function createSkillMentionIcon() {
   return createMentionIcon(SKILL_ICON_SVG_MARKUP);
 }
 
-const CONVERSATION_ICON_SVG =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z"/><path d="M8 8h8M8 12h5"/></svg>';
-
-export function createConversationMentionIcon() {
-  return createMentionIcon(CONVERSATION_ICON_SVG);
-}
-
 /**
  * 应用 chip 的图标：优先从注册表取真实 logo（<img>），查不到回退通用
  * 占位 SVG。图标只作为子元素存在——序列化读的是 chip 属性，data URL
@@ -1640,10 +1633,14 @@ export function createConversationMentionChip(
     chip.setAttribute(CONVERSATION_MENTION_UPDATED_AT_ATTR, String(conversation.updatedAt));
   }
   chip.contentEditable = "false";
-  chip.className = mentionChipClassName("conversation", { selectable: false });
+  // 编辑器 overflow-x-hidden 且 chip 不换行：限宽到当前行并省略。预留的 0.5rem 是编辑器里
+  // chip 的实际外边距：起始 mx-0.5（0.125rem）+ 编辑器的 [&_.mention-chip]:me-1.5（0.375rem）。
+  chip.className = `${mentionChipClassName("conversation", { selectable: false })} max-w-[calc(100%_-_0.5rem)]`;
   chip.title = conversation.cwd ? `${conversation.title}\n${conversation.cwd}` : conversation.title;
-  chip.appendChild(createConversationMentionIcon());
-  chip.appendChild(document.createTextNode(conversation.title));
+  const label = document.createElement("span");
+  label.className = "min-w-0 truncate";
+  label.textContent = conversation.title;
+  chip.appendChild(label);
   return chip;
 }
 

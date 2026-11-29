@@ -3,9 +3,11 @@ import {
   type ChatHistorySearchResponse,
   searchChatHistory,
 } from "@liveagent/ui/lib/chat/historySearch";
-import { memorySearch } from "@liveagent/ui/lib/memory/api";
+import { scopeMentionConversations } from "@liveagent/ui/lib/chat/mentionConversationScope";
 
 const HISTORY_SEARCH_FETCH_LIMIT = 80;
+/** The largest page K-brain's history search accepts. */
+const MENTION_SEARCH_FETCH_LIMIT = 200;
 const HISTORY_SEARCH_RESULT_LIMIT = 30;
 
 function normalizePreview(value: string) {
@@ -89,14 +91,22 @@ export async function searchMentionConversations(params: {
   const query = params.query.trim();
   if (!query) return [];
 
-  const response = await memorySearch({
+  // The history search is the one K-brain answers; memory_search with
+  // includeHistory is refused there ("history_search_required"). It cannot
+  // filter by workspace, so ask for the most it returns and filter here.
+  const response = await searchChatHistory({
     query,
-    includeHistory: true,
-    limit: HISTORY_SEARCH_FETCH_LIMIT,
+    limit: MENTION_SEARCH_FETCH_LIMIT,
   });
-  return normalizeHistoryMatches(response.historyMatches ?? [], {
+  // Deduplicate every fetched match first so the workspace filter runs before
+  // the result limit, then keep the same scope and order as the "@" list.
+  const matches = normalizeHistoryMatches(response.matches ?? [], {
     currentWorkdir: params.currentWorkdir,
     excludeConversationId: params.currentConversationId,
-    limit: params.limit,
+    limit: MENTION_SEARCH_FETCH_LIMIT,
   });
+  return scopeMentionConversations(matches, {
+    currentConversationId: params.currentConversationId,
+    currentWorkdir: params.currentWorkdir,
+  }).slice(0, Math.max(1, params.limit ?? HISTORY_SEARCH_RESULT_LIMIT));
 }

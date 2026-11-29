@@ -8,6 +8,7 @@ import {
   type McpElicitationContent,
   type McpElicitationSubmitOutcome,
 } from "@liveagent/ui/lib/chat/mcpElicitation";
+import { KBRAIN_CONVERSATION_REFERENCES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
   hasFrozenCapability,
   type KBrainHealth,
@@ -735,8 +736,9 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
 
   /**
    * Run options with review_scope "per_run" when the backend reviews per permission mode, and
-   * without mcp_elicitation when the backend cannot relay form elicitations, and without
-   * html_previews when it cannot save previews.
+   * without mcp_elicitation when the backend cannot relay form elicitations, without
+   * html_previews when it cannot save previews, and without referenced_conversations when it
+   * cannot read referenced conversations.
    */
   async function scopedRunOptions<T extends KBrainRunOptions | undefined>(
     options: T,
@@ -760,6 +762,13 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       !(health && hasFrozenCapability(health, KBRAIN_HTML_PREVIEWS_CAPABILITY))
     ) {
       const { html_previews: _unsupported, ...rest } = scoped;
+      scoped = rest;
+    }
+    if (
+      scoped.referenced_conversations &&
+      !(health && hasFrozenCapability(health, KBRAIN_CONVERSATION_REFERENCES_CAPABILITY))
+    ) {
+      const { referenced_conversations: _unsupported, ...rest } = scoped;
       scoped = rest;
     }
     return scoped as T;

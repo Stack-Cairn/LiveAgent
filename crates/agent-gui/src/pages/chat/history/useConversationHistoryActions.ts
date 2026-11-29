@@ -3,6 +3,7 @@ import type { ConversationOpenRequest } from "@liveagent/ui/lib/sidebar/openCont
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useRef } from "react";
 import {
+  buildRequestContext,
   type ConversationViewState,
   createConversationStateFromContext,
   createTranscriptProjection,
@@ -23,6 +24,7 @@ import {
   replaceChatHistoryFromMessage,
 } from "../../../lib/chat/history/chatHistory";
 import {
+  buildFallbackConversationTitle,
   createConversationIdentity,
   isAutoConversationTitle,
   waitForTitleLookahead,
@@ -32,6 +34,10 @@ import {
   hasUnacceptedKBrainInput,
   mergeUnacceptedKBrainInputs,
 } from "../../../lib/kbrain/historySync";
+import {
+  buildKBrainSessionFallbackTitle,
+  kbrainPromptText,
+} from "../../../lib/kbrain/sessionTitle";
 import { getProviderRuntimeBackend } from "../../../lib/providers/runtime/providerRuntimeConfig";
 import { type SelectedModel, serializeSelectedModelJson } from "../../../lib/settings";
 import type { ConversationHydrationStore } from "../conversations/conversationHydrationStore";
@@ -41,6 +47,11 @@ import {
   pruneIdleConversationRuntimeCaches,
   setConversationRuntimeCacheEntry,
 } from "../runtime/chatPageRuntime";
+import {
+  type ConversationTitleSyncRegistry,
+  createConversationTitleSyncRegistry,
+  createKBrainTitleSyncAttempt,
+} from "../runtime/conversationTitleSync";
 import { resolvePersistedConversationModelSelection } from "../runtime/modelSelection";
 
 type TitleJobRefValue = {
@@ -194,6 +205,12 @@ export function useConversationHistoryActions(params: UseConversationHistoryActi
   } = params;
 
   const earlierPageLoadsRef = useRef(new Map<string, Promise<void>>());
+  // One generated-title retry loop per conversation (K-brain only).
+  const titleSyncRef = useRef<ConversationTitleSyncRegistry | null>(null);
+  const getTitleSync = () => {
+    if (!titleSyncRef.current) titleSyncRef.current = createConversationTitleSyncRegistry();
+    return titleSyncRef.current;
+  };
   const backgroundHydrationRef = useRef(new Map<string, Promise<void>>());
   const idleReloadsRef = useRef(
     new Map<
@@ -677,6 +694,7 @@ export function useConversationHistoryActions(params: UseConversationHistoryActi
   // IPC delete); this evicts local caches and replaces the visible
   // conversation with a blank one when the deleted one was open.
   function cleanupDeletedConversation(id: string) {
+    getTitleSync().cancel(id);
     clearUnacceptedKBrainInputs(id);
     conversationPersistenceCursorRef.current.delete(id);
     conversationRuntimeCacheRef.current.delete(id);
@@ -808,6 +826,59 @@ export function useConversationHistoryActions(params: UseConversationHistoryActi
     if (!titlePromise) return stampedState;
 
     const initialStoredTitle = titleToStore;
+    if (getProviderRuntimeBackend() === "kbrain") {
+      // K-brain persists messages itself, so the local summary above has not
+      // saved the title. K-brain rejects the rename until the session exists
+      // and is idle; the loop retries until it lands and stops on a manual
+      // rename, deletion or the cap. Each later persist of the same title job
+      // (turn end, stop, error) wakes it for an immediate attempt.
+      //
+      // Until then a history sync shows K-brain's own title, derived from the
+      // first prompt as sent (the same text runKBrainConversationTurn sends:
+      // reference tokens, attachment instructions). It must count as automatic,
+      // and when generation fails the readable fallback replaces it unless it
+      // already is that fallback (plain text without tokens or attachments).
+      const firstPrompt = kbrainPromptText(
+        buildRequestContext(state, { includeUploadedFilesMetadata: true }).messages.find(
+          (message) => message.role === "user",
+        ),
+      );
+      const readableFallbackTitle =
+        fallbackTitle !== buildFallbackConversationTitle(firstPrompt) ? fallbackTitle : null;
+      getTitleSync().schedule(
+        conversationId,
+        titlePromise,
+        createKBrainTitleSyncAttempt({
+          conversationId,
+          titlePromise,
+          automaticTitles: [
+            initialStoredTitle,
+            fallbackTitle,
+            pendingConversationTitle,
+            buildKBrainSessionFallbackTitle(firstPrompt),
+          ],
+          readableFallbackTitle,
+          sidebarStore,
+          isConversationRunning,
+          markLocalHistorySnapshotSynced,
+          renameChatHistory,
+        }),
+      );
+      // The job itself is over once its title settles; a later first-turn job
+      // must not wait for the K-brain write.
+      void titlePromise
+        .catch(() => null)
+        .finally(() => {
+          if (
+            titleJobRef.current?.conversationId === conversationId &&
+            titleJobRef.current.promise === titlePromise
+          ) {
+            titleJobRef.current = null;
+          }
+        });
+      return stampedState;
+    }
+
     void titlePromise
       .then(async (resolvedTitle) => {
         if (!resolvedTitle) return;

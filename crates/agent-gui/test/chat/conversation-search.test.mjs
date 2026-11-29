@@ -3,21 +3,22 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
-test("conversation mention search uses complete indexed history, deduplicates, and ranks cwd", async () => {
+test("conversation mention search uses complete indexed history, deduplicates, and keeps the current workspace newest first", async () => {
   const calls = [];
   const { searchMentionConversations } = createTsModuleLoader({
     mocks: {
-      "@liveagent/ui/lib/chat/historySearch": {
-        async searchChatHistory() {
-          throw new Error("mention search must not use global navigation search");
+      // K-brain refuses memory_search with includeHistory, so the "@" search
+      // goes through the history search it does answer.
+      "@liveagent/ui/lib/memory/api": {
+        async memorySearch() {
+          throw new Error("mention search must not use memory_search: K-brain refuses it");
         },
       },
-      "@liveagent/ui/lib/memory/api": {
-        async memorySearch(args) {
+      "@liveagent/ui/lib/chat/historySearch": {
+        async searchChatHistory(args) {
           calls.push(args);
           return {
-            matches: [],
-            historyMatches: [
+            matches: [
               {
                 conversationId: "other-project",
                 title: "Remote match",
@@ -50,6 +51,14 @@ test("conversation mention search uses complete indexed history, deduplicates, a
                 score: 100,
                 updatedAt: 40,
               },
+              {
+                conversationId: "same-project-newer",
+                title: "Newer local match",
+                cwd: "/repo/a/",
+                snippet: "newer local excerpt",
+                score: 1,
+                updatedAt: 25,
+              },
             ],
           };
         },
@@ -63,13 +72,64 @@ test("conversation mention search uses complete indexed history, deduplicates, a
     currentWorkdir: "/repo/a",
   });
 
-  assert.deepEqual(calls, [{ query: "login issue", includeHistory: true, limit: 80 }]);
+  assert.deepEqual(calls, [{ query: "login issue", limit: 200 }]);
   assert.deepEqual(
     results.map((result) => result.id),
-    ["same-project", "other-project"],
+    ["same-project-newer", "same-project"],
   );
-  assert.equal(results[0].searchPreview, "better local excerpt");
-  assert.equal(results[1].searchPreview, "remote excerpt");
+  assert.equal(results[0].searchPreview, "newer local excerpt");
+  assert.equal(results[1].searchPreview, "better local excerpt");
+});
+
+test("conversation mention search filters the workspace before applying the result limit", async () => {
+  const { searchMentionConversations } = createTsModuleLoader({
+    mocks: {
+      "@liveagent/ui/lib/memory/api": {
+        async memorySearch() {
+          throw new Error("mention search must not use memory_search: K-brain refuses it");
+        },
+      },
+      "@liveagent/ui/lib/chat/historySearch": {
+        async searchChatHistory() {
+          return {
+            matches: [
+              ...Array.from({ length: 40 }, (_, index) => ({
+                conversationId: `other-${index}`,
+                title: `Other ${index}`,
+                cwd: "/repo/b",
+                snippet: "other workspace",
+                score: 100,
+                updatedAt: 1000 + index,
+              })),
+              {
+                conversationId: "same-project",
+                title: "Local match",
+                cwd: "/repo/a",
+                snippet: "local excerpt",
+                score: 1,
+                updatedAt: 1,
+              },
+            ],
+          };
+        },
+      },
+    },
+  }).loadModule("@liveagent/ui/lib/chat/conversationSearch");
+
+  assert.deepEqual(
+    (
+      await searchMentionConversations({
+        query: "match",
+        currentConversationId: "current",
+        currentWorkdir: "/repo/a",
+      })
+    ).map((result) => result.id),
+    ["same-project"],
+  );
+  assert.deepEqual(
+    await searchMentionConversations({ query: "match", currentConversationId: "current" }),
+    [],
+  );
 });
 
 test("conversation mention search skips the backend for an empty query", async () => {
@@ -78,7 +138,8 @@ test("conversation mention search skips the backend for an empty query", async (
     mocks: {
       "@liveagent/ui/lib/chat/historySearch": {
         async searchChatHistory() {
-          throw new Error("empty mention search must not use global navigation search");
+          calls += 1;
+          return { matches: [] };
         },
       },
       "@liveagent/ui/lib/memory/api": {

@@ -213,7 +213,9 @@ test("the chip shows the real app logo via the icon registry, never via DOM attr
 
 test("user bubbles tokenize app mention tokens back into chips", () => {
   const bubble = source(agentUiRoot, "lib/chat/userMessageContent.tsx");
-  assert.match(bubble, /\{ type: "app"; app: AppDisplayReference \}/);
+  // The tokenizer lives in the React-free module the bubble imports.
+  const tokenizer = source(agentUiRoot, "lib/chat/userMessageText.ts");
+  assert.match(tokenizer, /\{ type: "app"; app: AppDisplayReference \}/);
   assert.match(bubble, /<AppMentionChip key=\{key\} app=\{part\.app\} \/>/);
   assert.match(bubble, /useAppMentionIcon\(app\)/);
   // hasChip 少了 app 臂时，纯 app 提及的消息会整体走无 chip 快捷路径。
@@ -225,8 +227,8 @@ test("user bubbles tokenize app mention tokens back into chips", () => {
       .replace(/\(text: string, index: number\)/g, "(text, index)")
       .replace(/ satisfies AppDisplayReference/g, "");
   const helpers = [
-    stripTypes(extractFunction(bubble, "isTokenBoundary")),
-    stripTypes(extractFunction(bubble, "inlineAppReferenceAt")),
+    stripTypes(extractFunction(tokenizer, "isTokenBoundary")),
+    stripTypes(extractFunction(tokenizer, "inlineAppReferenceAt")),
   ].join("\n");
   const inlineAppReferenceAt = new Function(`${helpers}; return inlineAppReferenceAt;`)();
   assert.deepEqual(inlineAppReferenceAt('app "Safari" (com.apple.Safari)', 0)?.app, {

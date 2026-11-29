@@ -14,6 +14,9 @@ export type ConversationMentionReference = {
 
 export const MAX_CONVERSATION_MENTION_REFERENCES = 3;
 
+/** K-brain /v1/health capability for run option referenced_conversations (ReadConversation). */
+export const KBRAIN_CONVERSATION_REFERENCES_CAPABILITY = "conversation_references";
+
 export const MARKDOWN_REFERENCE_PATTERN = /\[((?:\\.|[^\]\\\r\n])+)]\((<[^>\r\n]+>|[^)\r\n]+)\)/g;
 
 function trimUnicodeWhitespace(value: string) {

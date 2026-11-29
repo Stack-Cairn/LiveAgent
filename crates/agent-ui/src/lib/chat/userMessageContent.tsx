@@ -1,12 +1,7 @@
 import { openUrl } from "@liveagent/app/shims/tauriOpener";
 import { getFileTypeIcon } from "@liveagent/ui/components/chat/fileTypeIcons";
 import { mentionChipClassName } from "@liveagent/ui/components/chat/mentionChipStyles";
-import {
-  AppWindow,
-  MessageSquareText,
-  SkillIcon,
-  Terminal,
-} from "@liveagent/ui/components/IconSet";
+import { AppWindow, SkillIcon, Terminal } from "@liveagent/ui/components/IconSet";
 import { floatingSurfaceClassName } from "@liveagent/ui/components/ui/menu-surface";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { useAppMentionIcon } from "@liveagent/ui/lib/chat/appMentionIcons";
@@ -21,20 +16,21 @@ import {
   type FileMentionReference,
   fileMentionDisplayName,
   fileMentionTitle,
-  MARKDOWN_REFERENCE_PATTERN,
-  normalizeMarkdownReferenceDestination,
-  normalizeMentionPath,
-  parseFileMentionPath,
-  parseMarkdownCodeMentionReference,
-  parseMarkdownConversationMentionReference,
-  parseMarkdownFileMentionReference,
-  unescapeMarkdownReferenceLabel,
 } from "@liveagent/ui/lib/chat/mentionReferences";
-import {
-  type PastedTextDisplayReference,
-  type PendingUploadedFile,
-  parsePastedTextDisplayReferences,
+import type {
+  PastedTextDisplayReference,
+  PendingUploadedFile,
 } from "@liveagent/ui/lib/chat/uploadedFiles";
+import {
+  type AppDisplayReference,
+  type CommitDetailsLoader,
+  type CommitDisplayReference,
+  type GitFileDisplayReference,
+  normalizeCommitDisplayReference,
+  normalizeGitFileDisplayReference,
+  tokenizeUserMessage,
+  type UserMessageSegment,
+} from "@liveagent/ui/lib/chat/userMessageText";
 import { stripMarkdownCitationMarkers } from "@liveagent/ui/lib/markdownCitations";
 import {
   cachedDateTimeFormat,
@@ -55,512 +51,16 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-const COMMON_SKILL_MENTION_ENV_VARS = new Set([
-  "PATH",
-  "HOME",
-  "USER",
-  "SHELL",
-  "PWD",
-  "TMPDIR",
-  "TEMP",
-  "TMP",
-  "LANG",
-  "TERM",
-  "XDG_CONFIG_HOME",
-]);
-
-function isSkillMentionName(value: string) {
-  return /^[A-Za-z0-9_:-]+$/.test(value);
-}
-
-function isCommonSkillMentionEnvVar(name: string) {
-  const upper = name.toUpperCase();
-  return (
-    COMMON_SKILL_MENTION_ENV_VARS.has(upper) ||
-    (upper.endsWith(":") && COMMON_SKILL_MENTION_ENV_VARS.has(upper.slice(0, -1)))
-  );
-}
-
-export function isSkillMentionToken(token: string) {
-  if (!token.startsWith("/")) return false;
-  const name = token.slice(1);
-  return Boolean(name) && isSkillMentionName(name) && !isCommonSkillMentionEnvVar(name);
-}
-
-export type UserMessageSegment =
-  | { type: "text"; value: string }
-  | { type: "mention"; reference: FileMentionReference }
-  | { type: "skill"; name: string }
-  | { type: "command"; name: string }
-  | { type: "app"; app: AppDisplayReference }
-  | { type: "commit"; commit: CommitDisplayReference }
-  | { type: "gitFile"; file: GitFileDisplayReference }
-  | { type: "codeRef"; reference: CodeMentionReference }
-  | { type: "conversation"; reference: ConversationMentionReference }
-  | {
-      type: "pastedText";
-      reference: PastedTextDisplayReference;
-      file: PendingUploadedFile;
-    };
-
-export type UserMessageTokenizeOptions = {
-  legacyInlineFileMentions?: boolean;
-};
-
-export type CommitDisplayReference = {
-  sha: string;
-  shortSha: string;
-  subject: string;
-  body?: string;
-  authorName?: string;
-  authorEmail?: string;
-  authorDate?: string;
-  fileCount?: number;
-  filesChanged?: number;
-  insertions?: number;
-  deletions?: number;
-  stat?: string;
-  remoteName?: string;
-  remoteUrl?: string;
-  githubUrl?: string;
-};
-
-export type GitFileDisplayReference = {
-  path: string;
-  oldPath?: string;
-  status?: string;
-  commitSha: string;
-  shortSha: string;
-  refName: string;
-  remoteName?: string;
-  remoteUrl?: string;
-  githubUrl?: string;
-};
-
-/** 应用提及（computer use 目标）。身份按内容分类：带路径分隔符判 path，
- *  否则判 bundle id——与 formatAppMentionToken 的序列化取向互逆。 */
-export type AppDisplayReference = {
-  name: string;
-  bundleId?: string;
-  path?: string;
-};
-
-export type CommitDetailsLoader = (
-  commit: CommitDisplayReference,
-) => Promise<CommitDisplayReference | null | undefined>;
-
-function pushTextSegment(segments: UserMessageSegment[], value: string) {
-  if (!value) return;
-  const last = segments[segments.length - 1];
-  if (last?.type === "text") {
-    last.value += value;
-    return;
-  }
-  segments.push({ type: "text", value });
-}
-
-function appendSegments(segments: UserMessageSegment[], incoming: UserMessageSegment[]) {
-  for (const segment of incoming) {
-    if (segment.type === "text") {
-      pushTextSegment(segments, segment.value);
-    } else {
-      segments.push(segment);
-    }
-  }
-}
-
-function normalizeReferencePath(value: string) {
-  return normalizeMentionPath(value);
-}
-
-function isGitHubHttpUrl(url: URL) {
-  return (
-    (url.protocol === "https:" || url.protocol === "http:") &&
-    ["github.com", "www.github.com"].includes(url.hostname.toLowerCase())
-  );
-}
-
-export function extractGitHubCommitSha(value: string) {
-  try {
-    const url = new URL(value);
-    if (!isGitHubHttpUrl(url)) return "";
-    const parts = url.pathname.split("/").filter(Boolean);
-    const commitIndex = parts.findIndex((part) => part.toLowerCase() === "commit");
-    const sha = commitIndex >= 0 ? (parts[commitIndex + 1] ?? "") : "";
-    return /^[0-9a-f]{7,40}$/i.test(sha) ? sha : "";
-  } catch {
-    return "";
-  }
-}
-
-export function buildGitHubCommitUrl(remoteUrl: string, sha: string) {
-  const value = remoteUrl.trim();
-  const commitSha = sha.trim();
-  if (!value || !commitSha) return "";
-  const sshMatch = /^git@github\.com:([^/\s]+)\/(.+?)(?:\.git)?$/i.exec(value);
-  if (sshMatch?.[1] && sshMatch[2]) {
-    return `https://github.com/${sshMatch[1]}/${sshMatch[2].replace(/\.git$/i, "")}/commit/${commitSha}`;
-  }
-  try {
-    const url = new URL(value);
-    if (!["github.com", "www.github.com"].includes(url.hostname.toLowerCase())) return "";
-    const parts = url.pathname
-      .replace(/^\/+|\/+$/g, "")
-      .split("/")
-      .filter(Boolean);
-    if (parts.length < 2) return "";
-    const owner = parts[0];
-    const repo = parts[1].replace(/\.git$/i, "");
-    return owner && repo ? `https://github.com/${owner}/${repo}/commit/${commitSha}` : "";
-  } catch {
-    return "";
-  }
-}
-
-export function extractGitHubFileReference(value: string) {
-  try {
-    const url = new URL(value);
-    if (!isGitHubHttpUrl(url)) return null;
-    const parts = url.pathname.split("/").filter(Boolean);
-    const blobIndex = parts.findIndex((part) => part.toLowerCase() === "blob");
-    const ref = blobIndex >= 0 ? (parts[blobIndex + 1] ?? "") : "";
-    const pathParts = blobIndex >= 0 ? parts.slice(blobIndex + 2) : [];
-    if (!ref || pathParts.length === 0) return null;
-    return {
-      ref,
-      path: pathParts.map((part) => decodeURIComponent(part)).join("/"),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function markdownCommitReference(
-  label: string,
-  rawDestination: string,
-): CommitDisplayReference | null {
-  const normalizedLabel = unescapeMarkdownReferenceLabel(label.trim());
-  const match = /^commit\s+([0-9a-f]{7,40})(?::\s*(.*))?$/i.exec(normalizedLabel);
-  if (!match) return null;
-
-  const shortSha = match[1] ?? "";
-  const subject = (match[2] ?? "").trim();
-  const destination = normalizeMarkdownReferenceDestination(rawDestination);
-  const githubSha = extractGitHubCommitSha(destination);
-  return {
-    sha: githubSha || shortSha,
-    shortSha,
-    subject,
-    githubUrl: githubSha ? destination : undefined,
-  };
-}
-
-function normalizeGitFileDisplayReference(file: GitFileDisplayReference): GitFileDisplayReference {
-  const path = normalizeReferencePath(file.path);
-  const commitSha = file.commitSha.trim();
-  const shortSha = (file.shortSha || commitSha.slice(0, 7)).trim();
-  return {
-    path,
-    oldPath: file.oldPath?.trim() || undefined,
-    status: file.status ?? "",
-    commitSha,
-    shortSha,
-    refName: file.refName?.trim() || shortSha,
-    remoteName: file.remoteName ?? "",
-    remoteUrl: file.remoteUrl ?? "",
-    githubUrl: file.githubUrl?.trim() || undefined,
-  };
-}
-
-function markdownGitFileReference(
-  label: string,
-  rawDestination: string,
-): GitFileDisplayReference | null {
-  const normalizedLabel = unescapeMarkdownReferenceLabel(label.trim());
-  const match = /^git file\s+(.+?):\s*(.+)$/i.exec(normalizedLabel);
-  if (!match) return null;
-  const refName = (match[1] ?? "").trim();
-  const labelPath = normalizeReferencePath(match[2] ?? "");
-  const destination = normalizeMarkdownReferenceDestination(rawDestination);
-  const githubFile = extractGitHubFileReference(destination);
-  if (!githubFile) return null;
-  const path = labelPath || githubFile?.path || "";
-  if (!path || path.startsWith("/") || path.startsWith("#")) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return null;
-  if (path.split("/").some((part) => !part || part === "." || part === "..")) return null;
-  const commitSha = githubFile?.ref ?? "";
-  return normalizeGitFileDisplayReference({
-    path,
-    commitSha,
-    shortSha: /^[0-9a-f]{7,40}$/i.test(commitSha) ? commitSha.slice(0, 7) : commitSha,
-    refName,
-    githubUrl: githubFile ? destination : undefined,
-  });
-}
-
-function normalizeCommitDisplayReference(commit: CommitDisplayReference): CommitDisplayReference {
-  const sha = commit.sha.trim();
-  const shortSha = (commit.shortSha || sha.slice(0, 7)).trim();
-  return {
-    sha,
-    shortSha,
-    subject: commit.subject ?? "",
-    body: commit.body ?? "",
-    authorName: commit.authorName ?? "",
-    authorEmail: commit.authorEmail ?? "",
-    authorDate: commit.authorDate ?? "",
-    fileCount:
-      typeof commit.fileCount === "number" && Number.isFinite(commit.fileCount)
-        ? commit.fileCount
-        : undefined,
-    filesChanged:
-      typeof commit.filesChanged === "number" && Number.isFinite(commit.filesChanged)
-        ? commit.filesChanged
-        : undefined,
-    insertions:
-      typeof commit.insertions === "number" && Number.isFinite(commit.insertions)
-        ? commit.insertions
-        : undefined,
-    deletions:
-      typeof commit.deletions === "number" && Number.isFinite(commit.deletions)
-        ? commit.deletions
-        : undefined,
-    stat: commit.stat ?? "",
-    remoteName: commit.remoteName ?? "",
-    remoteUrl: commit.remoteUrl ?? "",
-    githubUrl: commit.githubUrl?.trim() || undefined,
-  };
-}
-
-function isTokenBoundary(text: string, index: number) {
-  return index === 0 || /\s/.test(text[index - 1] ?? "");
-}
-
-function inlineCommitReferenceAt(text: string, index: number) {
-  if (!isTokenBoundary(text, index)) return null;
-  const match = /^commit\s+([0-9a-f]{7,40})(?::\s*([^\r\n]*?))?\s+\(([0-9a-f]{7,40})\)/i.exec(
-    text.slice(index),
-  );
-  if (!match) return null;
-  const shortSha = match[1] ?? "";
-  const subject = (match[2] ?? "").trim();
-  const sha = match[3] ?? shortSha;
-  return {
-    end: index + (match[0]?.length ?? 0),
-    commit: { sha, shortSha, subject } satisfies CommitDisplayReference,
-  };
-}
-
-function inlineGitFileReferenceAt(text: string, index: number) {
-  if (!isTokenBoundary(text, index)) return null;
-  const match = /^git file\s+(.+?):\s*([^\r\n]+?)\s+\(([0-9a-f]{7,40})\)/i.exec(text.slice(index));
-  if (!match) return null;
-  const refName = (match[1] ?? "").trim();
-  const path = normalizeReferencePath(match[2] ?? "");
-  const commitSha = match[3] ?? "";
-  if (!path || path.startsWith("/") || path.startsWith("#")) return null;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(path)) return null;
-  if (path.split("/").some((part) => !part || part === "." || part === "..")) return null;
-  return {
-    end: index + (match[0]?.length ?? 0),
-    file: normalizeGitFileDisplayReference({
-      path,
-      commitSha,
-      shortSha: commitSha.slice(0, 7),
-      refName,
-    }),
-  };
-}
-
-/** `app "Safari" (com.apple.Safari)`——formatAppMentionToken 的逆变换。
- *  只认带括号身份的完整形态：裸 `app "Name"` 在自然语言里太常见，作为
- *  token 识别会把普通句子错渲染成 chip。 */
-function inlineAppReferenceAt(text: string, index: number) {
-  if (!isTokenBoundary(text, index)) return null;
-  const match = /^app "([^"\r\n]{1,200})" \(([^()\r\n]{1,500})\)/.exec(text.slice(index));
-  if (!match) return null;
-  const name = (match[1] ?? "").trim();
-  const identity = (match[2] ?? "").trim();
-  if (!name || !identity) return null;
-  const isPath = identity.includes("/") || identity.includes("\\");
-  return {
-    end: index + (match[0]?.length ?? 0),
-    app: {
-      name,
-      bundleId: isPath ? undefined : identity,
-      path: isPath ? identity : undefined,
-    } satisfies AppDisplayReference,
-  };
-}
-
-function tokenizeInlineMentions(
-  text: string,
-  options: UserMessageTokenizeOptions,
-): UserMessageSegment[] {
-  const segments: UserMessageSegment[] = [];
-  let cursor = 0;
-
-  for (let index = 0; index < text.length; index += 1) {
-    const gitFileMatch = inlineGitFileReferenceAt(text, index);
-    if (gitFileMatch) {
-      if (index > cursor) {
-        pushTextSegment(segments, text.slice(cursor, index));
-      }
-      segments.push({ type: "gitFile", file: gitFileMatch.file });
-      cursor = gitFileMatch.end;
-      index = gitFileMatch.end - 1;
-      continue;
-    }
-
-    const commitMatch = inlineCommitReferenceAt(text, index);
-    if (commitMatch) {
-      if (index > cursor) {
-        pushTextSegment(segments, text.slice(cursor, index));
-      }
-      segments.push({ type: "commit", commit: commitMatch.commit });
-      cursor = commitMatch.end;
-      index = commitMatch.end - 1;
-      continue;
-    }
-
-    const appMatch = inlineAppReferenceAt(text, index);
-    if (appMatch) {
-      if (index > cursor) {
-        pushTextSegment(segments, text.slice(cursor, index));
-      }
-      segments.push({ type: "app", app: appMatch.app });
-      cursor = appMatch.end;
-      index = appMatch.end - 1;
-      continue;
-    }
-
-    const marker = text[index];
-    if ((marker !== "/" && marker !== "@") || !isTokenBoundary(text, index)) {
-      continue;
-    }
-
-    if (marker === "@") {
-      if (!options.legacyInlineFileMentions) continue;
-      let tokenEnd = index + 1;
-      while (tokenEnd < text.length && !/\s/.test(text[tokenEnd])) {
-        tokenEnd += 1;
-      }
-      const token = text.slice(index, tokenEnd);
-      if (!/^@[^\s@][^\s]*$/.test(token)) continue;
-      const reference = parseFileMentionPath(token.slice(1));
-      if (!reference) continue;
-      if (index > cursor) {
-        pushTextSegment(segments, text.slice(cursor, index));
-      }
-      segments.push({ type: "mention", reference });
-      cursor = tokenEnd;
-      index = tokenEnd - 1;
-      continue;
-    }
-
-    let nameEnd = index + 1;
-    while (nameEnd < text.length && /[A-Za-z0-9_:-]/.test(text[nameEnd])) {
-      nameEnd += 1;
-    }
-    // A slash right after the name means a filesystem path (/usr/bin), not a skill.
-    if (text[nameEnd] === "/") continue;
-    const token = text.slice(index, nameEnd);
-    if (!isSkillMentionToken(token)) continue;
-    if (index > cursor) {
-      pushTextSegment(segments, text.slice(cursor, index));
-    }
-    segments.push({ type: "skill", name: token.slice(1) });
-    cursor = nameEnd;
-    index = nameEnd - 1;
-  }
-
-  if (cursor < text.length) {
-    pushTextSegment(segments, text.slice(cursor));
-  }
-
-  if (segments.length === 0) {
-    segments.push({ type: "text", value: text });
-  }
-
-  return segments;
-}
-
-function tokenizeMentions(text: string, options: UserMessageTokenizeOptions): UserMessageSegment[] {
-  const segments: UserMessageSegment[] = [];
-  let cursor = 0;
-
-  for (const match of text.matchAll(MARKDOWN_REFERENCE_PATTERN)) {
-    const raw = match[0] ?? "";
-    const label = match[1] ?? "";
-    const destination = match[2] ?? "";
-    const matchIndex = match.index ?? 0;
-    const gitFile = markdownGitFileReference(label, destination);
-    const commit = gitFile ? null : markdownCommitReference(label, destination);
-    const codeRef =
-      gitFile || commit ? null : parseMarkdownCodeMentionReference(label, destination);
-    const conversation =
-      gitFile || commit || codeRef
-        ? null
-        : parseMarkdownConversationMentionReference(label, destination);
-    const reference =
-      gitFile || commit || codeRef || conversation
-        ? null
-        : parseMarkdownFileMentionReference(label, destination);
-    if (!gitFile && !commit && !codeRef && !conversation && !reference) continue;
-
-    if (matchIndex > cursor) {
-      appendSegments(segments, tokenizeInlineMentions(text.slice(cursor, matchIndex), options));
-    }
-    if (gitFile) {
-      segments.push({ type: "gitFile", file: gitFile });
-    } else if (commit) {
-      segments.push({ type: "commit", commit });
-    } else if (codeRef) {
-      segments.push({ type: "codeRef", reference: codeRef });
-    } else if (conversation) {
-      segments.push({ type: "conversation", reference: conversation });
-    } else if (reference) {
-      segments.push({ type: "mention", reference });
-    }
-    cursor = matchIndex + raw.length;
-  }
-
-  if (cursor < text.length) {
-    appendSegments(segments, tokenizeInlineMentions(text.slice(cursor), options));
-  }
-
-  return segments.length > 0 ? segments : tokenizeInlineMentions(text, options);
-}
-
-export function tokenizeUserMessage(
-  text: string,
-  pastedTextFiles: PendingUploadedFile[],
-  options: UserMessageTokenizeOptions = {},
-): UserMessageSegment[] {
-  const fileByPath = new Map(pastedTextFiles.map((file) => [file.relativePath, file]));
-  const references = parsePastedTextDisplayReferences(text);
-  if (references.length === 0 || fileByPath.size === 0) {
-    return tokenizeMentions(text, options);
-  }
-
-  const segments: UserMessageSegment[] = [];
-  let cursor = 0;
-  for (const reference of references) {
-    const file = fileByPath.get(reference.relativePath);
-    if (!file) continue;
-    if (reference.start > cursor) {
-      appendSegments(segments, tokenizeMentions(text.slice(cursor, reference.start), options));
-    }
-    segments.push({ type: "pastedText", reference, file });
-    cursor = reference.end;
-  }
-
-  if (cursor < text.length) {
-    appendSegments(segments, tokenizeMentions(text.slice(cursor), options));
-  }
-
-  return segments.length > 0 ? segments : tokenizeMentions(text, options);
-}
+export {
+  buildGitHubCommitUrl,
+  type CommitDetailsLoader,
+  type CommitDisplayReference,
+  extractGitHubCommitSha,
+  extractGitHubFileReference,
+  isSkillMentionToken,
+  tokenizeUserMessage,
+  type UserMessageSegment,
+} from "@liveagent/ui/lib/chat/userMessageText";
 
 function formatPastedTextCount(value: number) {
   return cachedNumberFormat(undefined, "count").format(value);
@@ -832,9 +332,12 @@ function CodeRefMentionChip({ reference }: { reference: CodeMentionReference }) 
 
 function ConversationMentionChip({ reference }: { reference: ConversationMentionReference }) {
   return (
-    <span title={reference.title} className={mentionChipClassName("conversation")}>
-      <MessageSquareText className="size-3 shrink-0 self-center" />
-      {reference.title}
+    // 会话标题最长 240 字：chip 不换行，所以限宽在气泡内并省略，完整标题留在 title。
+    <span
+      title={reference.title}
+      className={`${mentionChipClassName("conversation")} max-w-[calc(100%-0.25rem)]`}
+    >
+      <span className="min-w-0 truncate">{reference.title}</span>
     </span>
   );
 }
