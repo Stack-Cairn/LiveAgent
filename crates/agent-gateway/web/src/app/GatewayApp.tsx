@@ -12,7 +12,6 @@ import {
   moveCommandRecovery,
 } from "@liveagent/ui/lib/chat/composerCommandRecovery";
 import { searchMentionConversations } from "@liveagent/ui/lib/chat/conversationSearch";
-import { describeChatRunFailure } from "@liveagent/ui/lib/chat/modelConfigRejection";
 import {
   clearSearchJumpTarget,
   getSearchJumpTargetSnapshot,
@@ -136,6 +135,7 @@ import { resolveVisibleConversationId } from "./historyUtils";
 import { resolveConversationUploadWorkdir } from "./hooks/uploadWorkdirRouting";
 import { useDirectoryDropActions } from "./hooks/useDirectoryDropActions";
 import { useGatewayChatConfiguration } from "./hooks/useGatewayChatConfiguration";
+import { useGatewayChatFailureDescriber } from "./hooks/useGatewayChatFailureDescriber";
 import { useGatewayChatPresentation } from "./hooks/useGatewayChatPresentation";
 import { useGatewayClients } from "./hooks/useGatewayClients";
 import {
@@ -392,11 +392,7 @@ function useGatewayAppController({ token, clearSession }: GatewaySession) {
   // Failure text is resolved when the failure arrives, in the current locale.
   const localeRef = useRef(settings.locale);
   localeRef.current = settings.locale;
-  const describeFailure = useCallback(
-    (errorCode: string | null | undefined, message: string) =>
-      describeChatRunFailure(errorCode, message, (key) => translate(key, localeRef.current)),
-    [],
-  );
+  const describeFailure = useGatewayChatFailureDescriber(localeRef);
   const transcriptStoreRegistry = useMemo(
     () =>
       createTranscriptStoreRegistry({
@@ -2458,6 +2454,7 @@ function useGatewayAppController({ token, clearSession }: GatewaySession) {
     selectedValue,
     selectionForConversation,
     sendChat,
+    startNewConversation,
     setCachedComposerDraft,
     setPendingUploadsForConversation,
     setProjectPickerOpen,

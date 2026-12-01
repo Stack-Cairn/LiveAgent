@@ -181,6 +181,7 @@ impl GatewayController {
             // 桌面端按自己的项目设置（workdir 对应的资源设置）决定 MCP 服务器，
             // 不采用 WebUI 随请求带来的选择。
             mcp_servers: _,
+            parent_conversation_id,
         } = request;
         let selected_model = selected_model.map(|selected_model| GatewaySelectedModelEvent {
             custom_provider_id: selected_model.custom_provider_id,
@@ -232,6 +233,12 @@ impl GatewayController {
             })
             .take(3)
             .collect();
+        let parent_conversation_id = parent_conversation_id.trim();
+        let parent_conversation_id = if parent_conversation_id == current_conversation_id {
+            String::new()
+        } else {
+            parent_conversation_id.to_string()
+        };
         GatewayChatRequestEvent {
             request_id,
             conversation_id,
@@ -260,6 +267,7 @@ impl GatewayController {
             goal_text: goal_text.trim().to_string(),
             prompt_command,
             plan_command,
+            parent_conversation_id,
         }
     }
 

@@ -228,5 +228,7 @@ Git 面板与文件树不再轮询：桌面端 `workspace_watch` 服务（notify
 | proto 演进纪律 | CI `buf breaking`（WIRE_JSON）把关；删除字段用 `reserved`；v2 业务消息永不改号、永不弃用。 |
 | 新增 settings 字段 | GUI settings normalize/storage、Rust settings save/load、Gateway redaction whitelist、WebUI settings copy 都要同步。 |
 | 新增 history 字段 | Rust summary model、proto `ConversationSummary`、GUI/WebUI sidebar render 都要同步。 |
+| 子会话摘要字段 | `ConversationSummary.parent_id = 14`、`origin = 15`（`user`/`model`）、`depth = 16`（顶层为 0），顶层会话三者为空。`parent_id` 与 `id` 同一 ID 空间：桌面端同步发本地会话 ID；Gateway 直连 K-brain 时按 `history.go` 的 `historySummaryLocked` 换成浏览器别名，没有别名就用 K-brain 会话 ID。桌面端 Rust 载荷 `GatewayHistorySyncConversation` 里是可选的 `parentId`/`origin`/`depth`，旧载荷缺省为空。归档列表的手写 JSON 带同名三个键。 |
+| 子会话请求字段 | `ChatRequest.parent_conversation_id = 18`：WebUI 草稿的首条消息带父会话 ID。桌面端发送前记下父子关系；K-brain 没有 `child_sessions` 能力位时以 `error_code = child_sessions_unsupported` 拒绝，不发送。Gateway 直连 K-brain 时以同名本地错误拒绝。WebUI 收到后提示并在本次连接内隐藏入口。 |
 | 新增 chat event | Desktop event publisher、proto enum、Gateway 事件规范化与 `chat_event` payload、WebUI event reducer/transcript 都要同步。 |
 | 涉及 secret | 默认不进普通 sync，必须设计单向或显式更新通道。 |

@@ -7381,9 +7381,13 @@ type ChatRequest struct {
 	// The project's MCP server choice (Project settings, custom or off). Absent
 	// means the project inherits the global MCP settings; present with no ids
 	// means the run offers no MCP server.
-	McpServers    *ChatMcpServerSelection `protobuf:"bytes,17,opt,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	McpServers *ChatMcpServerSelection `protobuf:"bytes,17,opt,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
+	// Parent of a child conversation started from the WebUI. Only meaningful on
+	// the first turn of a new conversation; the desktop records the relation and
+	// K-brain creates the session under that parent.
+	ParentConversationId string `protobuf:"bytes,18,opt,name=parent_conversation_id,json=parentConversationId,proto3" json:"parent_conversation_id,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ChatRequest) Reset() {
@@ -7526,6 +7530,13 @@ func (x *ChatRequest) GetMcpServers() *ChatMcpServerSelection {
 		return x.McpServers
 	}
 	return nil
+}
+
+func (x *ChatRequest) GetParentConversationId() string {
+	if x != nil {
+		return x.ParentConversationId
+	}
+	return ""
 }
 
 type ChatMcpServerSelection struct {
@@ -8736,8 +8747,13 @@ type ConversationSummary struct {
 	PinnedAt          int64                  `protobuf:"varint,11,opt,name=pinned_at,json=pinnedAt,proto3" json:"pinned_at,omitempty"`
 	IsShared          bool                   `protobuf:"varint,12,opt,name=is_shared,json=isShared,proto3" json:"is_shared,omitempty"`
 	SelectedModelJson string                 `protobuf:"bytes,13,opt,name=selected_model_json,json=selectedModelJson,proto3" json:"selected_model_json,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Child-session relation. parent_id uses the same id space as id; empty for
+	// top-level conversations. origin is "user" or "model"; depth is 0 at top.
+	ParentId      string `protobuf:"bytes,14,opt,name=parent_id,json=parentId,proto3" json:"parent_id,omitempty"`
+	Origin        string `protobuf:"bytes,15,opt,name=origin,proto3" json:"origin,omitempty"`
+	Depth         int32  `protobuf:"varint,16,opt,name=depth,proto3" json:"depth,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConversationSummary) Reset() {
@@ -8859,6 +8875,27 @@ func (x *ConversationSummary) GetSelectedModelJson() string {
 		return x.SelectedModelJson
 	}
 	return ""
+}
+
+func (x *ConversationSummary) GetParentId() string {
+	if x != nil {
+		return x.ParentId
+	}
+	return ""
+}
+
+func (x *ConversationSummary) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+func (x *ConversationSummary) GetDepth() int32 {
+	if x != nil {
+		return x.Depth
+	}
+	return 0
 }
 
 type HistoryGetRequest struct {
@@ -17477,7 +17514,7 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\vGitResponse\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1f\n" +
 	"\vresult_json\x18\x02 \x01(\tR\n" +
-	"resultJson\"\xe5\x06\n" +
+	"resultJson\"\x9b\a\n" +
 	"\vChatRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12N\n" +
@@ -17497,7 +17534,8 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\x0eprompt_command\x18\x0f \x01(\bR\rpromptCommand\x12!\n" +
 	"\fplan_command\x18\x10 \x01(\bR\vplanCommand\x12M\n" +
 	"\vmcp_servers\x18\x11 \x01(\v2,.liveagent.gateway.v2.ChatMcpServerSelectionR\n" +
-	"mcpServersJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
+	"mcpServers\x124\n" +
+	"\x16parent_conversation_id\x18\x12 \x01(\tR\x14parentConversationIdJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
 	"\x16ChatMcpServerSelection\x12\x1d\n" +
 	"\n" +
 	"server_ids\x18\x01 \x03(\tR\tserverIds\"\xcf\x01\n" +
@@ -17617,7 +17655,7 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\x13HistoryListResponse\x12O\n" +
 	"\rconversations\x18\x01 \x03(\v2).liveagent.gateway.v2.ConversationSummaryR\rconversations\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x05R\n" +
-	"totalCount\"\x8d\x03\n" +
+	"totalCount\"\xd8\x03\n" +
 	"\x13ConversationSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -17636,7 +17674,10 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	" \x01(\bR\bisPinned\x12\x1b\n" +
 	"\tpinned_at\x18\v \x01(\x03R\bpinnedAt\x12\x1b\n" +
 	"\tis_shared\x18\f \x01(\bR\bisShared\x12.\n" +
-	"\x13selected_model_json\x18\r \x01(\tR\x11selectedModelJson\"_\n" +
+	"\x13selected_model_json\x18\r \x01(\tR\x11selectedModelJson\x12\x1b\n" +
+	"\tparent_id\x18\x0e \x01(\tR\bparentId\x12\x16\n" +
+	"\x06origin\x18\x0f \x01(\tR\x06origin\x12\x14\n" +
+	"\x05depth\x18\x10 \x01(\x05R\x05depth\"_\n" +
 	"\x11HistoryGetRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12!\n" +
 	"\fmax_messages\x18\x02 \x01(\x05R\vmaxMessages\"\xb2\x02\n" +

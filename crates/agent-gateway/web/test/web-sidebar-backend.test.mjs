@@ -441,6 +441,50 @@ test("normalize maps snake_case summaries with second→ms timestamps and empty 
   assert.equal(blankSelection.selectedModelJson, undefined);
 });
 
+test("normalize carries the child-session relation and keeps top-level rows unchanged", () => {
+  const child = normalizeGatewayConversationSummary({
+    ...summary("child"),
+    parent_id: " parent ",
+    origin: "user",
+    depth: 1,
+  });
+  assert.equal(child.parentId, "parent");
+  assert.equal(child.origin, "user");
+  assert.equal(child.depth, 1);
+
+  const modelChild = normalizeGatewayConversationSummary({
+    ...summary("grandchild"),
+    parent_id: "child",
+    origin: "model",
+    depth: 2,
+  });
+  assert.equal(modelChild.origin, "model");
+  assert.equal(modelChild.depth, 2);
+
+  // Gateway payloads emit every field: a top-level row has "", "" and 0, and gains no keys.
+  for (const top of [
+    normalizeGatewayConversationSummary({ ...summary("top"), parent_id: "", origin: "", depth: 0 }),
+    normalizeGatewayConversationSummary(summary("legacy")),
+  ]) {
+    assert.equal("parentId" in top, false);
+    assert.equal("origin" in top, false);
+    assert.equal("depth" in top, false);
+  }
+
+  // A row cannot be its own parent; an unknown origin or a broken depth is dropped.
+  const self = normalizeGatewayConversationSummary({ ...summary("self"), parent_id: "self" });
+  assert.equal(self.parentId, undefined);
+  const odd = normalizeGatewayConversationSummary({
+    ...summary("odd"),
+    parent_id: "parent",
+    origin: "robot",
+    depth: 1.5,
+  });
+  assert.equal(odd.parentId, "parent");
+  assert.equal("origin" in odd, false);
+  assert.equal("depth" in odd, false);
+});
+
 test("listConversations normalizes items/workdirs and hydrates the activity store", async () => {
   const { api, state } = createFakeApi();
   const activityStore = createActivityStore();

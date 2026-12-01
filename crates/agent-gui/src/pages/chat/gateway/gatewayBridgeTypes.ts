@@ -45,6 +45,8 @@ export type GatewayChatRequestEvent = {
   /** message 是提示词指令（"/name args"），由 K-brain 展开，历史保留原文。 */
   promptCommand?: boolean;
   planCommand?: boolean;
+  /** Parent of a child conversation started from the WebUI (first turn only). */
+  parentConversationId?: string;
 };
 
 export type GatewayChatClaimedRequest = {

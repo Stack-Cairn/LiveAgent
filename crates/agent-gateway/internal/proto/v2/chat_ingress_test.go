@@ -19,6 +19,11 @@ func TestChatIngressWireFieldNumbers(t *testing.T) {
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_batch", 95},
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_resume", 96},
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_fragment", 97},
+		// Child sessions: the summary relation and the WebUI's first-turn parent.
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "parent_id", 14},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "origin", 15},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "depth", 16},
+		{(&ChatRequest{}).ProtoReflect().Descriptor(), "parent_conversation_id", 18},
 	}
 
 	for _, test := range tests {

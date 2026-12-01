@@ -27,6 +27,10 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         is_pinned: value["isPinned"].as_bool().unwrap_or(false),
         pinned_at: number("pinnedAt"),
         is_shared: value["isShared"].as_bool().unwrap_or(false),
+        // Child-session relation; parentId is already a desktop conversation id.
+        parent_id: text("parentId"),
+        origin: text("origin"),
+        depth: number("depth").clamp(0, i32::MAX as i64) as i32,
     }
 }
 
@@ -139,6 +143,9 @@ fn archived_list_json(value: &Value) -> Value {
                         "is_pinned": s.is_pinned,
                         "is_shared": s.is_shared,
                         "is_archived": true,
+                        "parent_id": s.parent_id,
+                        "origin": s.origin,
+                        "depth": s.depth,
                     })
                 })
                 .collect::<Vec<_>>()

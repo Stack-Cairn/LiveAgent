@@ -6,9 +6,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type {
   AgentEnvelope,
   ChatQueueEvent,
-  ConversationSummary,
   GatewayEnvelope,
-  HistoryShareStatus,
   HistorySyncEvent,
   ManagedProcessResponse,
   ManagedProcessSnapshot,
@@ -133,6 +131,7 @@ import {
   WorkspaceUnsubscribeRequestSchema,
 } from "@/lib/proto/gen/proto/v2/gateway_ws_pb";
 import { type GatewayErrorFrame, localErrorFields } from "./errorDetail";
+import { conversationSummaryPayload, historyShareStatusPayload } from "./summaryPayloads";
 
 // v2 WebSocket 子协议名（服务端必须回显）。
 export const GATEWAY_V2_SUBPROTOCOL = "liveagent.v2.pb";
@@ -520,6 +519,7 @@ function buildChatCommand(body: J) {
             serverIds: stringList(rec(inner.mcp_servers).server_ids),
           })
         : undefined,
+      parentConversationId: str(inner.parent_conversation_id),
     }),
     baseMessageRef: inner.base_message_ref
       ? buildMessageRef(rec(inner.base_message_ref))
@@ -1802,37 +1802,6 @@ function unmarshalJsonPayload(raw: string): unknown {
 // ---------------------------------------------------------------------------
 // gatewaySocket 载荷塑形
 // ---------------------------------------------------------------------------
-
-// 对应 websocketConversationSummaryPayload：protojson UseProtoNames+EmitUnpopulated（全字段恒出现），
-// 64 位数字转 number。
-function conversationSummaryPayload(conversation: ConversationSummary): J {
-  return {
-    id: conversation.id,
-    title: conversation.title,
-    created_at: num(conversation.createdAt),
-    updated_at: num(conversation.updatedAt),
-    message_count: conversation.messageCount,
-    provider_id: conversation.providerId,
-    model: conversation.model,
-    session_id: conversation.sessionId,
-    cwd: conversation.cwd,
-    is_pinned: conversation.isPinned,
-    pinned_at: num(conversation.pinnedAt),
-    is_shared: conversation.isShared,
-    selected_model_json: conversation.selectedModelJson,
-  };
-}
-
-function historyShareStatusPayload(share: HistoryShareStatus): J {
-  return {
-    conversation_id: share.conversationId,
-    enabled: share.enabled,
-    token: share.token,
-    created_at: num(share.createdAt),
-    updated_at: num(share.updatedAt),
-    redact_tool_content: share.redactToolContent,
-  };
-}
 
 function historyEventPayload(event: HistorySyncEvent): J {
   const payload: J = {

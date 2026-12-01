@@ -73,6 +73,21 @@ export function normalizeGatewayConversationSummary(
     pinnedAt: summary.is_pinned === true && pinnedAt > 0 ? pinnedAt : null,
     isShared: summary.is_shared === true,
     ...(summary.is_archived === true ? { isArchived: true } : {}),
+    ...normalizeGatewayChildRelation(summary),
+  };
+}
+
+// Child-session fields: only present on children, so top-level rows keep their shape.
+function normalizeGatewayChildRelation(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "parentId" | "origin" | "depth"> {
+  const parentId = summary.parent_id?.trim();
+  if (!parentId || parentId === summary.id) return {};
+  const depth = summary.depth;
+  return {
+    parentId,
+    ...(summary.origin === "user" || summary.origin === "model" ? { origin: summary.origin } : {}),
+    ...(typeof depth === "number" && Number.isInteger(depth) && depth > 0 ? { depth } : {}),
   };
 }
 

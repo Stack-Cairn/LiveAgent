@@ -154,6 +154,9 @@ export type GatewayConversationPaneHostContext = {
   selectionForConversation: (conversationId: string) => SelectedModel | undefined;
   workdirForConversation: (conversationId: string) => string;
   isConversationBusy: (conversationId: string) => boolean;
+  /** /child in a pane: whether the pane's conversation can have a child, and opening one. */
+  canStartChildConversation?: (conversationId: string) => boolean;
+  startChildConversation?: (parentId: string) => void;
   sendChat: SendChatFn;
   cancelChat: (conversationId: string) => Promise<void> | void;
   materializeComposerDraftForSend: (
@@ -686,6 +689,7 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
   const commandLatestRef = useRef({ context, paneRuntimeControls });
   commandLatestRef.current = { context, paneRuntimeControls };
   const commandApi = context.api;
+  const canStartChild = context.canStartChildConversation?.(conversationId) === true;
   const backgroundCommandHost = useMemo<ComposerCommandHost>(
     () =>
       createWebComposerCommandHost({
@@ -700,8 +704,11 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
             runtimeControls,
             isBusy: () => commandLatestRef.current.context.isConversationBusy(conversationId),
           }),
+        startChildConversation: canStartChild
+          ? () => commandLatestRef.current.context.startChildConversation?.(conversationId)
+          : undefined,
       }),
-    [commandApi, conversationId, t],
+    [canStartChild, commandApi, conversationId, t],
   );
 
   // ---- 草稿:挂载恢复缓存,卸载(聚焦切换/关 Pane)写回缓存(桌面端口径) --

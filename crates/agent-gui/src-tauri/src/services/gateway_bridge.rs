@@ -230,21 +230,7 @@ fn build_proto_history_list_response(
     let conversations = page
         .items
         .into_iter()
-        .map(|item| proto::ConversationSummary {
-            id: item.id,
-            title: item.title,
-            created_at: item.created_at,
-            updated_at: item.updated_at,
-            message_count: i32::try_from(item.message_count).unwrap_or(i32::MAX),
-            provider_id: item.provider_id,
-            model: item.model,
-            session_id: item.session_id.unwrap_or_default(),
-            cwd: item.cwd.unwrap_or_default(),
-            selected_model_json: item.selected_model_json.unwrap_or_default(),
-            is_pinned: item.is_pinned,
-            pinned_at: item.pinned_at.unwrap_or_default(),
-            is_shared: item.is_shared,
-        })
+        .map(build_proto_conversation_summary)
         .collect();
 
     proto::HistoryListResponse {
@@ -2211,6 +2197,8 @@ fn build_proto_conversation_summary_from_record(
         is_pinned: record.is_pinned,
         pinned_at: record.pinned_at.unwrap_or_default(),
         is_shared: record.is_shared,
+        // Local history has no child sessions; parent_id/origin/depth stay empty.
+        ..Default::default()
     }
 }
 
@@ -2231,6 +2219,7 @@ fn build_proto_conversation_summary(
         is_pinned: summary.is_pinned,
         pinned_at: summary.pinned_at.unwrap_or_default(),
         is_shared: summary.is_shared,
+        ..Default::default()
     }
 }
 

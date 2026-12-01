@@ -59,6 +59,9 @@ type ChatRequestBody struct {
 	// MCPServers is the project's MCP server choice; nil inherits the global
 	// MCP settings, an empty ServerIDs offers no MCP server.
 	MCPServers *ChatMCPServerSelectionBody `json:"mcp_servers,omitempty"`
+	// ParentConversationID marks the first turn of a child conversation started
+	// from the WebUI; the desktop records the relation before sending.
+	ParentConversationID string `json:"parent_conversation_id,omitempty"`
 }
 
 type ChatMCPServerSelectionBody struct {

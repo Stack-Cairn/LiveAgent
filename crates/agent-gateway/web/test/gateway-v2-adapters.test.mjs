@@ -49,6 +49,55 @@ test("chat command payload normalizes conversation references before transport",
   ]);
 });
 
+test("a child conversation's first message carries its parent to the desktop", () => {
+  const command = socketShared.buildChatCommandPayload({
+    type: "chat.submit",
+    message: "first turn",
+    parentConversationId: " conversation-parent ",
+  });
+  assert.equal(command.payload.parent_conversation_id, "conversation-parent");
+  const plain = socketShared.buildChatCommandPayload({ type: "chat.submit", message: "hi" });
+  assert.equal(plain.payload.parent_conversation_id, "");
+
+  const frame = decodeClientFrame(encodeRequestFrame("req-child", "chat.command", command, "agent-a"));
+  assert.equal(frame.payload.case, "chatCommand");
+  assert.equal(frame.payload.value.request.parentConversationId, "conversation-parent");
+  const plainFrame = decodeClientFrame(
+    encodeRequestFrame("req-plain", "chat.command", plain, "agent-a"),
+  );
+  assert.equal(plainFrame.payload.value.request.parentConversationId, "");
+});
+
+test("conversation summaries keep the child-session relation in snake_case", () => {
+  const decoded = decodeServerFrame(
+    roundtrip(
+      serverFrame({
+        request_id: "history-1",
+        agent_id: "agent-1",
+        agent_response: {
+          request_id: "history-1",
+          history_list_resp: {
+            conversations: [
+              { id: "parent", title: "Parent" },
+              { id: "child", title: "Child", parent_id: "parent", origin: "user", depth: 1 },
+            ],
+            total_count: 2,
+          },
+        },
+      }),
+    ),
+    { agentOnline: true },
+  );
+  assert.equal(decoded.kind, "response");
+  const [parent, child] = decoded.payload.conversations;
+  assert.equal(parent.parent_id, "");
+  assert.equal(parent.origin, "");
+  assert.equal(parent.depth, 0);
+  assert.equal(child.parent_id, "parent");
+  assert.equal(child.origin, "user");
+  assert.equal(child.depth, 1);
+});
+
 test("provider model requests carry the stored provider identity to the desktop", () => {
   const encoded = encodeRequestFrame(
     "provider-models-1",

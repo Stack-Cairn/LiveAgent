@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	gatewayv2 "github.com/liveagent/agent-gateway/internal/proto/v2"
 )
 
 // WebUI archive commands. They ride the generic memory_manage passthrough so the
@@ -63,15 +65,14 @@ func (r *Relay) historyArchivedList(ctx context.Context, args json.RawMessage) (
 			r.mu.Unlock()
 			return nil, errors.New("kbrain history session has no id")
 		}
-		conversations = append(conversations, archivedSummaryJSON(r.historyConversationIDLocked(session.ID), session))
+		conversations = append(conversations, archivedSummaryJSON(r.historySummaryLocked(r.historyConversationIDLocked(session.ID), session)))
 	}
 	r.mu.Unlock()
 	return json.Marshal(map[string]any{"conversations": conversations, "total_count": result.TotalCount})
 }
 
 // archivedSummaryJSON is the WebUI's ConversationSummary shape (snake_case, epoch ms).
-func archivedSummaryJSON(id string, session Session) map[string]any {
-	summary := sessionSummary(id, session)
+func archivedSummaryJSON(summary *gatewayv2.ConversationSummary) map[string]any {
 	return map[string]any{
 		"id":                  summary.GetId(),
 		"title":               summary.GetTitle(),
@@ -86,6 +87,9 @@ func archivedSummaryJSON(id string, session Session) map[string]any {
 		"is_pinned":           summary.GetIsPinned(),
 		"is_shared":           summary.GetIsShared(),
 		"is_archived":         true,
+		"parent_id":           summary.GetParentId(),
+		"origin":              summary.GetOrigin(),
+		"depth":               summary.GetDepth(),
 	}
 }
 

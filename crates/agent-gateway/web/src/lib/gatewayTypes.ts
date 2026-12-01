@@ -231,6 +231,10 @@ export type ConversationSummary = {
   is_shared?: boolean;
   /** Set on rows of the archived list (K-brain `session_archive`). */
   is_archived?: boolean;
+  /** Child-session relation; empty/0 for top-level conversations. */
+  parent_id?: string;
+  origin?: string;
+  depth?: number;
 };
 
 export type HistoryList = {

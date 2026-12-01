@@ -24,6 +24,10 @@ pub fn build_history_sync_upsert(summary: &ChatHistorySummary) -> GatewayHistory
             is_pinned: summary.is_pinned,
             pinned_at: summary.pinned_at,
             is_shared: summary.is_shared,
+            // Local history has no child sessions.
+            parent_id: None,
+            origin: None,
+            depth: None,
         }),
     }
 }
@@ -59,6 +63,9 @@ pub(crate) fn build_history_sync_upsert_from_proto(
             is_pinned: summary.is_pinned,
             pinned_at: (summary.pinned_at > 0).then_some(summary.pinned_at),
             is_shared: summary.is_shared,
+            parent_id: (!summary.parent_id.trim().is_empty()).then(|| summary.parent_id.clone()),
+            origin: (!summary.origin.trim().is_empty()).then(|| summary.origin.clone()),
+            depth: (summary.depth > 0).then_some(summary.depth),
         }),
     }
 }
@@ -102,6 +109,9 @@ pub(crate) fn build_history_sync_envelope(
             is_pinned: conversation.is_pinned,
             pinned_at: conversation.pinned_at.unwrap_or_default(),
             is_shared: conversation.is_shared,
+            parent_id: conversation.parent_id.unwrap_or_default(),
+            origin: conversation.origin.unwrap_or_default(),
+            depth: conversation.depth.unwrap_or_default().max(0),
         });
 
     Ok(proto::AgentEnvelope {
@@ -137,6 +147,9 @@ fn history_sync_conversation_proto(
         pinned_at: conversation.pinned_at.unwrap_or_default(),
         is_shared: conversation.is_shared,
         selected_model_json: conversation.selected_model_json.unwrap_or_default(),
+        parent_id: conversation.parent_id.unwrap_or_default(),
+        origin: conversation.origin.unwrap_or_default(),
+        depth: conversation.depth.unwrap_or_default().max(0),
     }
 }
 
@@ -285,7 +298,34 @@ mod history_sync_v2_tests {
             id: id.to_string(), title: "Title".to_string(), provider_id: None, model: None,
             session_id: None, cwd: None, selected_model_json: None, created_at: 1, updated_at: 1,
             message_count: 1, is_pinned: false, pinned_at: None, is_shared: false,
+            parent_id: None, origin: None, depth: None,
         }
+    }
+
+    #[test]
+    fn v2_history_sync_carries_child_session_relation() {
+        let mut child = conversation("child");
+        child.parent_id = Some("parent".to_string());
+        child.origin = Some("user".to_string());
+        child.depth = Some(1);
+        let mut snapshot = base("snapshot");
+        snapshot.conversations = vec![conversation("parent"), child];
+        let envelope = build_history_sync_v2_envelope(snapshot).expect("snapshot envelope");
+        let Some(proto::agent_envelope::Payload::HistorySyncSnapshot(payload)) = envelope.payload else {
+            panic!("expected a history sync snapshot");
+        };
+        assert_eq!(payload.conversations[0].parent_id, "");
+        assert_eq!(payload.conversations[0].depth, 0);
+        assert_eq!(payload.conversations[1].parent_id, "parent");
+        assert_eq!(payload.conversations[1].origin, "user");
+        assert_eq!(payload.conversations[1].depth, 1);
+
+        let legacy: GatewayHistorySyncConversation = serde_json::from_value(serde_json::json!({
+            "id": "old", "title": "Old", "createdAt": 1, "updatedAt": 1, "messageCount": 0,
+            "isPinned": false, "isShared": false
+        }))
+        .expect("payload without child fields");
+        assert!(legacy.parent_id.is_none() && legacy.origin.is_none() && legacy.depth.is_none());
     }
 
     #[test]

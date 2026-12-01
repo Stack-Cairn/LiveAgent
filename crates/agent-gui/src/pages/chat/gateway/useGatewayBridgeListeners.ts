@@ -25,6 +25,11 @@ import {
   normalizeGatewayExecutionMode,
   normalizeGatewayWorkdir,
 } from "./gatewayBridgeTypes";
+import {
+  GATEWAY_CHILD_SESSIONS_UNSUPPORTED,
+  GATEWAY_CHILD_SESSIONS_UNSUPPORTED_MESSAGE,
+  prepareGatewayChildConversation,
+} from "./gatewayChildConversation";
 import { runGatewayComposerAction } from "./gatewayComposerActions";
 import { runGatewayHistoryAction } from "./gatewayHistoryActions";
 
@@ -563,6 +568,19 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           workdirOverride: normalizeGatewayWorkdir(payload.workdir),
           commandSafetyModeOverride: normalizeGatewayCommandSafetyMode(payload.commandSafetyMode),
         });
+        const child = await prepareGatewayChildConversation(
+          resolvedConversationId,
+          payload.parentConversationId,
+        );
+        if (child === "unsupported") {
+          failClaimedRequest(
+            requestId,
+            resolvedConversationId,
+            GATEWAY_CHILD_SESSIONS_UNSUPPORTED,
+            GATEWAY_CHILD_SESSIONS_UNSUPPORTED_MESSAGE,
+          );
+          return;
+        }
         const markRuntimeStarted = async () => {
           await invoke("gateway_chat_mark_started", {
             request_id: requestId,

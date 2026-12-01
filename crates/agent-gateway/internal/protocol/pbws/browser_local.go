@@ -195,6 +195,11 @@ func (c *browserConn) handleChatCommand(requestID, agentID string, cmd *gatewayv
 			_ = c.sendLocalError(requestID, errComposerGoalUnsupported)
 			return
 		}
+		// 直连 K-brain 的中继不建父子会话；WebUI 收到后在本次连接里隐藏入口。
+		if body.ParentConversationID != "" {
+			_ = c.sendLocalError(requestID, errChildSessionsUnsupported)
+			return
+		}
 		c.handleKBrainChatCommand(requestID, agentID, body)
 		return
 	}

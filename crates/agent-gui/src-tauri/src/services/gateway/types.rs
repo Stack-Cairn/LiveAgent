@@ -90,6 +90,8 @@ pub struct GatewayChatRequestEvent {
     pub goal_text: String,
     pub prompt_command: bool,
     pub plan_command: bool,
+    /// Parent of a child conversation started from the WebUI; empty otherwise.
+    pub parent_conversation_id: String,
 }
 
 pub(crate) fn is_complete_user_chat_message_ref(ref_value: &proto::ChatMessageRef) -> bool {
@@ -180,6 +182,14 @@ pub struct GatewayHistorySyncConversation {
     pub is_pinned: bool,
     pub pinned_at: Option<i64>,
     pub is_shared: bool,
+    /// Child-session relation (desktop conversation ids). Older frontends omit
+    /// all three, so they default to `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]

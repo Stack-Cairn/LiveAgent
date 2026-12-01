@@ -42,7 +42,7 @@ func (r *Relay) HistoryList(ctx context.Context, req *gatewayv2.HistoryListReque
 	defer r.mu.Unlock()
 	for _, session := range result.Sessions {
 		id := r.historyConversationIDLocked(session.ID)
-		out.Conversations = append(out.Conversations, sessionSummary(id, session))
+		out.Conversations = append(out.Conversations, r.historySummaryLocked(id, session))
 	}
 	return out, nil
 }
@@ -119,7 +119,7 @@ func (r *Relay) HistoryRename(ctx context.Context, req *gatewayv2.HistoryRenameR
 	if err != nil {
 		return nil, err
 	}
-	return &gatewayv2.HistoryRenameResponse{Conversation: sessionSummary(id, session)}, nil
+	return &gatewayv2.HistoryRenameResponse{Conversation: r.historySummary(id, session)}, nil
 }
 
 func (r *Relay) HistoryPin(ctx context.Context, req *gatewayv2.HistoryPinRequest) (*gatewayv2.HistoryPinResponse, error) {
@@ -134,7 +134,7 @@ func (r *Relay) HistoryPin(ctx context.Context, req *gatewayv2.HistoryPinRequest
 	if err != nil {
 		return nil, err
 	}
-	return &gatewayv2.HistoryPinResponse{Conversation: sessionSummary(id, session)}, nil
+	return &gatewayv2.HistoryPinResponse{Conversation: r.historySummary(id, session)}, nil
 }
 
 func (r *Relay) HistorySetCwd(ctx context.Context, req *gatewayv2.HistorySetCwdRequest) (*gatewayv2.HistorySetCwdResponse, error) {
@@ -149,7 +149,7 @@ func (r *Relay) HistorySetCwd(ctx context.Context, req *gatewayv2.HistorySetCwdR
 	if err != nil {
 		return nil, err
 	}
-	return &gatewayv2.HistorySetCwdResponse{Conversation: sessionSummary(id, session)}, nil
+	return &gatewayv2.HistorySetCwdResponse{Conversation: r.historySummary(id, session)}, nil
 }
 
 func (r *Relay) HistoryDelete(ctx context.Context, req *gatewayv2.HistoryDeleteRequest) (*gatewayv2.HistoryDeleteResponse, error) {
@@ -262,7 +262,7 @@ func (r *Relay) HistoryGet(ctx context.Context, req *gatewayv2.HistoryGetRequest
 		r.sessions[id] = backendID
 	}
 	r.mu.Unlock()
-	summary := sessionSummary(id, result.Session)
+	summary := r.historySummary(id, result.Session)
 	summary.MessageCount = result.TotalMessageCount
 	return &gatewayv2.HistoryGetResponse{ConversationId: id, Conversation: summary, MessagesJson: raw,
 		TotalMessageCount: result.TotalMessageCount, ReturnedMessageCount: int32(len(messages)), HasMore: more}, nil
@@ -299,7 +299,27 @@ func sessionSummary(id string, session Session) *gatewayv2.ConversationSummary {
 	}
 	return &gatewayv2.ConversationSummary{Id: id, Title: title, CreatedAt: created, UpdatedAt: updated, MessageCount: count,
 		ProviderId: session.Model.Provider, Model: session.Model.Model, SessionId: session.ID, Cwd: session.CWD,
-		IsPinned: session.Pinned, IsShared: session.Shared, SelectedModelJson: string(model)}
+		IsPinned: session.Pinned, IsShared: session.Shared, SelectedModelJson: string(model),
+		ParentId: strings.TrimSpace(session.ParentSessionID), Origin: strings.TrimSpace(session.Origin), Depth: session.Depth}
+}
+
+// historySummaryLocked is sessionSummary with parent_id moved into the browser's
+// id space. id comes from historyConversationIDLocked (an existing alias, else the
+// backend id itself); the parent takes the same mapping but never registers one.
+func (r *Relay) historySummaryLocked(id string, session Session) *gatewayv2.ConversationSummary {
+	summary := sessionSummary(id, session)
+	if parent := summary.GetParentId(); parent != "" {
+		if localID, known := r.historyConversationIDExistingLocked(parent); known {
+			summary.ParentId = localID
+		}
+	}
+	return summary
+}
+
+func (r *Relay) historySummary(id string, session Session) *gatewayv2.ConversationSummary {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.historySummaryLocked(id, session)
 }
 
 // legacyBackgroundNotice matches the fixed headers of the notices K-brain 0.107.17

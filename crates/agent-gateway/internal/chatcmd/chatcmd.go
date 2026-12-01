@@ -72,6 +72,10 @@ func NormalizeRequestBody(body *handler.ChatRequestBody) error {
 		body.ConversationID,
 	)
 	body.RuntimeControls = handler.NormalizeChatRuntimeControls(body.RuntimeControls)
+	body.ParentConversationID = strings.TrimSpace(body.ParentConversationID)
+	if body.ParentConversationID == body.ConversationID {
+		body.ParentConversationID = ""
+	}
 	selectedModel, err := handler.NormalizeChatSelectedModel(body.SelectedModel)
 	if err != nil {
 		return err
@@ -380,6 +384,7 @@ func buildProtoRequest(body handler.ChatRequestBody) *gatewayv2.ChatRequest {
 		PromptCommand:           body.PromptCommand,
 		PlanCommand:             body.PlanCommand,
 		McpServers:              protoMCPServerSelection(body.MCPServers),
+		ParentConversationId:    body.ParentConversationID,
 	}
 }
 
@@ -423,6 +428,8 @@ func RequestBodyFromProto(req *gatewayv2.ChatRequest) handler.ChatRequestBody {
 		GoalText:          req.GetGoalText(),
 		PromptCommand:     req.GetPromptCommand(),
 		PlanCommand:       req.GetPlanCommand(),
+
+		ParentConversationID: req.GetParentConversationId(),
 	}
 	if selection := req.GetMcpServers(); selection != nil {
 		body.MCPServers = &handler.ChatMCPServerSelectionBody{ServerIDs: append([]string{}, selection.GetServerIds()...)}

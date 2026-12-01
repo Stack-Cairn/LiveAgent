@@ -759,6 +759,10 @@ message ChatRequest {
   // means the project inherits the global MCP settings; present with no ids
   // means the run offers no MCP server.
   ChatMcpServerSelection mcp_servers = 17;
+  // Parent of a child conversation started from the WebUI. Only meaningful on
+  // the first turn of a new conversation; the desktop records the relation and
+  // K-brain creates the session under that parent.
+  string parent_conversation_id = 18;
 }
 
 message ChatMcpServerSelection {
@@ -916,6 +920,11 @@ message ConversationSummary {
   int64 pinned_at = 11;
   bool is_shared = 12;
   string selected_model_json = 13;
+  // Child-session relation. parent_id uses the same id space as id; empty for
+  // top-level conversations. origin is "user" or "model"; depth is 0 at top.
+  string parent_id = 14;
+  string origin = 15;
+  int32 depth = 16;
 }
 
 message HistoryGetRequest {

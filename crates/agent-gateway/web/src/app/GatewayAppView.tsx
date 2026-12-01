@@ -48,7 +48,6 @@ import {
   buildCommandPaletteActions,
   SHARED_COMMAND_PALETTE_SETTINGS_SECTIONS,
 } from "@liveagent/ui/lib/chat/commandPaletteActions";
-import type { ComposerCommandHost } from "@liveagent/ui/lib/chat/composerCommands";
 import type { ComposerCommentInput } from "@liveagent/ui/lib/chat/composerComments";
 import { rememberSshHostNames } from "@liveagent/ui/lib/chat/sshManagerDisplay";
 import { nextThinkingLevel } from "@liveagent/ui/lib/chat/thinkingLevels";
@@ -155,6 +154,8 @@ import type { GatewayAppViewModel } from "./GatewayApp";
 import { GatewayChatStatusBanners, useGatewayTargetOffline } from "./GatewayChatStatusBanners";
 import { isLocalDraftConversationId } from "./gatewayLocalDraft";
 import { HistorySwitchLoadingOverlay } from "./HistorySwitchLoadingOverlay";
+import { useGatewayChildConversations } from "./hooks/useGatewayChildConversations";
+import { useGatewayComposerCommandHost } from "./hooks/useGatewayComposerCommandHost";
 import { useGatewayImageStudio } from "./hooks/useGatewayImageStudio";
 import { useWindowFileDropGuard } from "./hooks/useWindowFileDropGuard";
 import {
@@ -166,12 +167,10 @@ import {
   WorkspaceCloneModal,
   WorkspaceProjectSettingsModal,
 } from "./lazySurfaces";
-import { sendComposerCommandTurn } from "./sendComposerCommandTurn";
 import { GatewaySidebarContainer } from "./sidebar/GatewaySidebarContainer";
 import { UserMenu, userMenuAgentStatus } from "./UserMenu";
 import { restoreUnsentComposerDraft } from "./unsentComposerDraft";
 import { WebGoalBarHost } from "./WebGoalBarHost";
-import { createWebComposerCommandHost } from "./webComposerCommandHost";
 import {
   GatewayConversationPaneHost,
   type GatewayConversationPaneHostContext,
@@ -415,6 +414,7 @@ export function GatewayAppView({
     sidebarSectionsDisabled,
     sidebarStore,
     skillsRootDir,
+    startNewConversation,
     status,
     statusError,
     submitCurrentComposerToGuiQueue,
@@ -787,6 +787,18 @@ export function GatewayAppView({
     runQueuedTurnNow,
   ]);
 
+  const childConversations = useGatewayChildConversations({
+    store: sidebarStore,
+    startNewConversation,
+    pendingTitle: translate("chat.pendingTitle", settings.locale),
+    currentConversationId: displayedConversationId,
+    isConversationBusy,
+    connectionLost: gatewayConnectionLost,
+    collapsedFamilies: settings.customSettings.chatSidebar.collapsedFamilies,
+    setSettings,
+    showChat: () => setActiveView("chat"),
+  });
+
   // 背景会话 Pane 的共享上下文(复刻桌面端 buildBackgroundPaneBinding):所有
   // 会话级动作按 Pane 自己的 conversationId 显式路由;页面级机制(选模型、
   // 编辑队列项等)由宿主内部先聚焦本 Pane(focusGuard 口径)。
@@ -847,6 +859,8 @@ export function GatewayAppView({
     setCachedComposerDraft,
     notifyError: (message) => addNotify("error", message),
     trajectoryHost,
+    canStartChildConversation: childConversations.canStartConversation,
+    startChildConversation: childConversations.start,
   };
 
   // 文件拖入时按指针命中聚焦会话 Pane,使 overlay 落在焦点输入框(桌面端
@@ -905,65 +919,9 @@ export function GatewayAppView({
     [handleFileDrop],
   );
 
-  // 输入框“/”指令宿主：引用只随 api、工作目录和语言变化（输入框按宿主引用重新拉
-  // 指令目录），动作与状态读数经 ref 取最新值——sendChat 等每次渲染都是新函数。
-  const composerCommandLatestRef = useRef({
-    handleManualCompact,
-    handleSelectModel,
-    isConversationBusy,
-    modelOptions,
-    runtimeControls: chatRuntimeControlsForCurrentProvider,
-    sendChat,
-  });
-  composerCommandLatestRef.current = {
-    handleManualCompact,
-    handleSelectModel,
-    isConversationBusy,
-    modelOptions,
-    runtimeControls: chatRuntimeControlsForCurrentProvider,
-    sendChat,
-  };
-  const composerCommandHost = useMemo<ComposerCommandHost>(
-    () => ({
-      ...createWebComposerCommandHost({
-        t: (key) => translate(key, settings.locale),
-        client: api ?? undefined,
-        getConversationId: () => {
-          const id = getDisplayedConversationId();
-          return isLocalDraftConversationId(id) ? undefined : id;
-        },
-        getWorkdir: () => displayedConversationWorkdir || undefined,
-        getRuntimeControls: () => composerCommandLatestRef.current.runtimeControls,
-        sendTurn: (text, command, runtimeControls) =>
-          sendComposerCommandTurn(
-            composerCommandLatestRef.current.sendChat,
-            (key) => translate(key, settings.locale),
-            text,
-            command,
-            {
-              runtimeControls,
-              isBusy: () =>
-                composerCommandLatestRef.current.isConversationBusy(getDisplayedConversationId()),
-            },
-          ),
-        compact: () => composerCommandLatestRef.current.handleManualCompact(),
-        getModelOptions: () => composerCommandLatestRef.current.modelOptions,
-        selectModel: (value) => {
-          const selection = parseModelValue(value);
-          if (selection) composerCommandLatestRef.current.handleSelectModel(selection);
-        },
-      }),
-      // 正在编辑排队消息时，发送是保存编辑，不按指令执行。
-      isDraftReserved: () =>
-        queuedChatEditSessionRef.current?.conversationId === getDisplayedConversationId(),
-    }),
-    [
-      api,
-      displayedConversationWorkdir,
-      getDisplayedConversationId,
-      queuedChatEditSessionRef,
-      settings.locale,
-    ],
+  const composerCommandHost = useGatewayComposerCommandHost(
+    viewModel,
+    childConversations.startChildConversation,
   );
 
   const primaryConversationSurface: GatewayConversationPrimarySurface = {
@@ -1759,6 +1717,7 @@ export function GatewayAppView({
                 onOpenResourceHub={handleSidebarOpenResourceHub}
                 getCommandPaletteActions={getCommandPaletteActions}
                 getCommandPaletteFiles={getCommandPaletteFiles}
+                {...childConversations.sidebarProps}
               />
 
               {shareConversation ? (

@@ -103,6 +103,11 @@ export type GatewaySidebarContainerProps = Omit<
   // delete confirmation, reconcile drop): GatewayApp cleans caches and
   // migrates the selection when the displayed conversation vanished.
   onConversationsRemoved: (ids: readonly string[]) => void;
+  /** Child sessions (useGatewayChildConversations): folded families and the start entry. */
+  collapsedFamilies?: readonly string[];
+  onCollapsedFamiliesChange?: (next: string[]) => void;
+  canStartChild?: (item: SidebarConversation) => boolean;
+  onStartChild?: (parentId: string) => void;
 };
 
 export function GatewaySidebarContainer(props: GatewaySidebarContainerProps) {
@@ -355,6 +360,10 @@ export function GatewaySidebarContainer(props: GatewaySidebarContainerProps) {
       onConversationOpenInWorkbenchSplit={props.onConversationOpenInWorkbenchSplit}
       onConversationWorkbenchDragIntent={props.onConversationWorkbenchDragIntent}
       onProjectWorkbenchDragIntent={props.onProjectWorkbenchDragIntent}
+      collapsedFamilies={props.collapsedFamilies}
+      onCollapsedFamiliesChange={props.onCollapsedFamiliesChange}
+      canStartChild={props.canStartChild}
+      onStartChild={props.onStartChild}
       {...buildChatHistorySidebarWorkspaceProps(
         props,
         sortedProjects,

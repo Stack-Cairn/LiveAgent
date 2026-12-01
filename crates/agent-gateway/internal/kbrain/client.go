@@ -55,6 +55,11 @@ type Session struct {
 	Archived          bool      `json:"archived,omitempty"`
 	Messages          []Message `json:"messages,omitempty"`
 	TotalMessageCount int32     `json:"total_message_count,omitempty"`
+	// Child-session relation (K-brain child_sessions capability). Top-level
+	// sessions omit all three; depth 0 is the top level.
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	Origin          string `json:"origin,omitempty"`
+	Depth           int32  `json:"depth,omitempty"`
 }
 
 type SessionPage struct {

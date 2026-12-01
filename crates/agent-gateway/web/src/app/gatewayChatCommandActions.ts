@@ -36,6 +36,7 @@ import {
 } from "./chatEventUtils";
 import { CHAT_RUNTIME_PREPARE_TIMEOUT_MS } from "./constants";
 import { createLocalDraftConversationId } from "./gatewayLocalDraft";
+import { gatewayChildConversationParent } from "./hooks/gatewayChildSessionSupport";
 import type { ModelProviderSource, SendChatFn, SendChatOptions } from "./types";
 
 export type QueuedEditSession = {
@@ -202,9 +203,17 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
     setChatError(null);
     if (isDisplayedConversation(activeConversationId)) transcriptFollow.stickToBottom();
     const turnSelectedModel = selectionForConversation(activeConversationId);
+    // A child started from the sidebar or /child: its first message names the parent.
+    const parentConversationId = startedAsDraftConversation
+      ? gatewayChildConversationParent(activeConversationId)
+      : undefined;
     if (startedAsDraftConversation) {
+      const placeholder = sidebarStore.peek(activeConversationId);
       draftClientRequestsRef.current.set(clientRequestId, activeConversationId);
       sidebarStore.upsertLocal({
+        ...(parentConversationId
+          ? { parentId: parentConversationId, origin: "user" as const, depth: placeholder?.depth }
+          : {}),
         id: activeConversationId,
         title: buildOptimisticConversationTitle(message),
         providerId: turnSelectedModel?.customProviderId ?? "",
@@ -250,6 +259,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           goalText: sendOptions?.goalText,
           promptCommand: sendOptions?.promptCommand,
           planCommand: sendOptions?.planCommand,
+          parentConversationId,
         });
       },
     });
