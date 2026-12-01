@@ -129,16 +129,19 @@ test("a stop request halts the batch and reports the rest as skipped", async () 
 });
 
 test("conversation rename suppresses the menu's return-focus without changing double-click rename", () => {
-  const source = readFileSync(
-    new URL("../../../agent-ui/src/components/chat/ChatHistorySidebarRows.tsx", import.meta.url),
-    "utf8",
-  );
+  // ProjectGroupHeader moved to its own file; read both so the counts cover the same code.
+  const source = ["ChatHistorySidebarRows.tsx", "ChatHistorySidebarGroupHeader.tsx"]
+    .map((name) =>
+      readFileSync(new URL(`../../../agent-ui/src/components/chat/${name}`, import.meta.url), "utf8"),
+    )
+    .join("\n");
 
   // Conversation dialogs and inline group renaming must both suppress the
   // one-shot flag: HistoryRow's conversation rename and ProjectGroupHeader's
-  // group rename. ProjectRow opens the project-settings flow instead of owning
-  // a third inline rename path.
-  assert.equal((source.match(/suppressMenuReturnFocusRef\.current = true;/g) ?? []).length, 2);
+  // group rename. "Start child session" also suppresses it, because focus moves
+  // to the new conversation's composer. ProjectRow opens the project-settings
+  // flow instead of owning another inline rename path.
+  assert.equal((source.match(/suppressMenuReturnFocusRef\.current = true;/g) ?? []).length, 3);
   assert.equal((source.match(/onSelect=\{handleStartRenamingFromMenu\}/g) ?? []).length, 1);
   assert.equal((source.match(/onSelect=\{\(\) => onConfigureProject\(project\)\}/g) ?? []).length, 1);
   // Both conversation menu variants and the group dropdown consume the flag,

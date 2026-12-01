@@ -45,6 +45,7 @@ import {
 import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
+import { kbrainChildSessionParams, verifyKBrainChildSession } from "./childSessions";
 import { createKBrainClient } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
 import { getKBrainSessionId, setKBrainSessionId } from "./mapping";
@@ -661,11 +662,14 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     const history = contextToKBrainMessages(params.context);
     const last = history.at(-1);
     if (last && isCurrentPromptMessage(last, params.prompt, promptContent)) history.pop();
+    const child = kbrainChildSessionParams(params.conversationId, baseUrl);
     const created = await client.createSession({
       cwd: params.cwd,
       model,
       messages: history,
+      ...child,
     });
+    await verifyKBrainChildSession(client, child, created);
     setKBrainSessionId(params.conversationId, created.id, baseUrl);
     return created.id;
   };

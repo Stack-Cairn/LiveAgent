@@ -89,6 +89,8 @@ export type MemorySettings = {
 export type ChatSidebarSettings = {
   projectsCollapsed: boolean;
   recentCollapsed: boolean;
+  /** Parent conversation IDs whose child sessions are folded away in the sidebar. */
+  collapsedFamilies?: string[];
 };
 
 export const RIGHT_DOCK_TOOL_KINDS = [

@@ -44,6 +44,7 @@ import {
 import { normalizeMcpBackendFields } from "./mcpServerFields";
 import { normalizeModelFailoverSettings } from "./modelFailover";
 import {
+  normalizeChatSidebarSettings,
   normalizeChatTranscriptSettings,
   normalizeFontScaleSettings,
   normalizeIntegerInRange,
@@ -1839,9 +1840,6 @@ export function normalizeCustomSettings(
   customProviders: CustomProvider[],
 ): CustomSettings {
   const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const chatSidebar = (
-    obj.chatSidebar && typeof obj.chatSidebar === "object" ? obj.chatSidebar : {}
-  ) as Record<string, unknown>;
   return {
     conversationTitleModel: normalizeSelectedModelForProviders(
       normalizeSelectedModel(obj.conversationTitleModel),
@@ -1857,10 +1855,7 @@ export function normalizeCustomSettings(
       normalizeSelectedModel(obj.promptClarifyModel),
       customProviders,
     ),
-    chatSidebar: {
-      projectsCollapsed: chatSidebar.projectsCollapsed === true,
-      recentCollapsed: chatSidebar.recentCollapsed === true,
-    },
+    chatSidebar: normalizeChatSidebarSettings(obj.chatSidebar),
     sidebarShortcuts: normalizeSidebarShortcuts(obj.sidebarShortcuts),
     chatTranscript: normalizeChatTranscriptSettings(obj.chatTranscript),
     // 缺省开启：老配置无此字段时启用后台对话通知。

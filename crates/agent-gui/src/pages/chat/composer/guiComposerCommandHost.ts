@@ -1,3 +1,5 @@
+// Registers the /child description before the catalog is localized.
+import "@liveagent/ui/i18n/namespaces/childSessions";
 import type { MentionComposerDraft } from "@liveagent/ui/components/chat/MentionComposerModel";
 import {
   type ComposerCommandHost,
@@ -50,6 +52,8 @@ export function createGuiComposerCommandHost(params: {
   onGoalState?: (state: KBrainGoalState) => void;
   /** 指令结果写进会话后重新加载转录区。 */
   reloadConversation?: () => Promise<unknown>;
+  /** /child：只在当前会话能开子会话时传入（useChildConversations 的 canStart）。 */
+  startChildConversation?: () => void | Promise<void>;
 }): ComposerCommandHost {
   const { t, client } = params;
   const host: ComposerCommandHost = {
@@ -70,6 +74,7 @@ export function createGuiComposerCommandHost(params: {
       params.selectModel(selection);
     },
   };
+  if (params.startChildConversation) host.startChildConversation = params.startChildConversation;
   if (!client) return host;
   const sessionId = () => {
     const id = params.getKBrainSessionId()?.trim();

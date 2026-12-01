@@ -59,6 +59,12 @@ export type ChatHistorySummary = {
   isPending?: boolean;
   /** Backend session ID of the conversation this one was branched from. */
   forkedFromSessionId?: string;
+  /** Local ID of the parent conversation of a child session. */
+  parentId?: string;
+  /** Who started the child session. */
+  origin?: "user" | "model";
+  /** Nesting depth; omitted for top-level conversations. */
+  depth?: number;
   /** A turn another process (the kn terminal UI) is running in this session. */
   externalRun?: SidebarExternalRun;
 };

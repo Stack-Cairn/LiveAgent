@@ -74,6 +74,12 @@ type ChatSidebarContainerProps = ChatHistorySidebarContainerSource & {
     },
   ) => void;
   appUpdate?: AppUpdateController;
+  /** Child sessions: folded parents, the "Start child session" entry and stopping before delete. */
+  collapsedFamilies?: readonly string[];
+  onCollapsedFamiliesChange?: (next: string[]) => void;
+  canStartChild?: (item: SidebarConversation) => boolean;
+  onStartChild?: (parentId: string) => void;
+  onStopConversation?: (id: string) => Promise<boolean>;
 };
 
 const EMPTY_UNREAD: ReadonlySet<string> = new Set();
@@ -268,6 +274,11 @@ export function ChatSidebarContainer(props: ChatSidebarContainerProps) {
       onConversationWorkbenchDragIntent={props.onConversationWorkbenchDragIntent}
       onConversationOpenInWorkbenchSplit={props.onConversationOpenInWorkbenchSplit}
       onProjectWorkbenchDragIntent={props.onProjectWorkbenchDragIntent}
+      collapsedFamilies={props.collapsedFamilies}
+      onCollapsedFamiliesChange={props.onCollapsedFamiliesChange}
+      canStartChild={props.canStartChild}
+      onStartChild={props.onStartChild}
+      onStopConversation={props.onStopConversation}
       headerTop={<DesktopSidebarTitleBar />}
       brand={<DesktopSidebarBrand />}
       hideCloseButton={hideDesktopSidebarCloseButton()}

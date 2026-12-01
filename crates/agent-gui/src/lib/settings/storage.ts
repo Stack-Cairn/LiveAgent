@@ -1,6 +1,7 @@
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import { hasFrozenCapability } from "@liveagent/ui/lib/kbrain/health";
 import { KBRAIN_MCP_TOOL_SERVER_IDS_CAPABILITY } from "@liveagent/ui/lib/mcp/toolCall";
+import { normalizeChatSidebarSettings } from "@liveagent/ui/lib/settings/normalizers";
 import { normalizeSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import {
   buildGatewaySettingsSyncPayload,
@@ -165,9 +166,6 @@ function readLocalUiSettings(): {
 
   function normalizeLocalCustomSettings(input: unknown): AppSettings["customSettings"] {
     const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-    const chatSidebar = (
-      obj.chatSidebar && typeof obj.chatSidebar === "object" ? obj.chatSidebar : {}
-    ) as Record<string, unknown>;
     return {
       conversationTitleModel: normalizeSelectedModel(obj.conversationTitleModel),
       commitMessageModel: normalizeSelectedModel(obj.commitMessageModel),
@@ -175,10 +173,7 @@ function readLocalUiSettings(): {
       // 这里无 providers 上下文）：缺省开启，模型未选即跟随当前对话模型。
       promptClarifyEnabled: obj.promptClarifyEnabled !== false,
       promptClarifyModel: normalizeSelectedModel(obj.promptClarifyModel),
-      chatSidebar: {
-        projectsCollapsed: chatSidebar.projectsCollapsed === true,
-        recentCollapsed: chatSidebar.recentCollapsed === true,
-      },
+      chatSidebar: normalizeChatSidebarSettings(obj.chatSidebar),
       sidebarShortcuts: normalizeSidebarShortcuts(obj.sidebarShortcuts),
       chatTranscript: normalizeChatTranscriptSettings(obj.chatTranscript),
       runNotifications: obj.runNotifications !== false,

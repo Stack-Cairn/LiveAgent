@@ -2,6 +2,8 @@ import type { KBrainQuestionAnswerPayload } from "@liveagent/ui/lib/chat/askUser
 import type { CustomProvider, ProviderModelConfig } from "../settings";
 
 export const KBRAIN_PROTOCOL_VERSION = "kbrain.agent.v1" as const;
+/** Create requests accept parent_session_id; session summaries carry the parent fields. */
+export const KBRAIN_CHILD_SESSIONS_CAPABILITY = "child_sessions";
 
 export type KBrainModelRef = {
   provider: string;
@@ -238,6 +240,12 @@ export type KBrainSession = {
   /** Source session ID of a branch; older K-brain builds omit it. */
   forked_from?: string;
   fork_seq?: number;
+  /** Parent session of a child session (capability `child_sessions`); top-level sessions omit it. */
+  parent_session_id?: string;
+  /** Who started the child session; omitted for top-level sessions. */
+  origin?: "user" | "model";
+  /** Nesting depth: 0 (omitted) for top level, 1 for a child, 2 for a grandchild. */
+  depth?: number;
   /**
    * Set while another process sharing the data root (the kn terminal UI, kn run)
    * runs a turn in this session (capability `session_external_runs`). The backend
@@ -394,6 +402,9 @@ export type KBrainCreateSessionRequest = {
   model: KBrainModelRef;
   title?: string;
   messages?: KBrainMessage[];
+  /** Makes the new session a child of this one (capability `child_sessions`). */
+  parent_session_id?: string;
+  origin?: "user";
 };
 
 export type KBrainUpdateSessionRequest = {

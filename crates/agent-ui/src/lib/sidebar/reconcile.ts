@@ -93,6 +93,9 @@ function sameSidebarConversation(left: SidebarConversation, right: SidebarConver
     left.isShared === right.isShared &&
     left.selectedModelJson === right.selectedModelJson &&
     left.forkedFromSessionId === right.forkedFromSessionId &&
+    left.parentId === right.parentId &&
+    left.origin === right.origin &&
+    left.depth === right.depth &&
     sameExternalRun(left.externalRun, right.externalRun) &&
     left.isPending === right.isPending
   );

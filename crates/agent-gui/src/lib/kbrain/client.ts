@@ -22,6 +22,7 @@ import { createKBrainQueueClient } from "./queueClient";
 import { createSseRecordSplitter } from "./sseRecords";
 import { fetchKBrain, KBrainTransportError } from "./transport";
 import {
+  KBRAIN_CHILD_SESSIONS_CAPABILITY,
   KBRAIN_PROTOCOL_VERSION,
   type KBrainBranchRequest,
   type KBrainClientOptions,
@@ -276,9 +277,18 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
   }
 
   async function createSession(input: KBrainCreateSessionRequest): Promise<KBrainSession> {
+    let body = input;
+    // Older backends reject the parent fields; without the capability the session is top level.
+    if (input.parent_session_id || input.origin) {
+      const health = await readRunCapabilities();
+      if (!(health && hasFrozenCapability(health, KBRAIN_CHILD_SESSIONS_CAPABILITY))) {
+        const { parent_session_id: _parent, origin: _origin, ...rest } = input;
+        body = rest;
+      }
+    }
     return request<KBrainSession>("/v1/sessions", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify(body),
     });
   }
 

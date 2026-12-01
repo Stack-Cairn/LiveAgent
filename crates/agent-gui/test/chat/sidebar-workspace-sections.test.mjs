@@ -52,6 +52,8 @@ const env = await createDomTestEnv({
         "data-project-id": project.id, "aria-expanded": expanded,
         onClick: () => { onToggleExpanded?.(project); onSelectProject(project); },
       }, project.name),
+    },
+    "./ChatHistorySidebarGroupHeader": {
       ProjectGroupHeader: ({ group, memberCount }) => React.createElement("div", { "data-group-id": group.id }, `${group.name} (${memberCount})`),
     },
     "./ConversationSearchDialog": {

@@ -38,7 +38,6 @@ import {
 } from "@liveagent/ui/components/ui/dropdown-menu";
 import { Input } from "@liveagent/ui/components/ui/input";
 import { SectionHeader } from "@liveagent/ui/components/ui/section-header";
-import { Skeleton } from "@liveagent/ui/components/ui/skeleton";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import {
   COMMAND_PALETTE_FILES_PREFIX,
@@ -109,7 +108,20 @@ import {
   useSidebarToggleShortcut,
 } from "../ui/sidebar";
 import { ArchivedConversationsModal } from "./ArchivedConversationsModal";
-import { HistoryRow, ProjectGroupHeader, ProjectRow } from "./ChatHistorySidebarRows";
+import { useSidebarFamilyDelete } from "./ChatHistorySidebarFamilyDelete";
+import { ProjectGroupHeader } from "./ChatHistorySidebarGroupHeader";
+import {
+  flatHistoryRow,
+  forkSourceFor,
+  HistoryListLoadingSkeleton,
+  NO_COLLAPSED_FAMILIES,
+  type SidebarHistoryRow,
+  sidebarHistoryRows,
+  toggleCollapsedFamily,
+  useStableEvent,
+  useVisibleRunningProjectPathKeys,
+} from "./ChatHistorySidebarParts";
+import { HistoryRow, ProjectRow } from "./ChatHistorySidebarRows";
 import {
   HISTORY_RENAME_INPUT_CLASS,
   PROJECT_ICON_BUTTON_CLASS,
@@ -149,21 +161,6 @@ const EMPTY_PROJECT_PATH_KEYS = new Set<string>();
 const EMPTY_APPROVAL_CONVERSATION_IDS = new Set<string>();
 const EMPTY_QUESTION_CONVERSATION_IDS = new Set<string>();
 const EMPTY_UNREAD_CONVERSATION_IDS = new Set<string>();
-const HISTORY_LOADING_SKELETON_ROWS = [
-  { title: "w-36", meta: "w-20" },
-  { title: "w-44", meta: "w-24" },
-  { title: "w-32", meta: "w-16" },
-  { title: "w-40", meta: "w-28" },
-  { title: "w-28", meta: "w-20" },
-] as const;
-
-function forkSourceFor(
-  bySessionId: ReadonlyMap<string, SidebarConversation>,
-  item: SidebarConversation,
-) {
-  const source = item.forkedFromSessionId ? bySessionId.get(item.forkedFromSessionId) : undefined;
-  return source && source.id !== item.id ? { id: source.id, title: source.title } : null;
-}
 
 function isMobileSidebarLayout() {
   if (typeof window === "undefined") {
@@ -200,47 +197,6 @@ const SIDEBAR_SHORTCUT_COMMANDS: readonly ShortcutCommandId[] = [
 ];
 const QUICK_OPEN_FILE_PALETTE_ACTION_ID = "quick-open-file";
 const SHORTCUT_DIALOG_SELECTOR = "[role=dialog], [role=alertdialog], [aria-modal=true]";
-
-function useStableEvent<Args extends unknown[], Return>(
-  handler: (...args: Args) => Return,
-): (...args: Args) => Return {
-  const handlerRef = useRef(handler);
-  handlerRef.current = handler;
-
-  return useCallback((...args: Args) => handlerRef.current(...args), []);
-}
-
-function HistoryListLoadingSkeleton() {
-  const { t } = useLocale();
-
-  return (
-    <div
-      className="space-y-1.5 pt-1"
-      role="status"
-      aria-live="polite"
-      aria-label={t("sidebar.readingHistory")}
-    >
-      <div className="flex items-center gap-2 px-2 pb-1 text-xs font-medium text-muted-foreground/75">
-        <span className="relative flex size-2 shrink-0" aria-hidden="true">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/35 opacity-75" />
-          <span className="relative inline-flex size-2 rounded-full bg-primary/70" />
-        </span>
-        <span>{t("sidebar.readingHistory")}</span>
-      </div>
-      {HISTORY_LOADING_SKELETON_ROWS.map((row) => (
-        <div key={`${row.title}-${row.meta}`} className="rounded-lg px-2 py-2.5">
-          <div className="flex items-start gap-2">
-            <Skeleton className="mt-1 size-3.5 shrink-0 rounded-md" />
-            <div className="min-w-0 flex-1 space-y-2">
-              <Skeleton className={cn("h-3.5 rounded", row.title)} />
-              <Skeleton className={cn("h-2.5 rounded", row.meta)} />
-            </div>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHistorySidebarProps) {
   const {
@@ -321,6 +277,11 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     onOpenSharedConversations,
     onDeleteConversation,
     onDeleteConversations,
+    onStopConversation,
+    collapsedFamilies = NO_COLLAPSED_FAMILIES,
+    onCollapsedFamiliesChange,
+    canStartChild,
+    onStartChild,
     onLoadMore,
     sidebarShortcuts = normalizeSidebarShortcuts(undefined),
     onOpenSettings,
@@ -596,22 +557,36 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     for (const item of items) if (item.sessionId) result.set(item.sessionId, item);
     return result;
   }, [items]);
-  const visibleProjectConversations = useCallback(
+  // Child sessions nest under their parent; with them the page limit counts families.
+  const visibleProjectRows = useCallback(
     (project: WorkspaceProject) => {
       const key = workspaceProjectPathKey(project.path);
       const conversations = projectConversations.get(key) ?? [];
-      const visible = conversations.slice(
-        0,
+      const { rows, hidden } = sidebarHistoryRows(
+        conversations,
+        collapsedFamilies,
         workspaceHistory?.get(key)?.limit ?? WORKSPACE_HISTORY_PAGE_SIZE,
+        itemById,
       );
       const revealed = revealingSearch
         ? conversations.find((item) => item.id === currentConversationId)
         : undefined;
-      return revealed && !visible.some((item) => item.id === revealed.id)
-        ? [...visible, revealed]
-        : visible;
+      return revealed && !rows.some((row) => row.item.id === revealed.id)
+        ? { rows: [...rows, flatHistoryRow(revealed)], hidden: Math.max(0, hidden - 1) }
+        : { rows, hidden };
     },
-    [currentConversationId, projectConversations, revealingSearch, workspaceHistory],
+    [
+      collapsedFamilies,
+      currentConversationId,
+      itemById,
+      projectConversations,
+      revealingSearch,
+      workspaceHistory,
+    ],
+  );
+  const historyRows = useMemo(
+    () => sidebarHistoryRows(items, collapsedFamilies).rows,
+    [collapsedFamilies, items],
   );
   const isGroupCollapsed = useCallback(
     (group: WorkspaceProjectGroup, members: WorkspaceProject[]) =>
@@ -620,7 +595,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     [activeProjectId, revealingSearch],
   );
   const visibleItems = useMemo(() => {
-    if (!showProjects) return items;
+    if (!showProjects) return historyRows.map((row) => row.item);
     const visibleProjects = [
       ...(projectsCollapsed
         ? []
@@ -638,24 +613,24 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
             entry.kind === "conversation"
               ? [entry.item]
               : expandedProjectIds.has(entry.project.id)
-                ? visibleProjectConversations(entry.project)
+                ? visibleProjectRows(entry.project).rows.map((row) => row.item)
                 : [],
           )),
       ...visibleProjects.flatMap((project) => {
         if (!expandedProjectIds.has(project.id)) return [];
-        return visibleProjectConversations(project);
+        return visibleProjectRows(project).rows.map((row) => row.item);
       }),
     ];
   }, [
     expandedProjectIds,
-    items,
+    historyRows,
     pinnedEntries,
     projectsCollapsed,
     pinnedCollapsed,
     renderedSections,
     showProjects,
     isGroupCollapsed,
-    visibleProjectConversations,
+    visibleProjectRows,
   ]);
   const orderedConversationIds = useMemo(() => visibleItems.map((item) => item.id), [visibleItems]);
   // Previous/next conversation follow the list as rendered (pinned first, then
@@ -704,42 +679,13 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     }
     return withCommandShortcuts(actions, isMacLikePlatform());
   });
-  const visibleRunningProjectPathKeys = useMemo(() => {
-    // A conversation waiting on the user — for a tool approval or for an
-    // AskUserQuestion answer — is suspended, not working. Both must drop out of
-    // the workspace's "running" dot the same way, or the two blocked states
-    // would disagree at the project-row level.
-    if (approvalConversationIds.size === 0 && questionConversationIds.size === 0) {
-      return runningProjectPathKeys;
-    }
-
-    const blockedOnlyCandidates = new Set<string>();
-    const activelyRunningPathKeys = new Set<string>();
-    for (const item of items) {
-      if (!runningConversationIds.has(item.id)) continue;
-      const pathKey = workspaceProjectPathKey(item.cwd ?? "");
-      if (!pathKey) continue;
-      if (approvalConversationIds.has(item.id) || questionConversationIds.has(item.id)) {
-        blockedOnlyCandidates.add(pathKey);
-      } else {
-        activelyRunningPathKeys.add(pathKey);
-      }
-    }
-
-    let next: Set<string> | null = null;
-    for (const pathKey of blockedOnlyCandidates) {
-      if (activelyRunningPathKeys.has(pathKey) || !runningProjectPathKeys.has(pathKey)) continue;
-      next ??= new Set(runningProjectPathKeys);
-      next.delete(pathKey);
-    }
-    return next ?? runningProjectPathKeys;
-  }, [
-    approvalConversationIds,
-    questionConversationIds,
+  const visibleRunningProjectPathKeys = useVisibleRunningProjectPathKeys(
     items,
     runningConversationIds,
     runningProjectPathKeys,
-  ]);
+    approvalConversationIds,
+    questionConversationIds,
+  );
   const selectableConversationIds = useMemo(
     () =>
       new Set(
@@ -821,6 +767,13 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     if (!sectionsDisabled) onSetArchived?.(id, archived);
   });
   const handleSetArchived = onSetArchived ? handleSetArchivedEvent : undefined;
+  const handleToggleChildren = useStableEvent((id: string) => {
+    if (!sectionsDisabled)
+      onCollapsedFamiliesChange?.(toggleCollapsedFamily(collapsedFamilies, id));
+  });
+  const handleStartChild = useStableEvent((id: string) => {
+    if (!sectionsDisabled) onStartChild?.(id);
+  });
   const [archivedListOpen, setArchivedListOpen] = useState(false);
   const handleOpenArchivedConversations = useStableEvent(() => {
     if (!sectionsDisabled) setArchivedListOpen(true);
@@ -843,12 +796,21 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
       return onDeleteConversations(ids, options);
     },
   );
+  const familyDelete = useSidebarFamilyDelete({
+    items,
+    isRunning: (id) => runningConversationIds.has(id) || Boolean(itemById.get(id)?.externalRun),
+    deleteConversations: handleDeleteConversations,
+    stopConversation: onStopConversation,
+  });
   const handleLoadMore = useStableEvent(() => {
     if (!sectionsDisabled) {
       onLoadMore();
     }
   });
   const handleSetPendingDelete = useStableEvent((id: string | null) => {
+    // A parent with child sessions asks how far to delete instead of the inline confirmation.
+    if (id !== null && !sectionsDisabled && familyDelete.request(id, handleDeleteConversation))
+      return;
     if (!sectionsDisabled || id === null) {
       setPendingDeleteId(id);
     }
@@ -988,17 +950,22 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
 
     const count = String(ids.length);
     bulkConfirmOpenRef.current = true;
-    const confirmed = await requestBulkDeleteConfirm({
-      title: t(
-        ids.length === 1
-          ? "chat.conversationBulkDeleteConfirmOne"
-          : "chat.conversationBulkDeleteConfirm",
-      ).replace("{count}", count),
-      description: t("chat.conversationBulkDeleteDescription"),
-      confirmLabel: t("chat.conversationBulkDelete"),
-      cancelLabel: t("chat.cancel"),
-      closeLabel: t("chat.cancel"),
-    }).finally(() => {
+    // Selected parents with child sessions get the family dialog, which also confirms.
+    const request =
+      familyDelete.descendantCount(ids) > 0
+        ? familyDelete.choose(ids)
+        : requestBulkDeleteConfirm({
+            title: t(
+              ids.length === 1
+                ? "chat.conversationBulkDeleteConfirmOne"
+                : "chat.conversationBulkDeleteConfirm",
+            ).replace("{count}", count),
+            description: t("chat.conversationBulkDeleteDescription"),
+            confirmLabel: t("chat.conversationBulkDelete"),
+            cancelLabel: t("chat.cancel"),
+            closeLabel: t("chat.cancel"),
+          });
+    const confirmed = await request.finally(() => {
       bulkConfirmOpenRef.current = false;
     });
     if (!confirmed) {
@@ -1009,9 +976,11 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     bulkDeleteRunRef.current = runId;
     setIsBulkDeleting(true);
     try {
-      const result = await handleDeleteConversations(ids, {
-        shouldStop: () => bulkDeleteRunRef.current !== runId,
-      });
+      const shouldStop = () => bulkDeleteRunRef.current !== runId;
+      const result =
+        confirmed === "withChildren"
+          ? await familyDelete.deleteWithChildren(ids, { shouldStop })
+          : await handleDeleteConversations(ids, { shouldStop });
       if (bulkDeleteRunRef.current !== runId) {
         // Cancelled mid-batch: exitSelectionMode already reset the selection UI.
         return;
@@ -1242,15 +1211,19 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
   // Divider slot between the pinned block and the rest: index of the first
   // unpinned row, only when at least one pinned row sits above it.
   const firstUnpinnedHistoryIndex = useMemo(() => {
-    if (items[0]?.isPinned !== true) {
+    if (historyRows[0]?.item.isPinned !== true) {
       return -1;
     }
-    const index = items.findIndex((item) => item.isPinned !== true);
+    // A child row follows its pinned parent, so the divider waits for an unpinned root.
+    const index = historyRows.findIndex((row) => row.depth === 0 && row.item.isPinned !== true);
     return index > 0 ? index : -1;
-  }, [items]);
-  const getHistoryItemKey = useCallback((index: number) => items[index]?.id ?? index, [items]);
+  }, [historyRows]);
+  const getHistoryItemKey = useCallback(
+    (index: number) => historyRows[index]?.item.id ?? index,
+    [historyRows],
+  );
   const historyVirtualizer = useVirtualizer({
-    count: showProjects ? 0 : items.length,
+    count: showProjects ? 0 : historyRows.length,
     getScrollElement: () => historyScrollRef.current,
     estimateSize: () => HISTORY_ROW_ESTIMATED_HEIGHT + HISTORY_ROW_GAP,
     getItemKey: getHistoryItemKey,
@@ -1294,7 +1267,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
       if (!row) return;
       row.scrollIntoView({ block: "nearest" });
     } else {
-      const index = items.findIndex((item) => item.id === revealedSearchConversationId);
+      const index = historyRows.findIndex((row) => row.item.id === revealedSearchConversationId);
       if (index < 0) return;
       historyVirtualizer.scrollToIndex(index, { align: "auto" });
     }
@@ -1303,7 +1276,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     currentConversationId,
     historyVirtualizer,
     isOpen,
-    items,
+    historyRows,
     showProjects,
     projects,
     activeProjectId,
@@ -1370,8 +1343,15 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
   const showWorkspaceFolderDrop = workspaceFolderDropActive && !reorder.draggingKey;
 
   const renderHistoryRow = useCallback(
-    (item: SidebarConversation, showIcon = false) => (
+    (item: SidebarConversation, showIcon = false, row?: SidebarHistoryRow) => (
       <HistoryRow
+        depth={row?.depth}
+        hasChildren={row?.hasChildren}
+        childrenCollapsed={row?.collapsed}
+        parentMissing={row?.parentMissing}
+        onToggleChildren={onCollapsedFamiliesChange ? handleToggleChildren : undefined}
+        canStartChild={canStartChild?.(item) === true}
+        onStartChild={onStartChild ? handleStartChild : undefined}
         showIcon={showIcon}
         reorderKey={showIcon && showProjects ? sidebarConversationOrderKey(item.id) : undefined}
         onReorderPointerDown={
@@ -1426,6 +1406,11 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
       />
     ),
     [
+      canStartChild,
+      onCollapsedFamiliesChange,
+      onStartChild,
+      handleStartChild,
+      handleToggleChildren,
       showProjects,
       onReorderPinned,
       reorder.onPointerDown,
@@ -1475,15 +1460,14 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     if (!expandedProjectIds.has(project.id)) return null;
     const key = workspaceProjectPathKey(project.path);
     const state = workspaceHistory?.get(key);
-    const conversations = projectConversations.get(key) ?? [];
-    const visible = visibleProjectConversations(project);
-    const canLoadMore = conversations.length > visible.length || state?.hasMore === true;
+    const { rows: visible, hidden } = visibleProjectRows(project);
+    const canLoadMore = hidden > 0 || state?.hasMore === true;
     return (
       <div
         data-testid={`workspace-conversations-${project.id}`}
         className={cn("mb-2 ml-3 space-y-px pl-2", indented && "ml-7")}
       >
-        {visible.map((item) => renderHistoryRow(item))}
+        {visible.map((row) => renderHistoryRow(row.item, false, row))}
         {!state || (state.loading && visible.length === 0) ? (
           <div role="status" className="p-2 text-xs text-muted-foreground">
             {t("sidebar.readingHistory")}
@@ -2406,8 +2390,8 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
                     style={{ height: historyVirtualizer.getTotalSize() }}
                   >
                     {virtualHistoryRows.map((virtualRow) => {
-                      const item = items[virtualRow.index];
-                      if (!item) return null;
+                      const row = historyRows[virtualRow.index];
+                      if (!row) return null;
 
                       return (
                         <div
@@ -2423,7 +2407,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
                               className="mx-2 mb-1.5 mt-1 h-px bg-gradient-to-r from-border/80 via-border/45 to-transparent"
                             />
                           ) : null}
-                          {renderHistoryRow(item, item.isPinned === true)}
+                          {renderHistoryRow(row.item, row.item.isPinned === true, row)}
                         </div>
                       );
                     })}
@@ -2484,6 +2468,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
         </div>
       </Sidebar>
       {bulkDeleteDialog}
+      {familyDelete.dialog}
       {groupDeleteDialog}
       <ConversationSearchDialog
         open={conversationSearchOpen}

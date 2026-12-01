@@ -1,3 +1,4 @@
+import "@liveagent/ui/i18n/namespaces/childSessions";
 import {
   DEFAULT_WORKSPACE_PROJECT_ID,
   type WorkspaceProject,
@@ -74,10 +75,12 @@ import type { WorkspaceProjectGroup } from "../../lib/workspaceProjectTypes";
 import { OpenInEditorMenuItems } from "../editors/OpenInEditorMenuItems";
 import { SidebarMenuAction, SidebarMenuButton } from "../ui/sidebar";
 import {
-  HISTORY_RENAME_INPUT_CLASS,
-  PROJECT_ICON_BUTTON_CLASS,
-  SIDEBAR_CONTEXT_MENU_CLASS,
-} from "./ChatHistorySidebarStyles";
+  FamilyToggleSlot,
+  familyIndentPx,
+  ParentMissingMark,
+  StartChildMenuItem,
+} from "./ChatHistorySidebarFamilyParts";
+import { PROJECT_ICON_BUTTON_CLASS, SIDEBAR_CONTEXT_MENU_CLASS } from "./ChatHistorySidebarStyles";
 
 export type WorkspaceProjectRemoveOptions = {
   deleteWorktree?: boolean;
@@ -177,6 +180,16 @@ type HistoryRowProps = {
   ) => void;
   /** Menu alternative to dragging: open the conversation in a split pane. */
   onOpenInWorkbenchSplit?: (item: SidebarConversation) => void;
+  /** Level inside a child-session family: 0 for a root, at most 2. */
+  depth?: number;
+  hasChildren?: boolean;
+  childrenCollapsed?: boolean;
+  /** Folds or unfolds the children; without it a parent shows no fold button. */
+  onToggleChildren?: (id: string) => void;
+  /** A child whose parent is not in the list (another page, archived or deleted). */
+  parentMissing?: boolean;
+  canStartChild?: boolean;
+  onStartChild?: (parentId: string) => void;
 };
 
 function areRenderedHistoryItemsEqual(previous: SidebarConversation, next: SidebarConversation) {
@@ -237,7 +250,14 @@ function areHistoryRowPropsEqual(previous: HistoryRowProps, next: HistoryRowProp
     previous.onEnterSelectionMode === next.onEnterSelectionMode &&
     previous.onMenuOpenChange === next.onMenuOpenChange &&
     previous.onWorkbenchDragIntent === next.onWorkbenchDragIntent &&
-    previous.onOpenInWorkbenchSplit === next.onOpenInWorkbenchSplit
+    previous.onOpenInWorkbenchSplit === next.onOpenInWorkbenchSplit &&
+    previous.depth === next.depth &&
+    previous.hasChildren === next.hasChildren &&
+    previous.childrenCollapsed === next.childrenCollapsed &&
+    previous.onToggleChildren === next.onToggleChildren &&
+    previous.parentMissing === next.parentMissing &&
+    previous.canStartChild === next.canStartChild &&
+    previous.onStartChild === next.onStartChild
   );
 }
 
@@ -288,6 +308,9 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       ? t("chat.conversationBranchFrom").replace("{title}", forkSource.title)
       : t("chat.conversationBranchSourceMissing")
     : null;
+  const parentHint = props.parentMissing ? t("chat.childSessions.parentMissingTitle") : null;
+  const familyIndent = familyIndentPx(props.depth);
+  const inFamily = familyIndent > 0 || props.hasChildren === true;
   // Either blocked state replaces the spinner: the turn is suspended on the
   // user, not working. Approval wins when both are pending — it is the harder
   // block and the row has room for only one pill.
@@ -379,6 +402,16 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
   const handleArchive = useCallback(() => {
     if (!isInteractionDisabled) onSetArchived?.(item.id, true);
   }, [isInteractionDisabled, item.id, onSetArchived]);
+
+  const { onStartChild } = props;
+  const handleStartChild = useCallback(() => {
+    if (isInteractionDisabled) return;
+    // Focus moves to the new conversation's composer; the menu must not take it back.
+    suppressMenuReturnFocusRef.current = true;
+    onMenuOpenChange(item.id, false);
+    setContextPoint(null);
+    onStartChild?.(item.id);
+  }, [isInteractionDisabled, item.id, onMenuOpenChange, onStartChild]);
 
   const handleMoveToWorkspace = useCallback(
     (cwd: string) => {
@@ -747,6 +780,14 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
         <ListChecks className={CONVERSATION_MENU_ICON_CLASS} />
         {t("chat.conversationBulkSelect")}
       </DropdownMenuItem>
+      {props.canStartChild && onStartChild && !item.isPending ? (
+        <StartChildMenuItem
+          disabled={isInteractionDisabled}
+          onSelect={handleStartChild}
+          className={CONVERSATION_MENU_ITEM_CLASS}
+          iconClassName={CONVERSATION_MENU_ICON_CLASS}
+        />
+      ) : null}
       {forkSource && !item.isPending ? (
         <DropdownMenuItem
           disabled={isInteractionDisabled}
@@ -872,7 +913,12 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       data-sidebar-reorder-key={props.reorderKey}
       // Paint containment normally clips this row. The insertion circle extends
       // across its edge, so let only the active drop target paint outside it.
-      style={props.dropPosition ? { contain: "layout style", zIndex: 1 } : undefined}
+      style={{
+        ...(props.dropPosition ? { contain: "layout style", zIndex: 1 } : null),
+        // Child sessions indent from the row's own pl-1.
+        ...(familyIndent > 0 ? { paddingLeft: `calc(0.25rem + ${familyIndent}px)` } : null),
+      }}
+      data-family-depth={props.depth || undefined}
       className={cn(
         props.isDragging && "opacity-35",
         "chat-history-row group/item relative grid sidebar-list-row grid-cols-[minmax(0,1fr)_auto] items-center rounded-md",
@@ -896,7 +942,16 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       >
         {/* biome-ignore lint/complexity/noUselessFragments: DropdownMenu keeps trigger and popup siblings under one provider child */}
         <>
-          <div className="relative min-w-0">
+          <div className={cn("relative min-w-0", inFamily && "flex items-center gap-0.5")}>
+            {inFamily ? (
+              <FamilyToggleSlot
+                id={item.id}
+                hasChildren={props.hasChildren === true}
+                collapsed={props.childrenCollapsed === true}
+                disabled={isInteractionDisabled}
+                onToggle={props.onToggleChildren}
+              />
+            ) : null}
             {isMobileMenuLayout && !isSelectionMode ? (
               <DropdownMenuTrigger
                 render={
@@ -944,7 +999,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                 "text-left outline-hidden transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring web:max-820:[-webkit-touch-callout:none] web:max-820:select-none web:max-820:touch-pan-y",
               )}
-              title={branchHint ? [item.title, branchHint].join("\n") : item.title}
+              title={[item.title, branchHint, parentHint].filter(Boolean).join("\n")}
             >
               {isSelectionMode ? (
                 <span
@@ -974,6 +1029,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
               ) : null}
+              {!isSelectionMode && props.parentMissing ? <ParentMissingMark /> : null}
               <span className="[mask-image:var(--mask-image-sidebar-project-name-fade)] min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm font-normal leading-5">
                 {item.title}
               </span>
@@ -1171,172 +1227,6 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
     </div>
   );
 }, areHistoryRowPropsEqual);
-
-// 项目分组标题行：折叠切换、成员计数、重命名与删除。
-export function ProjectGroupHeader(props: {
-  group: WorkspaceProjectGroup;
-  memberCount: number;
-  isRenaming: boolean;
-  renameDraft: string;
-  onRenameDraftChange: (value: string) => void;
-  onCommitRename: () => void;
-  onCancelRename: () => void;
-  onToggleCollapsed: () => void;
-  onStartRename: () => void;
-  onDelete: () => void;
-}) {
-  const {
-    group,
-    memberCount,
-    isRenaming,
-    renameDraft,
-    onRenameDraftChange,
-    onCommitRename,
-    onCancelRename,
-    onToggleCollapsed,
-    onStartRename,
-    onDelete,
-  } = props;
-  const { t } = useLocale();
-  const renameInputRef = useRef<HTMLInputElement | null>(null);
-  // Opening an inline input from a menu must not restore focus to the trigger:
-  // "Rename" unmounts this menu in the commit that mounts the input, and the
-  // trigger takes focus back before the input's ref attaches, so the blur
-  // committed the untouched name. finalFocus consumes the one-shot flag and the
-  // effect below owns focus placement.
-  const suppressMenuReturnFocusRef = useRef(false);
-  const skipNextBlurCommitRef = useRef(false);
-
-  useEffect(() => {
-    if (!isRenaming) return;
-    skipNextBlurCommitRef.current = false;
-    renameInputRef.current?.focus();
-    renameInputRef.current?.select();
-  }, [isRenaming]);
-
-  if (isRenaming) {
-    return (
-      // Same geometry as the non-renaming header below, chevron included, so
-      // the name stays put when the row flips into and out of edit mode.
-      <div className="flex sidebar-list-row items-center rounded-lg pl-1">
-        <div className="flex sidebar-list-row min-w-0 flex-1 items-center gap-2 px-2">
-          <span className="flex size-4 shrink-0 items-center justify-center">
-            <ChevronRight
-              aria-hidden="true"
-              className={cn(
-                "size-3.5 text-muted-foreground transition-transform duration-200",
-                group.collapsed ? "" : "rotate-90",
-              )}
-            />
-          </span>
-          <Input
-            ref={renameInputRef}
-            value={renameDraft}
-            onChange={(event) => onRenameDraftChange(event.currentTarget.value)}
-            onBlur={() => {
-              if (skipNextBlurCommitRef.current) {
-                skipNextBlurCommitRef.current = false;
-                return;
-              }
-              onCommitRename();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                skipNextBlurCommitRef.current = true;
-                onCommitRename();
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                skipNextBlurCommitRef.current = true;
-                onCancelRename();
-              }
-            }}
-            className={HISTORY_RENAME_INPUT_CLASS}
-          />
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="group/project-group flex sidebar-list-row items-center rounded-lg pl-1 transition-colors hover:bg-settings-tile-hover">
-      <button
-        type="button"
-        className={cn(
-          "flex sidebar-list-row min-w-0 flex-1 items-center gap-2 rounded-md px-2",
-          "text-left outline-hidden transition-colors",
-          "hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        )}
-        onClick={onToggleCollapsed}
-        title={t("chat.workspaceGroupToggle")}
-      >
-        {/* 14px chevron in a 16px slot: the slot has to match ProjectRow's
-            folder icon so group names and workspace names share a left edge. */}
-        <span className="flex size-4 shrink-0 items-center justify-center">
-          <ChevronRight
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 text-muted-foreground transition-transform duration-200",
-              group.collapsed ? "" : "rotate-90",
-            )}
-          />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">
-          {group.name}
-        </span>
-        <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-tiny leading-4 text-muted-foreground">
-          {memberCount}
-        </span>
-      </button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <button
-              type="button"
-              className={cn(
-                "flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors",
-                "hover:bg-foreground/[0.06] hover:text-foreground",
-              )}
-            />
-          }
-          aria-label={t("chat.workspaceGroupActions")}
-          title={t("chat.workspaceGroupActions")}
-        >
-          <MoreHorizontal className="size-3.5" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          variant="soft"
-          className="min-w-40"
-          finalFocus={() => {
-            if (suppressMenuReturnFocusRef.current) {
-              suppressMenuReturnFocusRef.current = false;
-              return false;
-            }
-            return true;
-          }}
-        >
-          <DropdownMenuItem
-            onSelect={() => {
-              suppressMenuReturnFocusRef.current = true;
-              onStartRename();
-            }}
-            className="gap-2"
-          >
-            <SquarePen className="size-3.5" />
-            <span>{t("chat.workspaceGroupRename")}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={onDelete}
-            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-          >
-            <Trash2 className="size-3.5" />
-            <span>{t("chat.workspaceGroupDelete")}</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
-  );
-}
 
 export const ProjectRow = memo(function ProjectRow(props: {
   expanded?: boolean;

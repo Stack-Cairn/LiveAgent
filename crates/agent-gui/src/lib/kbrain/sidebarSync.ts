@@ -134,17 +134,29 @@ function sameConversation(a: SidebarConversation | undefined, b: SidebarConversa
     a.selectedModelJson === b.selectedModelJson &&
     a.createdAt === b.createdAt &&
     a.forkedFromSessionId === b.forkedFromSessionId &&
+    a.parentId === b.parentId &&
+    a.origin === b.origin &&
+    a.depth === b.depth &&
     sameExternalRun(a.externalRun, b.externalRun)
   );
 }
 
 async function publish(input: Record<string, unknown>): Promise<boolean> {
-  const nativeSummary = (value: SidebarConversation) => ({
-    ...value,
-    messageCount: value.messageCount ?? 0,
-    isPinned: value.isPinned === true,
-    isShared: value.isShared === true,
-  });
+  const nativeSummary = (value: SidebarConversation) => {
+    // Rust reads the child relation as Option<String>/Option<i32>: leave the keys out
+    // instead of sending blanks or a non-integer depth that would fail the publication.
+    const { parentId, origin, depth, ...rest } = value;
+    const parent = parentId?.trim();
+    return {
+      ...rest,
+      messageCount: value.messageCount ?? 0,
+      isPinned: value.isPinned === true,
+      isShared: value.isShared === true,
+      ...(parent ? { parentId: parent } : {}),
+      ...(origin ? { origin } : {}),
+      ...(typeof depth === "number" && Number.isInteger(depth) && depth > 0 ? { depth } : {}),
+    };
+  };
   if (Array.isArray(input.conversations)) {
     input = { ...input, conversations: input.conversations.map(nativeSummary) };
   }
@@ -273,14 +285,17 @@ function onSnapshot(snapshot: KBrainSessionSyncSnapshot) {
     delivered = new Map();
   }
   backendEpoch = snapshot.epoch;
-  items = withKBrainMappingBatch(() =>
-    [...snapshot.sessions.values()].map((session) => {
-      const id = ensureKBrainConversationId(session.id);
+  items = withKBrainMappingBatch(() => {
+    const sessions = [...snapshot.sessions.values()];
+    // Map every session first: a child listed before its parent still resolves parentId.
+    const ids = sessions.map((session) => ensureKBrainConversationId(session.id));
+    return sessions.map((session, index) => {
+      const id = ids[index];
       const next = summaryForSession(session, id);
       const previous = desired.get(id);
       return previous && sameConversation(previous, next) ? previous : next;
-    }),
-  );
+    });
+  });
   workdirs = snapshot.workdirs.map((item) => ({
     path: item.cwd,
     conversationCount: item.count,

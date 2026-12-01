@@ -82,6 +82,8 @@ export interface ComposerCommandHost {
    * 检测）。ChatComposerBar 会按会话 id 自动补上。
    */
   rewindLastTurn?: () => unknown;
+  /** /child：从当前会话开一个子会话。宿主只在当前会话能开子会话时提供。 */
+  startChildConversation?: () => void | Promise<void>;
   /** /loop：在当前会话上按间隔重复发送提示词。 */
   loops?: {
     create: (interval: string, prompt: string) => Promise<ComposerLoopEntry>;
@@ -136,7 +138,14 @@ export function normalizeLoopInterval(interval: string): string | null {
 /*  Registry                                                           */
 /* ------------------------------------------------------------------ */
 
-export type ComposerActionId = "goal" | "loop" | "plan" | "compact" | "model" | "rewind";
+export type ComposerActionId =
+  | "goal"
+  | "loop"
+  | "plan"
+  | "compact"
+  | "model"
+  | "rewind"
+  | "child";
 
 /** 弹层分组；后端内置的提示词（/init、/review）归入“指令”组。 */
 export type ComposerCommandGroup = "commands" | "prompts" | "skills";
@@ -177,6 +186,7 @@ const ACTION_AVAILABILITY: Record<ComposerActionId, (host: ComposerCommandHost) 
   compact: (host) => Boolean(host.compact),
   model: (host) => Boolean(host.openModelPicker || host.selectModel),
   rewind: (host) => Boolean(host.rewindLastTurn),
+  child: (host) => Boolean(host.startChildConversation),
 };
 
 function isActionId(name: string): name is ComposerActionId {
@@ -535,6 +545,11 @@ async function runAction(
     case "rewind":
       effects.consumeDraft();
       await host.rewindLastTurn?.();
+      return;
+    case "child":
+      // 参数不用：子会话的第一条消息由用户在新会话里写。
+      effects.consumeDraft();
+      await host.startChildConversation?.();
       return;
   }
 }

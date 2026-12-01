@@ -412,6 +412,11 @@ export function summaryForSession(
   conversationId: string,
 ): ChatHistorySummary {
   const createdAt = epoch(session.created_at);
+  const parentSessionId = session.parent_session_id?.trim();
+  // An unmapped parent has never been listed here; the row shows as a root until it is.
+  const parentId = parentSessionId
+    ? getKBrainConversationId(parentSessionId, baseUrl())
+    : undefined;
   return {
     id: conversationId,
     title: session.title?.trim() || "K-brain session",
@@ -427,6 +432,9 @@ export function summaryForSession(
     isShared: session.shared === true,
     ...(session.archived === true ? { isArchived: true } : {}),
     ...(session.forked_from?.trim() ? { forkedFromSessionId: session.forked_from.trim() } : {}),
+    ...(parentId ? { parentId } : {}),
+    ...(session.origin === "user" || session.origin === "model" ? { origin: session.origin } : {}),
+    ...(typeof session.depth === "number" && session.depth > 0 ? { depth: session.depth } : {}),
     // Always present so a cleared run replaces the previous summary's value.
     externalRun: externalRunOf(session),
   };
