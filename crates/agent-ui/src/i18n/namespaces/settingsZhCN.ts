@@ -420,6 +420,10 @@ export const SETTINGS_ZH_CN = {
   "settings.builtinTool.read_conversation.desc": "按需读取本轮通过 @ 引用的历史会话",
   "settings.builtinTool.read_conversation.detail":
     "仅在当前消息通过 @ 菜单明确引用历史会话后注册。模型可分页读取该会话持久化的摘要与对话内容；工具结果会过滤历史工具输出，并将历史文本作为不可信上下文处理。只读操作，仅在对话场景注册。",
+  "settings.builtinTool.start_session.name": "开子会话",
+  "settings.builtinTool.start_session.desc": "把一项任务交给新的子会话去做",
+  "settings.builtinTool.start_session.detail":
+    "K-brain 支持时注册。用户在消息里要求开子会话时直接开；模型自己判断要开时先弹卡片问你。子会话里的操作照常审批，完全访问等宽松模式会降为普通模式。孙会话和计划模式下没有这个工具。",
   "settings.builtinTool.agent.name": "子代理",
   "settings.builtinTool.agent.desc": "派生子代理并行处理复杂任务",
   "settings.builtinTool.agent.detail":

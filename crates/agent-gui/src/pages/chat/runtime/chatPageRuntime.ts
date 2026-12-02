@@ -1,4 +1,4 @@
-import type { AssistantMessage } from "@liveagent/app/lib/agentTypes";
+import type { AssistantMessage, UserMessage } from "@liveagent/app/lib/agentTypes";
 import { HOOK_EVENT_TRANSLATION_KEYS } from "@liveagent/ui/lib/automation/index";
 import type { HookRunWarning } from "../../../lib/automation/hookRunner";
 import type { CompactionStatus } from "../../../lib/chat/compaction/types";
@@ -8,6 +8,26 @@ import { normalizeErrorMessage } from "../../../lib/providers/llm";
 import type { AppSettings, SelectedModel } from "../../../lib/settings";
 
 export const MAX_IDLE_CONVERSATION_RUNTIME_CACHE_ENTRIES = 12;
+
+/**
+ * The last user message of the loaded history. A followed run (K-brain started it) has no
+ * local prompt; its user message is already in the history and anchors the Gateway mirror.
+ */
+export function latestUserMessage(
+  state: ConversationViewState,
+): (UserMessage & { id: string }) | undefined {
+  for (let index = state.segments.length - 1; index >= 0; index -= 1) {
+    const messages = state.segments[index]?.messages ?? [];
+    for (let at = messages.length - 1; at >= 0; at -= 1) {
+      const message = messages[at];
+      const id = (message as { id?: unknown } | undefined)?.id;
+      if (message?.role === "user" && typeof id === "string") {
+        return message as UserMessage & { id: string };
+      }
+    }
+  }
+  return undefined;
+}
 
 export type ConversationRuntimeEntry = {
   state: ConversationViewState;

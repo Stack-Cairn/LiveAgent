@@ -46,6 +46,11 @@ export function normalizeIntegerInRange(
   return Math.min(max, Math.max(min, value));
 }
 
+/** Running child sessions above which StartSession asks first: 1 to 20, default 5. */
+export function normalizeChildSessionLimit(input: unknown): number {
+  return normalizeIntegerInRange(input, 1, 20, 5);
+}
+
 export function normalizeFontScale(value: unknown): number {
   const numberValue = typeof value === "number" && Number.isFinite(value) ? value : 1;
   return Math.min(1.4, Math.max(0.8, Math.round(numberValue * 100) / 100));

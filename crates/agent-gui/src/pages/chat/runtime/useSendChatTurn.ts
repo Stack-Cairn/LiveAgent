@@ -128,6 +128,7 @@ import type { createChatRuntimeHost } from "./ChatRuntimeHost";
 import {
   buildErrorAssistantMessage,
   formatHookWarningMessage,
+  latestUserMessage,
   resolveConversationPromptWorkdir,
   resolveEffectiveConversationWorkdir,
 } from "./chatPageRuntime";
@@ -289,9 +290,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     requestQueuedChatTurnProcessing,
   } = params;
 
-  // The sidebar store keeps workdir activity/summaries fresh from the
-  // persist-driven upsert (locally and via sync events); no settings write,
-  // no extra workdirs IPC.
+  // The sidebar store keeps workdir activity fresh from the persist-driven upsert (no IPC).
   async function persistConversationWithHistorySync(
     params: Parameters<PersistConversationAction>[0],
   ): Promise<boolean> {
@@ -333,7 +332,10 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     beforeRuntimeStart?: () => Promise<void>;
     afterInitialHistoryPersist?: () => Promise<void>;
     editResendBaseMessageRef?: HistoryMessageRef;
+    /** Attach to this K-brain run instead of sending; the loaded history holds its message. */
+    followClientRequestId?: string;
   }) {
+    const following = Boolean(overrides?.followClientRequestId);
     const capabilities = liveAgentRuntimeCapabilities();
     if (!isTauriHost() && overrides?.gatewayBridgeRequestOverride) {
       setErrorMessage("LiveAgent Gateway chat requests are unavailable on this host.");
@@ -611,12 +613,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       composerDraft?.conversationMentions ?? [],
       conversationId,
     );
-    const userMessage = createUserMessageWithUploads(
-      text,
-      uploadedFiles,
-      Date.now(),
-      referencedConversations,
-    );
+    const userMessage = following
+      ? latestUserMessage(runtimeEntry.state)
+      : createUserMessageWithUploads(text, uploadedFiles, Date.now(), referencedConversations);
     if (!userMessage) {
       if (gatewayBridgeRequest) {
         const message = "Message is required.";
@@ -716,9 +715,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     clearAbortSnapshot(transcriptStore);
 
-    let nextConversationState = appendMessagesToConversation(baseConversationState, [
-      pendingUserMessage,
-    ]);
+    let nextConversationState = following
+      ? baseConversationState
+      : appendMessagesToConversation(baseConversationState, [pendingUserMessage]);
     // Safe fallback only: the exact absolute number is resolved from every persisted segment
     // before history persistence starts. totalMessageCount may leave gaps but cannot collide.
     let trajectoryTurn = Math.max(1, baseConversationState.meta.totalMessageCount + 1);
@@ -734,7 +733,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     let frozenGatewayFinalProjectionJson: string | null = null;
     let frozenGatewayContentComplete = false;
     let terminalHistoryPersistFailed = false;
-    let initialUserTurnPersisted = false;
+    let initialUserTurnPersisted = following;
     let initialPersistPromise: Promise<boolean> | null = null;
     let terminalHistoryPersistPromise: Promise<boolean> | null = null;
     let runCleanupPromise: Promise<void> = Promise.resolve();
@@ -876,16 +875,14 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       // Force stop is the escape hatch for a stuck run: it intentionally
       // skips the persist barrier (which may itself be hung) so the gateway
       // still learns the run is cancelled. The run's own finally block will
-      // additionally do the ordered persist-first finalization if it ever
-      // completes.
+      // additionally do the ordered persist-first finalization if it ever completes.
       void settleChatRunFinalization(finishGatewayRuntimeRun("cancelled"));
     };
 
     async function finishGatewayRuntimeRun(state: GatewayRuntimeSnapshotState) {
       // A cancel or an early failure that carries an error message must reach
       // remote clients as a terminal record even when the run never streamed;
-      // otherwise the WebUI sees a phantom completed/queued command with no
-      // explanation.
+      // otherwise the WebUI sees a phantom completed/queued command with no explanation.
       if (state === "cancelled" || (state === "failed" && gatewayRuntimeErrorMessage)) {
         ensureGatewayRunForTerminalState(state);
       }
@@ -1188,16 +1185,16 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
         return true;
       }
     }
-    await gatewayBridgeEvents.queueUserMessage(text, uploadedFiles, {
-      messageId: pendingUserMessage.id,
-      baseMessageRef: overrides?.editResendBaseMessageRef,
-      referencedConversations,
-      // The new message's own stable identity: lets remote transcripts bind
-      // their user bubble's messageRef immediately, so a follow-up edit of
-      // this message can anchor its rebase without a history round-trip.
-      messageRef: findHistoryMessageRefByMessageId(nextConversationState, pendingUserMessage.id),
-    });
-    if (capabilities.checkpoints && effectiveIsAgentMode) {
+    if (!following)
+      await gatewayBridgeEvents.queueUserMessage(text, uploadedFiles, {
+        messageId: pendingUserMessage.id,
+        baseMessageRef: overrides?.editResendBaseMessageRef,
+        referencedConversations,
+        // The new message's own identity: remote transcripts bind its messageRef at once,
+        // so a follow-up edit can anchor its rebase without a history round-trip.
+        messageRef: findHistoryMessageRefByMessageId(nextConversationState, pendingUserMessage.id),
+      });
+    if (capabilities.checkpoints && effectiveIsAgentMode && !following) {
       try {
         await invoke("checkpoint_begin_turn", {
           conversation_id: conversationId,
@@ -1522,6 +1519,8 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             getCuaAllowSelfTargeting: () => settings.system.cuaAllowSelfTargeting === true,
             commandSafetyMode: effectiveCommandSafetyMode,
             planModeEnabled: effectivePlanModeEnabled,
+            childSessionLimit: settings.system.childSessionLimit,
+            followClientRequestId: overrides?.followClientRequestId,
             applyMcpOps: (ops) => {
               const removedIds = ops.filter((op) => op.kind === "remove").map((op) => op.serverId);
               setSettings((prev) =>

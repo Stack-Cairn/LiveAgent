@@ -1,6 +1,7 @@
-// Child sessions in the sidebar: starting one, folding a family, the hint on a child whose
-// parent is not listed, and deleting a parent that has children. The sidebar modules that
-// render these messages import this file, which registers both locales before they render.
+// Child sessions: starting one, folding a family, the hint on a child whose parent is not
+// listed, deleting a parent that has children, and the child sessions the model starts (its
+// suggestion card, the card of its call, the task message and the limit setting). The modules
+// that render these messages import this file, which registers both locales before they render.
 import { registerTranslations } from "../hostTranslations";
 
 registerTranslations({
@@ -32,6 +33,28 @@ registerTranslations({
     "chat.childSessions.unavailable.noSession": "这个会话还没有发过消息，发一条后才能开子会话。",
     "chat.childSessions.unavailable.maxDepth": "子会话最多 3 层，这一层不能再往下开。",
     "chat.childSessions.unavailable.pending": "这个会话还在保存，稍后再试。",
+    "chat.childSessions.modelBadge": "模型开的子会话",
+    "chat.childSessions.suggest.heading": "模型建议开一个子会话",
+    "chat.childSessions.suggest.reason": "理由：{reason}",
+    "chat.childSessions.suggest.brief": "任务说明",
+    "chat.childSessions.suggest.start": "开启",
+    "chat.childSessions.suggest.doHere": "在本会话做",
+    "chat.childSessions.suggest.decline": "不做",
+    "chat.childSessions.showMore": "展开",
+    "chat.childSessions.showLess": "收起",
+    "chat.childSessions.card.label": "子会话",
+    "chat.childSessions.card.starting": "正在开启",
+    "chat.childSessions.card.running": "运行中",
+    "chat.childSessions.card.awaiting": "等你处理",
+    "chat.childSessions.card.finished": "已结束",
+    "chat.childSessions.card.notStarted": "没有开启",
+    "chat.childSessions.card.open": "打开",
+    "chat.childSessions.delegated.heading": "父会话交办的任务",
+    "chat.childSessions.delegated.from": "来自“{title}”",
+    "chat.childSessions.delegated.openParent": "打开父会话",
+    "chat.childSessions.limit.title": "子会话同时运行上限",
+    "chat.childSessions.limit.description":
+      "模型开的子会话同时运行达到这个数后，再开新的子会话会先问你。范围 1 到 20。",
   },
   "en-US": {
     "chat.commands.builtin.child.description": "Start a child session under this conversation",
@@ -66,5 +89,27 @@ registerTranslations({
       "Child sessions go at most 3 levels deep; this one cannot have children.",
     "chat.childSessions.unavailable.pending":
       "This conversation is still being saved. Try again shortly.",
+    "chat.childSessions.modelBadge": "Started by the model",
+    "chat.childSessions.suggest.heading": "The model suggests a child session",
+    "chat.childSessions.suggest.reason": "Why: {reason}",
+    "chat.childSessions.suggest.brief": "Task",
+    "chat.childSessions.suggest.start": "Start",
+    "chat.childSessions.suggest.doHere": "Do it here",
+    "chat.childSessions.suggest.decline": "Skip",
+    "chat.childSessions.showMore": "Show more",
+    "chat.childSessions.showLess": "Show less",
+    "chat.childSessions.card.label": "Child session",
+    "chat.childSessions.card.starting": "Starting",
+    "chat.childSessions.card.running": "Running",
+    "chat.childSessions.card.awaiting": "Needs you",
+    "chat.childSessions.card.finished": "Finished",
+    "chat.childSessions.card.notStarted": "Not started",
+    "chat.childSessions.card.open": "Open",
+    "chat.childSessions.delegated.heading": "Task from the parent conversation",
+    "chat.childSessions.delegated.from": 'From "{title}"',
+    "chat.childSessions.delegated.openParent": "Open parent",
+    "chat.childSessions.limit.title": "Running child sessions limit",
+    "chat.childSessions.limit.description":
+      "Once this many child sessions started by the model are running, a new one asks you first. 1 to 20.",
   },
 });

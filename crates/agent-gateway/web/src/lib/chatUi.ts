@@ -52,6 +52,8 @@ type SharedGatewayChatEntry = SharedChatEntry<
     referencedConversations?: ConversationMentionReference[];
     /** A notice the backend delivered on its own; shown as a system line, not a user bubble. */
     backgroundNotice?: boolean;
+    /** The task a parent conversation handed to this child session. */
+    delegatedTask?: boolean;
   },
   {
     timestamp?: number;
@@ -100,6 +102,7 @@ type StoredMessage = {
   summaryMeta?: unknown;
   liveAgentHistoryRef?: unknown;
   liveAgentBackgroundNotice?: unknown;
+  liveAgentDelegatedTask?: unknown;
 };
 
 function readMessageTimestamp(value: unknown): number | undefined {
@@ -804,6 +807,7 @@ export function parseHistoryMessagesJson(raw: string): ChatEntry[] {
           messageRef,
           timestamp: readMessageTimestamp(message.timestamp),
           ...(message.liveAgentBackgroundNotice === true ? { backgroundNotice: true } : {}),
+          ...(message.liveAgentDelegatedTask === true ? { delegatedTask: true } : {}),
         });
       }
       continue;

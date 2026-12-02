@@ -383,6 +383,8 @@ export type SystemSettings = {
    * 自动化测试 LiveAgent。实现见 `lib/tools/cuaSelfGuard.ts`。
    */
   cuaAllowSelfTargeting?: boolean;
+  /** Running child sessions above which the model's StartSession asks first (1 to 20, 5). */
+  childSessionLimit?: number;
   commandSafetyMode: CommandSafetyMode;
   /** Browser 工具的浏览器接入模式;缺省 auto(旧快照缺失该字段时同 auto)。 */
   browserAutomationMode: BrowserAutomationMode;

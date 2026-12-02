@@ -38,7 +38,7 @@ import { parseHistorySegments, type SerializedHistorySegment } from "./chatHisto
 // earlier, edit-resend replace) — one contract, one constant.
 export const CHAT_HISTORY_WINDOW_MESSAGES = 360;
 
-import type { SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
+import type { SidebarConversation, SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
 
 export type ChatHistorySummary = {
   id: string;
@@ -67,6 +67,8 @@ export type ChatHistorySummary = {
   depth?: number;
   /** A turn another process (the kn terminal UI) is running in this session. */
   externalRun?: SidebarExternalRun;
+  /** The turn this desktop's K-brain runs in the session; the desktop re-attaches to it. */
+  activeRun?: SidebarConversation["activeRun"];
 };
 
 export type ChatHistoryShareStatus = {

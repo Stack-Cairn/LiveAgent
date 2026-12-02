@@ -73,6 +73,13 @@ export type RunAgentConversationTurnParams = {
   getCuaAllowSelfTargeting?: () => boolean;
   commandSafetyMode?: AppSettings["system"]["commandSafetyMode"];
   planModeEnabled?: boolean;
+  /** Running child sessions above which the model's StartSession asks first. */
+  childSessionLimit?: number;
+  /**
+   * Follow a run K-brain started in this conversation (a child session's task, or a turn
+   * still running after a restart) instead of sending a prompt.
+   */
+  followClientRequestId?: string;
   applyMcpOps?: (ops: McpSettingsOp[]) => void;
   remoteWebTunnelsEnabled?: boolean;
   tunnelPublicBaseUrl?: string;

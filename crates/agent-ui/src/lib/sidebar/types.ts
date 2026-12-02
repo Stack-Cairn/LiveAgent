@@ -27,6 +27,11 @@ export type SidebarConversation = {
   depth?: number;
   /** A turn another process (the kn terminal UI) is running in this session. */
   externalRun?: SidebarExternalRun;
+  /**
+   * The turn the desktop's K-brain is running in this session (K-brain capability
+   * model_child_sessions). Only the desktop's own sync sets it; the desktop re-attaches to it.
+   */
+  activeRun?: { clientRequestId: string; awaitingUser?: boolean };
   // Local-only draft/persisting row; survives authoritative reconciles until
   // the backend confirms (an upsert event clears it) or it is removed locally.
   isPending?: boolean;

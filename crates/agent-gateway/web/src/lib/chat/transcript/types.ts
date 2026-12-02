@@ -79,6 +79,7 @@ export type TranscriptRow =
       messageRef?: HistoryMessageRef;
       timestamp?: number;
       backgroundNotice?: boolean;
+      delegatedTask?: boolean;
     }
   | {
       key: string;

@@ -18,12 +18,14 @@ import { KbdShortcut } from "@liveagent/ui/components/ui/kbd";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { useEffect, useId, useRef, useState } from "react";
+import type { StartSessionApprovalDetail } from "../../lib/chat/startSession";
 import type {
   ToolApprovalAnswerOptions,
   ToolApprovalPreview,
   ToolApprovalRememberScope,
 } from "../../lib/chat/toolApprovalArgs";
 import { workspaceRelativePath } from "../../lib/chat/workspaceRelativePath";
+import { StartSessionApprovalCard } from "./StartSessionApprovalCard";
 
 /** approve:本次放行;deny:本次拒绝;approve_session:请后端在本会话内记住这条授权范围。 */
 export type ToolApprovalDecision = "approve" | "deny" | "approve_session";
@@ -50,6 +52,8 @@ export type PendingApprovalItem = {
   preview?: ToolApprovalPreview;
   /** 审批重新弹出的原因,如后端存不下记住的规则。 */
   notice?: string;
+  /** A StartSession suggestion: shown as its own card with three answers. */
+  detail?: StartSessionApprovalDetail;
 };
 
 function isEditableTarget(target: EventTarget | null) {
@@ -153,6 +157,16 @@ export function ToolApprovalBar({
   if (pending.length === 0) return null;
 
   const current = pending[0];
+  if (current.detail?.kind === "start_session") {
+    return (
+      <StartSessionApprovalCard
+        toolCallId={current.toolCallId}
+        detail={current.detail}
+        pendingCount={pending.length}
+        onDecide={onDecide}
+      />
+    );
+  }
   const displayToolName =
     current.toolName.toLowerCase() === "bash" ? t("chat.toolApproval.terminal") : current.toolName;
   const errorText = submissionError?.toolCallId === current.toolCallId ? submissionError.text : "";

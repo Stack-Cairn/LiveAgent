@@ -6,6 +6,7 @@ import { BackgroundNoticeMessage } from "@liveagent/ui/components/chat/Backgroun
 import { ChatEmptyState } from "@liveagent/ui/components/chat/ChatEmptyState";
 import { ChatFileLinkContextMenuHost } from "@liveagent/ui/components/chat/ChatFileLinkContextMenu";
 import { ContextCheckpointCard } from "@liveagent/ui/components/chat/ContextCheckpointCard";
+import { DelegatedTaskMessage } from "@liveagent/ui/components/chat/DelegatedTaskMessage";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
 import { ProcessDisclosureProvider } from "@liveagent/ui/components/chat/processDisclosure";
 import { RetryDetailsBlock } from "@liveagent/ui/components/chat/RetryDetailsBlock";
@@ -288,6 +289,7 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
   if (row.backgroundNotice) {
     return <BackgroundNoticeMessage text={row.text} />;
   }
+  if (row.delegatedTask) return <DelegatedTaskMessage text={row.text} />;
 
   if (isEditing && effectiveMessageRef) {
     return (

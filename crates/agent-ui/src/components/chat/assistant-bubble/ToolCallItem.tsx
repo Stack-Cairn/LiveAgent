@@ -41,6 +41,7 @@ import {
   sanitizePlanMarkdown,
 } from "@liveagent/ui/lib/chat/planMode";
 import { hasSshManagerResultView } from "@liveagent/ui/lib/chat/sshManagerDisplay";
+import { START_SESSION_TOOL_NAME } from "@liveagent/ui/lib/chat/startSession";
 import {
   describeSubagentControlCall,
   isSubagentControlRowToolName,
@@ -68,6 +69,7 @@ import {
 } from "./assistantBubbleUtils";
 import { getConciseToolTarget } from "./conciseToolTarget";
 import { useMcpServerLabel } from "./McpServerLabelsContext";
+import { StartSessionToolCard } from "./StartSessionToolCard";
 import { SubagentControlToolCall, SubagentToolCall } from "./SubagentToolCard";
 import { ToolElicitations } from "./ToolElicitations";
 import { ToolPermissionMarker } from "./ToolPermissionMarker";
@@ -791,6 +793,9 @@ type ToolCallItemProps = Parameters<typeof ToolCallItem>[0];
 function ToolCallItemSwitch(props: ToolCallItemProps) {
   const { name, id } = props.item.toolCall;
   if (props.redactToolContent) return <ToolCallItem {...props} />;
+  if (name === START_SESSION_TOOL_NAME) {
+    return <StartSessionToolCard item={props.item} isRunning={Boolean(props.isRunning)} />;
+  }
   if (name === KBRAIN_SUBAGENT_TOOL_NAME || name === KBRAIN_SUBAGENT_FOLLOWUP_TOOL_NAME) {
     const result = props.item.toolResult;
     const followup =

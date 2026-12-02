@@ -1,0 +1,126 @@
+// What the transcript needs to know about child sessions: the StartSession card shows its
+// child's state and opens it, and a delegated task links back to its parent. Each host's
+// sidebar publishes its rows and run state here; the cards read it. The store is module-level
+// because the transcript components have no route to the sidebar's props.
+
+import { useEffect, useSyncExternalStore } from "react";
+import type { SidebarConversation } from "../sidebar/types";
+
+type ChildSessionActivity = {
+  /** Conversation shown in the main pane. */
+  currentId: string;
+  /** Listed conversations by ID. */
+  byId: ReadonlyMap<string, SidebarConversation>;
+  /** Listed conversations by backend session ID (K-brain session). */
+  bySessionId: ReadonlyMap<string, SidebarConversation>;
+  running: ReadonlySet<string>;
+  /** Conversations waiting on the user: an approval or a question. */
+  awaiting: ReadonlySet<string>;
+  /** A conversation for a backend session the list has not loaded (desktop mapping). */
+  resolveSessionId?: (sessionId: string) => string | undefined;
+  open?: (conversationId: string) => void;
+};
+
+const EMPTY: ChildSessionActivity = {
+  currentId: "",
+  byId: new Map(),
+  bySessionId: new Map(),
+  running: new Set(),
+  awaiting: new Set(),
+};
+
+let activity = EMPTY;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+const getActivity = () => activity;
+
+export type ChildSessionStatus = "running" | "awaiting" | "finished";
+
+type ChildSessionCardState = {
+  conversationId?: string;
+  title?: string;
+  status: ChildSessionStatus;
+  open?: () => void;
+};
+
+/** The state of the child session a StartSession call started (K-brain session ID). */
+function childSessionCardState(
+  value: ChildSessionActivity,
+  sessionId: string,
+): ChildSessionCardState {
+  const row = value.bySessionId.get(sessionId);
+  const conversationId = row?.id ?? value.resolveSessionId?.(sessionId);
+  if (!conversationId) return { status: "finished" };
+  const status: ChildSessionStatus = value.awaiting.has(conversationId)
+    ? "awaiting"
+    : value.running.has(conversationId) || row?.externalRun
+      ? "running"
+      : "finished";
+  const open = value.open;
+  return {
+    conversationId,
+    ...(row?.title ? { title: row.title } : {}),
+    status,
+    ...(open ? { open: () => open(conversationId) } : {}),
+  };
+}
+
+export function useChildSessionCard(sessionId: string): ChildSessionCardState {
+  const value = useSyncExternalStore(subscribe, getActivity, getActivity);
+  return childSessionCardState(value, sessionId.trim());
+}
+
+/** The parent of a conversation (the current one when `conversationId` is omitted). */
+export function useParentConversation(
+  conversationId?: string,
+): { id: string; title?: string; open?: () => void } | null {
+  const value = useSyncExternalStore(subscribe, getActivity, getActivity);
+  const parentId = value.byId.get(conversationId || value.currentId)?.parentId?.trim();
+  if (!parentId) return null;
+  const open = value.open;
+  const title = value.byId.get(parentId)?.title;
+  return {
+    id: parentId,
+    ...(title ? { title } : {}),
+    ...(open ? { open: () => open(parentId) } : {}),
+  };
+}
+
+/** Publishes a sidebar's rows and run state for the cards; the last mounted sidebar wins. */
+export function usePublishChildSessionActivity(input: {
+  currentId: string;
+  items: readonly SidebarConversation[];
+  running: ReadonlySet<string>;
+  approvals: ReadonlySet<string>;
+  questions?: ReadonlySet<string>;
+  resolveSessionId?: (sessionId: string) => string | undefined;
+  open?: (conversationId: string) => void;
+}) {
+  const { currentId, items, running, approvals, questions, resolveSessionId, open } = input;
+  useEffect(() => {
+    const byId = new Map<string, SidebarConversation>();
+    const bySessionId = new Map<string, SidebarConversation>();
+    for (const item of items) {
+      byId.set(item.id, item);
+      const sessionId = item.sessionId?.trim();
+      if (sessionId) bySessionId.set(sessionId, item);
+    }
+    const awaiting = new Set([...approvals, ...(questions ?? [])]);
+    activity = { currentId, byId, bySessionId, running, awaiting, resolveSessionId, open };
+    for (const listener of listeners) listener();
+  }, [approvals, currentId, items, open, questions, resolveSessionId, running]);
+  useEffect(
+    () => () => {
+      activity = EMPTY;
+      for (const listener of listeners) listener();
+    },
+    [],
+  );
+}

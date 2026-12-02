@@ -126,6 +126,8 @@ export type RenderUserMessage = {
   isFromCompactedSegment: boolean;
   /** A notice the backend delivered on its own; shown as a system line, not a user bubble. */
   backgroundNotice?: boolean;
+  /** The task a parent conversation handed to this child session. */
+  delegatedTask?: boolean;
 };
 
 export type RenderAssistantGroup = {
@@ -645,6 +647,12 @@ export function isBackgroundNoticeMessage(message: Message | undefined): boolean
   );
 }
 
+function isDelegatedTaskMessage(message: Message | undefined): boolean {
+  return (
+    (message as { liveAgentDelegatedTask?: unknown } | undefined)?.liveAgentDelegatedTask === true
+  );
+}
+
 function readInjectedHistoryMessageRef(message: Message | undefined) {
   if (!message) return undefined;
   const candidate = (message as Message & { liveAgentHistoryRef?: unknown }).liveAgentHistoryRef;
@@ -739,6 +747,7 @@ function getTimelineGroupItems(
         timestamp: getMessageTimestamp(source),
         isFromCompactedSegment: isCompacted,
         ...(isBackgroundNoticeMessage(source) ? { backgroundNotice: true } : {}),
+        ...(isDelegatedTaskMessage(source) ? { delegatedTask: true } : {}),
       });
       continue;
     }

@@ -155,6 +155,9 @@ type ErrorDetail struct {
 // OriginBackground marks a user-role message the user did not write.
 const OriginBackground = "background"
 
+// OriginDelegated marks the task a parent conversation handed to a child session.
+const OriginDelegated = "delegated"
+
 type ContentBlock struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`

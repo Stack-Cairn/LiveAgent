@@ -69,16 +69,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { type SidebarConversation, sameExternalRun } from "../../lib/sidebar/types";
+import type { SidebarConversation } from "../../lib/sidebar/types";
 import type { SidebarReorderPointer } from "../../lib/sidebar/useSidebarReorderDrag";
 import type { WorkspaceProjectGroup } from "../../lib/workspaceProjectTypes";
 import { OpenInEditorMenuItems } from "../editors/OpenInEditorMenuItems";
 import { SidebarMenuAction, SidebarMenuButton } from "../ui/sidebar";
 import {
+  FamilyMarks,
   FamilyToggleSlot,
   familyIndentPx,
-  ParentMissingMark,
   StartChildMenuItem,
+  sameRenderedHistoryItem,
 } from "./ChatHistorySidebarFamilyParts";
 import { PROJECT_ICON_BUTTON_CLASS, SIDEBAR_CONTEXT_MENU_CLASS } from "./ChatHistorySidebarStyles";
 
@@ -192,24 +193,9 @@ type HistoryRowProps = {
   onStartChild?: (parentId: string) => void;
 };
 
-function areRenderedHistoryItemsEqual(previous: SidebarConversation, next: SidebarConversation) {
-  return (
-    previous.id === next.id &&
-    previous.title === next.title &&
-    previous.providerId === next.providerId &&
-    previous.model === next.model &&
-    previous.cwd === next.cwd &&
-    previous.isPinned === next.isPinned &&
-    previous.isShared === next.isShared &&
-    previous.forkedFromSessionId === next.forkedFromSessionId &&
-    sameExternalRun(previous.externalRun, next.externalRun) &&
-    previous.isPending === next.isPending
-  );
-}
-
 function areHistoryRowPropsEqual(previous: HistoryRowProps, next: HistoryRowProps) {
   return (
-    areRenderedHistoryItemsEqual(previous.item, next.item) &&
+    sameRenderedHistoryItem(previous.item, next.item) &&
     previous.forkSource?.id === next.forkSource?.id &&
     previous.forkSource?.title === next.forkSource?.title &&
     previous.showIcon === next.showIcon &&
@@ -309,6 +295,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       : t("chat.conversationBranchSourceMissing")
     : null;
   const parentHint = props.parentMissing ? t("chat.childSessions.parentMissingTitle") : null;
+  const modelHint = item.origin === "model" ? t("chat.childSessions.modelBadge") : null;
   const familyIndent = familyIndentPx(props.depth);
   const inFamily = familyIndent > 0 || props.hasChildren === true;
   // Either blocked state replaces the spinner: the turn is suspended on the
@@ -999,7 +986,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                 "text-left outline-hidden transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring web:max-820:[-webkit-touch-callout:none] web:max-820:select-none web:max-820:touch-pan-y",
               )}
-              title={[item.title, branchHint, parentHint].filter(Boolean).join("\n")}
+              title={[item.title, branchHint, parentHint, modelHint].filter(Boolean).join("\n")}
             >
               {isSelectionMode ? (
                 <span
@@ -1029,7 +1016,9 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                   className="size-3.5 shrink-0 text-muted-foreground"
                 />
               ) : null}
-              {!isSelectionMode && props.parentMissing ? <ParentMissingMark /> : null}
+              {isSelectionMode ? null : (
+                <FamilyMarks origin={item.origin} parentMissing={props.parentMissing} />
+              )}
               <span className="[mask-image:var(--mask-image-sidebar-project-name-fade)] min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm font-normal leading-5">
                 {item.title}
               </span>

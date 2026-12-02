@@ -1,0 +1,99 @@
+// Following a K-brain run the desktop did not start: a child session's task (started by the
+// parent's StartSession call) or a turn still running after the desktop restarted. The run is
+// shown through the normal send pipeline in follow mode, so approvals, the running mark,
+// notifications and the Gateway mirror behave as for a turn sent here.
+
+import { parseStartSessionResult } from "@liveagent/ui/lib/chat/startSession";
+import { createKBrainClient } from "../../../lib/kbrain/client";
+import { ensureKBrainConversationId } from "../../../lib/kbrain/mapping";
+
+/** What ChatPage lends the follower; registered by useFollowActiveRuns. */
+export type FollowRunHost = {
+  /** The conversation has a turn here (sending, or a stop still settling). */
+  isRunning: (conversationId: string) => boolean;
+  /** Loads the conversation's latest history into the runtime cache without showing it. */
+  load: (conversationId: string) => Promise<string>;
+  /** Runs the follow-only turn; resolves when it ended. */
+  follow: (conversationId: string, clientRequestId: string) => Promise<unknown>;
+  /** Whether K-brain accepted this request in the session (lookup by client request ID). */
+  runExists?: (sessionId: string, clientRequestId: string) => Promise<boolean>;
+};
+
+type FollowRunOutcome = "followed" | "duplicate" | "busy" | "ended" | "unavailable" | "failed";
+
+let host: FollowRunHost | null = null;
+// Runs being followed, and runs already followed: a run is never followed twice, so a stale
+// summary arriving after the turn ended cannot replay it.
+const following = new Set<string>();
+const settled = new Set<string>();
+const SETTLED_LIMIT = 500;
+
+export function setFollowRunHost(next: FollowRunHost | null) {
+  host = next;
+}
+
+function remember(key: string) {
+  settled.add(key);
+  if (settled.size <= SETTLED_LIMIT) return;
+  const oldest = settled.values().next().value;
+  if (oldest !== undefined) settled.delete(oldest);
+}
+
+async function kbrainRunExists(sessionId: string, clientRequestId: string) {
+  return (await createKBrainClient().lookupRun(sessionId, clientRequestId)) !== null;
+}
+
+/**
+ * Attaches to a K-brain run: maps the session to its conversation, loads its history without
+ * switching to it, and runs the follow-only turn. A run already followed, or a conversation
+ * with a turn of its own here, is left alone. A run K-brain does not know (it ended and was
+ * forgotten) only reconciles the history once.
+ */
+export async function followKBrainRun(
+  input: { kbrainSessionId: string; clientRequestId: string },
+  target: FollowRunHost | null = host,
+): Promise<FollowRunOutcome> {
+  const sessionId = input.kbrainSessionId.trim();
+  const clientRequestId = input.clientRequestId.trim();
+  if (!target || !sessionId || !clientRequestId) return "unavailable";
+  const key = `${sessionId}\0${clientRequestId}`;
+  if (following.has(key) || settled.has(key)) return "duplicate";
+  const conversationId = ensureKBrainConversationId(sessionId);
+  if (target.isRunning(conversationId)) return "busy";
+  following.add(key);
+  try {
+    const exists = await (target.runExists ?? kbrainRunExists)(sessionId, clientRequestId);
+    if (!exists) {
+      remember(key);
+      await target.load(conversationId);
+      return "ended";
+    }
+    const loaded = await target.load(conversationId);
+    if (target.isRunning(loaded)) return "busy";
+    remember(key);
+    await target.follow(loaded, clientRequestId);
+    return "followed";
+  } catch (error) {
+    console.warn("following a K-brain run failed", error);
+    return "failed";
+  } finally {
+    following.delete(key);
+  }
+}
+
+/** Follows the child session a StartSession result started; other results are ignored. */
+export function followStartedChildSession(result: { content: ReadonlyArray<unknown> }) {
+  const text = result.content
+    .map((part) =>
+      part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+        ? String((part as { text?: unknown }).text ?? "")
+        : "",
+    )
+    .join("");
+  const started = parseStartSessionResult(text);
+  if (!started) return;
+  void followKBrainRun({
+    kbrainSessionId: started.sessionId,
+    clientRequestId: started.clientRequestId,
+  });
+}

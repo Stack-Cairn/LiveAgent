@@ -11,6 +11,7 @@ import {
   type ChatHistorySidebarContainerSource,
 } from "@liveagent/ui/components/chat/ChatHistorySidebar";
 import { useLocale } from "@liveagent/ui/i18n/index";
+import { usePublishChildSessionActivity } from "@liveagent/ui/lib/chat/childSessionActivity";
 import type { SidebarBatchDeleteOptions } from "@liveagent/ui/lib/sidebar/batchDelete";
 import { deleteSidebarConversations } from "@liveagent/ui/lib/sidebar/batchDelete";
 import type { SidebarSnapshot, SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -148,6 +149,15 @@ export function GatewaySidebarContainer(props: GatewaySidebarContainerProps) {
       runningConversationIds,
     ],
   );
+
+  // The StartSession card and the delegated task read the child sessions' state from here.
+  usePublishChildSessionActivity({
+    currentId: props.currentConversationId,
+    items,
+    running: effectiveRunningActivity.runningConversationIds,
+    approvals: approvalConversationIds,
+    open: props.onSelectConversation,
+  });
 
   // --- Rename UI state (moved out of GatewayApp) ---------------------------
   const [renamingId, setRenamingId] = useState<string | null>(null);

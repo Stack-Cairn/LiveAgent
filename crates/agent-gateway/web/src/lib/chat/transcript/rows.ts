@@ -306,6 +306,7 @@ function buildRawRowsFromEntries(
           messageRef: entry.messageRef,
           timestamp: entry.timestamp,
           ...(entry.backgroundNotice ? { backgroundNotice: true } : {}),
+          ...(entry.delegatedTask ? { delegatedTask: true } : {}),
         });
       } else if (entry.kind === "checkpoint") {
         rows.push({

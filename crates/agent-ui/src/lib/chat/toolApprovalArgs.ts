@@ -1,5 +1,6 @@
 import { TOOL_QUESTION_ARG } from "./askUserQuestion";
 import { MCP_ELICITATION_SYNTHETIC_ARG_KEYS } from "./mcpElicitation";
+import { type StartSessionApprovalDetail, startSessionDetailFromArgs } from "./startSession";
 import { deriveFileToolPreview, readStreamPreviewMeta } from "./toolPreview";
 
 // 工具审批的网关同步契约:桌面端在同步给 WebUI 的工具参数上盖“待审批 + 截止
@@ -401,6 +402,8 @@ export type RemoteToolApprovalItem = {
   defaultScope?: ToolApprovalRememberScope;
   preview?: ToolApprovalPreview;
   notice?: string;
+  /** A StartSession suggestion, read from the call's own arguments. */
+  detail?: StartSessionApprovalDetail;
 };
 
 /** 从同步过来的工具调用参数还原待审批项;未待审批时返回 null。两个 WebUI 收集器共用。 */
@@ -423,7 +426,13 @@ export function pendingToolApprovalFromToolCall(toolCall: {
     sessionWide: record[TOOL_APPROVAL_SESSION_WIDE_ARG] === true,
     ...rememberFields(record),
     ...previewAndNotice(toolCall.name, record),
+    ...withStartSessionDetail(toolCall.name, record),
   };
+}
+
+function withStartSessionDetail(toolName: string, record: Record<string, unknown>) {
+  const detail = startSessionDetailFromArgs(toolName, record);
+  return detail ? { detail } : {};
 }
 
 function previewAndNotice(toolName: string, record: Record<string, unknown>) {

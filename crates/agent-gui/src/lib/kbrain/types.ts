@@ -5,6 +5,24 @@ export const KBRAIN_PROTOCOL_VERSION = "kbrain.agent.v1" as const;
 /** Create requests accept parent_session_id; session summaries carry the parent fields. */
 export const KBRAIN_CHILD_SESSIONS_CAPABILITY = "child_sessions";
 
+/** `active_run` of a session summary: the turn running in this backend right now. */
+type KBrainActiveRun = {
+  run_id: string;
+  client_request_id: string;
+  /** An approval, question or MCP form of the turn waits for an answer. */
+  awaiting_user?: boolean;
+};
+
+/** `delegation` of a session summary: the task the model handed to this child session. */
+type KBrainDelegation = {
+  initiation: "instructed" | "suggested";
+  reason?: string;
+  state: "running" | "finished";
+  parent_run_id: string;
+  parent_tool_call_id?: string;
+  client_request_id: string;
+};
+
 export type KBrainModelRef = {
   provider: string;
   model: string;
@@ -96,7 +114,10 @@ export type KBrainMessage = {
   /** "shutdown" when the backend stopped the turn while shutting down. */
   cancel_reason?: string;
   created_at?: string;
-  /** "background" on a user-role notice K-brain delivered on its own (a wait result, a process exit). */
+  /**
+   * "background" on a user-role notice K-brain delivered on its own (a wait result, a process
+   * exit); "delegated" on the task a parent conversation handed to a child session.
+   */
   origin?: string;
   /** Persisted user authorship, exposed by newer backends for history display. */
   authored?: boolean;
@@ -252,6 +273,10 @@ export type KBrainSession = {
    * refuses runs and history edits for the session until it is cleared.
    */
   external_run?: KBrainExternalRun;
+  /** The turn this backend is running in the session (capability `model_child_sessions`). */
+  active_run?: KBrainActiveRun;
+  /** The task the model handed to this child session; only model-started children have it. */
+  delegation?: KBrainDelegation;
   messages?: KBrainMessage[];
   active_messages?: KBrainMessage[];
   tasks?: KBrainSubagent[];
@@ -464,6 +489,13 @@ export type KBrainRunOptions = {
    * server" is sent as an id that matches none (KBRAIN_NO_MCP_SERVERS).
    */
   mcp_server_ids?: string[];
+  /**
+   * Offer the StartSession tool in this run (agent mode). Sent only when K-brain advertises
+   * capability model_child_sessions.
+   */
+  child_sessions?: boolean;
+  /** Running child sessions above which StartSession always asks; omitted or 0 means 5. */
+  child_session_limit?: number;
 };
 
 /** `capabilities.run_sandbox` in /v1/health; every field may be absent on older backends. */

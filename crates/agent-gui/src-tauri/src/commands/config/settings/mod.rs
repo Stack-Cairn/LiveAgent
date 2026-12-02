@@ -62,6 +62,8 @@ const SYSTEM_CUA_ALLOW_SELF_TARGETING_KEY: &str = "cuaAllowSelfTargeting";
 // 全局默认时区(IANA 名,"" = 自动跟随桌面端 OS 时区)。日程快照、Cron 调度与
 // 记忆后台日期计算统一经 `load_runtime_default_time_zone` 解析。
 const SYSTEM_DEFAULT_TIME_ZONE_KEY: &str = "defaultTimeZone";
+// Running child sessions above which the model's StartSession asks first (1..=20, default 5).
+const SYSTEM_CHILD_SESSION_LIMIT_KEY: &str = "childSessionLimit";
 // 只读派生值:load 时注入「自动」档解析到的桌面 OS 时区,供前端(含 WebUI)展示与
 // 回退;不进保存白名单。
 const SYSTEM_RESOLVED_TIME_ZONE_KEY: &str = "resolvedTimeZone";

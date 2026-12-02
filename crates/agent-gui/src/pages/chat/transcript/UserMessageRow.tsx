@@ -1,4 +1,5 @@
 import { BackgroundNoticeMessage } from "@liveagent/ui/components/chat/BackgroundNoticeMessage";
+import { DelegatedTaskMessage } from "@liveagent/ui/components/chat/DelegatedTaskMessage";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
 import { UserMessageBubbleBody } from "@liveagent/ui/components/chat/UserMessageBubbleBody";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
@@ -43,6 +44,9 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
 
   if (item.backgroundNotice) {
     return <BackgroundNoticeMessage text={item.text} className={compactedClass} />;
+  }
+  if (item.delegatedTask) {
+    return <DelegatedTaskMessage text={item.text} className={compactedClass} />;
   }
 
   if (isEditing && effectiveMessageRef) {

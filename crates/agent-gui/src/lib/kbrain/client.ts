@@ -9,6 +9,7 @@ import {
   type McpElicitationSubmitOutcome,
 } from "@liveagent/ui/lib/chat/mcpElicitation";
 import { KBRAIN_CONVERSATION_REFERENCES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
+import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "@liveagent/ui/lib/chat/startSession";
 import {
   hasFrozenCapability,
   type KBrainHealth,
@@ -748,7 +749,8 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
    * Run options with review_scope "per_run" when the backend reviews per permission mode, and
    * without mcp_elicitation when the backend cannot relay form elicitations, without
    * html_previews when it cannot save previews, and without referenced_conversations when it
-   * cannot read referenced conversations.
+   * cannot read referenced conversations, and without child_sessions/child_session_limit when it
+   * cannot start child sessions itself.
    */
   async function scopedRunOptions<T extends KBrainRunOptions | undefined>(
     options: T,
@@ -779,6 +781,13 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       !(health && hasFrozenCapability(health, KBRAIN_CONVERSATION_REFERENCES_CAPABILITY))
     ) {
       const { referenced_conversations: _unsupported, ...rest } = scoped;
+      scoped = rest;
+    }
+    if (
+      (scoped.child_sessions !== undefined || scoped.child_session_limit !== undefined) &&
+      !(health && hasFrozenCapability(health, KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY))
+    ) {
+      const { child_sessions: _off, child_session_limit: _limit, ...rest } = scoped;
       scoped = rest;
     }
     return scoped as T;

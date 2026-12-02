@@ -145,6 +145,8 @@ test("every configurable settings catalog tool reaches K-brain unless K-brain la
     "TunnelManager",
     "SSHManager",
     "ReadConversation",
+    // Registered only with model_child_sessions; older backends reject a policy for it.
+    "StartSession",
     "ToolSearch",
     "Agent",
     "SendMessage",

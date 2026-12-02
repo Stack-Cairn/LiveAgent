@@ -1,12 +1,13 @@
-// 侧边栏行上与子会话家族有关的小件：折叠按钮、“开子会话”菜单项、父会话缺失的标记，
-// 以及按层级算的缩进。HistoryRow 引用它们，行文件本身只做接线。
+// 侧边栏行上与子会话家族有关的小件：折叠按钮、“开子会话”菜单项、父会话缺失与模型开的标记，
+// 按层级算的缩进，以及行 memo 比较的会话字段。HistoryRow 引用它们，行文件本身只做接线。
 
 // Registers the child-session texts before a row renders them.
 import "@liveagent/ui/i18n/namespaces/childSessions";
-import { ChevronRight, CircleHelp, Plus } from "@liveagent/ui/components/IconSet";
+import { ChevronRight, CircleHelp, GitBranch, Plus } from "@liveagent/ui/components/IconSet";
 import { DropdownMenuItem } from "@liveagent/ui/components/ui/dropdown-menu";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import { type SidebarConversation, sameExternalRun } from "../../lib/sidebar/types";
 
 /** Indent of one level; the third level adds half of it so titles stay readable at 390px. */
 const FAMILY_INDENT_PX = 12;
@@ -63,7 +64,7 @@ export function FamilyToggleSlot(props: {
 }
 
 /** Marks a child whose parent is not in the list; the reason is in the row title. */
-export function ParentMissingMark() {
+function ParentMissingMark() {
   const { t } = useLocale();
   return (
     <CircleHelp
@@ -72,6 +73,50 @@ export function ParentMissingMark() {
       data-sidebar-parent-missing=""
       className="size-3.5 shrink-0 text-muted-foreground"
     />
+  );
+}
+
+/** Marks a child session the model started; the row title names it too. */
+function ModelOriginMark() {
+  const { t } = useLocale();
+  const label = t("chat.childSessions.modelBadge");
+  return (
+    <GitBranch
+      role="img"
+      aria-label={label}
+      data-sidebar-model-child=""
+      className="size-3.5 shrink-0 text-muted-foreground"
+    />
+  );
+}
+
+/** The marks before a row's title: parent not listed, started by the model. */
+export function FamilyMarks(props: {
+  origin?: SidebarConversation["origin"];
+  parentMissing?: boolean;
+}) {
+  return (
+    <>
+      {props.parentMissing ? <ParentMissingMark /> : null}
+      {props.origin === "model" ? <ModelOriginMark /> : null}
+    </>
+  );
+}
+
+/** The row fields a history row renders; its memo re-renders the row when one changes. */
+export function sameRenderedHistoryItem(previous: SidebarConversation, next: SidebarConversation) {
+  return (
+    previous.id === next.id &&
+    previous.title === next.title &&
+    previous.providerId === next.providerId &&
+    previous.model === next.model &&
+    previous.cwd === next.cwd &&
+    previous.isPinned === next.isPinned &&
+    previous.isShared === next.isShared &&
+    previous.forkedFromSessionId === next.forkedFromSessionId &&
+    previous.origin === next.origin &&
+    sameExternalRun(previous.externalRun, next.externalRun) &&
+    previous.isPending === next.isPending
   );
 }
 

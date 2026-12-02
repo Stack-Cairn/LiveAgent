@@ -1899,8 +1899,7 @@ fn parse_validate_expression(raw: &str) -> Result<String, String> {
 }
 
 fn serialize_cron_manage_result(payload: &impl serde::Serialize) -> Result<String, String> {
-    serde_json::to_string(payload)
-        .map_err(|e| format!("serialize cron manage response failed: {e}"))
+    serde_json::to_string(payload).map_err(|e| format!("serialize cron manage result: {e}"))
 }
 
 fn is_builtin_share_tool_name(name: &str) -> bool {
@@ -1934,6 +1933,7 @@ fn is_builtin_share_tool_name(name: &str) -> bool {
             | "ReadTerminal"
             | "SendMessage"
             | "SkillsManager"
+            | "StartSession"
             | "ToolSearch"
             | "SSHManager"
             | "SshManager"

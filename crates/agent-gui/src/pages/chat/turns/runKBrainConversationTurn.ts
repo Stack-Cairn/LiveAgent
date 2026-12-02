@@ -19,10 +19,16 @@ import {
   resolveKBrainRunSandbox,
 } from "@liveagent/ui/lib/chat/permissionModes";
 import {
+  readStartSessionApprovalDetail,
+  START_SESSION_TOOL_NAME,
+  startSessionDetailFromArgs,
+} from "@liveagent/ui/lib/chat/startSession";
+import {
   approvalPreviewFromKBrain,
   approvalPreviewFromToolCall,
   clampApprovalText,
 } from "@liveagent/ui/lib/chat/toolApprovalArgs";
+import { normalizeChildSessionLimit } from "@liveagent/ui/lib/settings/normalizers";
 import { appendMessagesToConversation } from "../../../lib/chat/conversation/conversationState";
 import { buildConversationStateFromWindow } from "../../../lib/chat/history/chatHistory";
 import {
@@ -78,6 +84,7 @@ import {
 import { recordPermissionAutoResolved } from "../../../lib/tools/permissionAutoResolved";
 import { projectBackendPlan } from "../../../lib/tools/planModeTools";
 import { hasPendingToolApproval, requestToolApproval } from "../../../lib/tools/toolApproval";
+import { followStartedChildSession } from "../childSessions/followRun";
 import {
   buildGatewayToolCallPreviewArguments,
   withoutApprovalSyntheticArgs,
@@ -88,6 +95,8 @@ import type { RunTextConversationTurnParams } from "./runTextConversationTurn";
 // The bar menu names the rules "allow for this session" stores; an interpreter rule can be
 // as long as the command, so the label is cut.
 const SESSION_SCOPE_LABEL_MAX_CHARS = 300;
+/** How long a follow waits for K-brain to report the run it should attach to. */
+const FOLLOW_ATTACH_TIMEOUT_MS = 10_000;
 
 type Params = RunAgentConversationTurnParams | RunTextConversationTurnParams;
 
@@ -134,7 +143,24 @@ export function canonicalRunOptions(params: Params, uploadsRoot?: string): KBrai
     ...(agentMode && params.planModeEnabled !== undefined
       ? { plan_mode_enabled: params.planModeEnabled }
       : {}),
+    // The client drops both unless the backend advertises model_child_sessions.
+    ...(agentMode
+      ? {
+          child_sessions: true,
+          child_session_limit: normalizeChildSessionLimit(params.childSessionLimit),
+        }
+      : {}),
   };
+}
+
+/** The StartSession suggestion card's content: K-brain's detail, else the call's arguments. */
+function startSessionApprovalDetail(
+  tool: string,
+  detail: unknown,
+  args: Record<string, unknown> | undefined,
+) {
+  const card = readStartSessionApprovalDetail(detail) ?? startSessionDetailFromArgs(tool, args);
+  return card ? { detail: card } : {};
 }
 
 function turnCommandParams(
@@ -157,10 +183,15 @@ function turnCommandParams(
 export async function runKBrainConversationTurn(params: Params): Promise<void> {
   let round = 1;
   const { transcriptStore, gatewayBridgeEvents, hookLifecycle, cancellation } = params;
+  // Following a run K-brain started: there is no local prompt; the run's own history carries
+  // its user message, and the turn only attaches to the run.
+  const follow = ("followClientRequestId" in params && params.followClientRequestId?.trim()) || "";
   const context = params.buildPreparedContext(params.getNextConversationState(), undefined, {
     includeUploadedFilesMetadata: true,
   });
-  const user = context.messages.filter((message) => message.role === "user").at(-1);
+  const user = follow
+    ? undefined
+    : context.messages.filter((message) => message.role === "user").at(-1);
   const prompt = kbrainPromptText(user);
   const results = new Map<string, ToolResultMessage>();
   const calls = new Map<string, ToolCall>();
@@ -300,6 +331,8 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
     });
   };
   const onToolResult = (call: ToolCall, result: ToolResultMessage) => {
+    // A started child session's first turn runs in K-brain; show it like a local one.
+    if (call.name === START_SESSION_TOOL_NAME && !result.isError) followStartedChildSession(result);
     if (call.name === "ExitPlanMode" && !result.isError) {
       projectToolResult(call, {
         ...result,
@@ -341,7 +374,10 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
   // 结束时再读一次目标对齐。
   const storedGoal = readStoredGoalState(params.conversationId);
   const answersGoal =
-    !command && storedGoal?.status === "paused" && storedGoal.reason === "awaiting_input";
+    !follow &&
+    !command &&
+    storedGoal?.status === "paused" &&
+    storedGoal.reason === "awaiting_input";
   if (answersGoal && storedGoal) {
     publishGoalState(params.conversationId, { ...storedGoal, status: "active", reason: undefined });
   }
@@ -349,15 +385,17 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
   let goalInvolved = command?.kind === "goal" || answersGoal;
   const readGoalState = () => latestGoalState;
   const readLiveUsage = () => liveUsage;
-  let attachClientRequestId: string | undefined;
+  let attachClientRequestId: string | undefined = follow || undefined;
   noteKBrainSubagentTurnStarted(params.conversationId);
   // Keep the original message (including attachments and retry identity), rather
   // than the prepared model-context copy which can strip local metadata.
-  const localInput = params
-    .getNextConversationState()
-    .segments.flatMap((segment) => segment.messages)
-    .filter((message) => message.role === "user")
-    .at(-1);
+  const localInput = follow
+    ? undefined
+    : params
+        .getNextConversationState()
+        .segments.flatMap((segment) => segment.messages)
+        .filter((message) => message.role === "user")
+        .at(-1);
   const acceptInput = localInput ? protectKBrainInput(params.conversationId, localInput) : () => {};
   try {
     const uploadsRoot = await resolveUploadStagingRoot();
@@ -384,6 +422,8 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
             (user && "id" in user && typeof user.id === "string" ? user.id : undefined))
           : undefined,
         ...turnCommandParams(command, attachClientRequestId),
+        // A child's task is accepted before the parent's tool result arrives; 10 s is ample.
+        ...(follow ? { attachTimeoutMs: FOLLOW_ATTACH_TIMEOUT_MS } : {}),
         onGoalUpdate: (state) => {
           latestGoalState = state;
           if (state.status === "active" || state.status === "continuing") goalInvolved = true;
@@ -512,6 +552,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
               approvalPreviewFromKBrain(request.tool, request.preview) ??
               (call ? approvalPreviewFromToolCall(request.tool, call.arguments) : undefined),
             notice: refusal,
+            ...startSessionApprovalDetail(request.tool, request.detail, call?.arguments),
             signal: signal
               ? AbortSignal.any([approvalController.signal, signal])
               : approvalController.signal,
@@ -669,6 +710,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
       params.applyConversationState(state);
       const goalState = readGoalState();
       const nextRound =
+        !follow &&
         goalState?.status === "continuing" &&
         projected.stopReason === "stop" &&
         !cancellation.userStop.signal.aborted

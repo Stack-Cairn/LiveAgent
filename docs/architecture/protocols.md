@@ -230,5 +230,6 @@ Git 面板与文件树不再轮询：桌面端 `workspace_watch` 服务（notify
 | 新增 history 字段 | Rust summary model、proto `ConversationSummary`、GUI/WebUI sidebar render 都要同步。 |
 | 子会话摘要字段 | `ConversationSummary.parent_id = 14`、`origin = 15`（`user`/`model`）、`depth = 16`（顶层为 0），顶层会话三者为空。`parent_id` 与 `id` 同一 ID 空间：桌面端同步发本地会话 ID；Gateway 直连 K-brain 时按 `history.go` 的 `historySummaryLocked` 换成浏览器别名，没有别名就用 K-brain 会话 ID。桌面端 Rust 载荷 `GatewayHistorySyncConversation` 里是可选的 `parentId`/`origin`/`depth`，旧载荷缺省为空。归档列表的手写 JSON 带同名三个键。 |
 | 子会话请求字段 | `ChatRequest.parent_conversation_id = 18`：WebUI 草稿的首条消息带父会话 ID。桌面端发送前记下父子关系；K-brain 没有 `child_sessions` 能力位时以 `error_code = child_sessions_unsupported` 拒绝，不发送。Gateway 直连 K-brain 时以同名本地错误拒绝。WebUI 收到后提示并在本次连接内隐藏入口。 |
+| 模型开的子会话 | 不改 proto。建议卡片的内容（标题、任务说明、理由）由 WebUI 从挂着审批标记的 `StartSession` 调用参数读出；“在本会话做”走现有 `chat_queue.tool_approval`，`request_json` 为 `{"decision":"deny","reason":"do_here"}`，桌面端与 Gateway 直连 K-brain 都按 `reject` 加 `reason` 转给 K-brain。子会话第一条消息在历史 JSON 里带 `liveAgentDelegatedTask: true`（桌面端历史与 `history.go` 的直连历史都打）。子会话卡片按 `ConversationSummary.session_id` 找到子会话。K-brain 摘要的 `active_run` 只在桌面端内部用于补挂，不同步给 Gateway。 |
 | 新增 chat event | Desktop event publisher、proto enum、Gateway 事件规范化与 `chat_event` payload、WebUI event reducer/transcript 都要同步。 |
 | 涉及 secret | 默认不进普通 sync，必须设计单向或显式更新通道。 |

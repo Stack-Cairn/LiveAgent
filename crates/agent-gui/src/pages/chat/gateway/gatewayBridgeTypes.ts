@@ -136,6 +136,8 @@ export type SendChatAction = (overrides?: {
   // history before the model runtime starts, then forwards the same anchor
   // so other connected clients can apply the rebase.
   editResendBaseMessageRef?: HistoryMessageRef;
+  /** Attach to this K-brain run (a child session's task) instead of sending a prompt. */
+  followClientRequestId?: string;
 }) => Promise<boolean>;
 
 export type GatewayBridgeRuntimeRefs = {

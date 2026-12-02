@@ -398,6 +398,9 @@ func historyMessagesJSON(messages []Message, firstOffset int32) (string, error) 
 		if message.Role == "user" && isBackgroundNotice(message) {
 			entry["liveAgentBackgroundNotice"] = true
 		}
+		if message.Role == "user" && message.Origin == OriginDelegated {
+			entry["liveAgentDelegatedTask"] = true
+		}
 		if message.Role == "tool" {
 			isError := message.StopReason == "error" || message.StopReason == "cancelled"
 			entry["role"], entry["toolCallId"], entry["toolName"] = "toolResult", message.ToolCallID, toolResultName(message.Name)

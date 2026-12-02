@@ -418,6 +418,10 @@ export const SETTINGS_EN_US = {
     "Read conversations referenced with @ in the current turn on demand",
   "settings.builtinTool.read_conversation.detail":
     "Registered only after the current message explicitly references an earlier conversation through the @ menu. The model can page through persisted summaries and conversation text; historical tool output is filtered and all historical text is treated as untrusted context. Read-only; chat sessions only.",
+  "settings.builtinTool.start_session.name": "Start Session",
+  "settings.builtinTool.start_session.desc": "Hand a task to a new child session",
+  "settings.builtinTool.start_session.detail":
+    "Registered when K-brain supports it. When your message asks for a child session the model opens it directly; when the model decides on its own, a card asks you first. Actions inside the child still ask for approval: permissive modes such as full access drop to normal. Not offered in grandchild sessions or in plan mode.",
   "settings.builtinTool.agent.name": "Subagent",
   "settings.builtinTool.agent.desc": "Spawn subagents to work on complex tasks in parallel",
   "settings.builtinTool.agent.detail":

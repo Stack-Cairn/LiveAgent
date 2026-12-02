@@ -8,6 +8,7 @@
 // answerToolApproval(第 3 步接线)。
 
 import { ASK_USER_QUESTION_TIMEOUT_MS } from "@liveagent/ui/lib/chat/askUserQuestion";
+import type { StartSessionApprovalDetail } from "@liveagent/ui/lib/chat/startSession";
 import {
   normalizeToolApprovalReason,
   normalizeToolApprovalRules,
@@ -48,6 +49,8 @@ type PendingToolApproval = {
   preview?: ToolApprovalPreview;
   /** 审批重新弹出的原因(后端拒绝了上次的应答),空表示没有。 */
   notice: string;
+  /** Tool-specific card content (a StartSession suggestion). */
+  detail?: StartSessionApprovalDetail;
   settle: (settlement: ToolApprovalSettlement) => void;
 };
 
@@ -127,6 +130,7 @@ export type PendingToolApprovalSummary = {
   defaultScope: ToolApprovalRememberScope;
   preview?: ToolApprovalPreview;
   notice?: string;
+  detail?: StartSessionApprovalDetail;
 };
 
 export function listPendingToolApprovalsForConversation(
@@ -148,6 +152,7 @@ export function listPendingToolApprovalsForConversation(
         defaultScope: pending.defaultScope,
         ...(pending.preview ? { preview: pending.preview } : {}),
         ...(pending.notice ? { notice: pending.notice } : {}),
+        ...(pending.detail ? { detail: pending.detail } : {}),
       });
     }
   }
@@ -218,6 +223,7 @@ export function requestToolApproval(params: {
   defaultScope?: string;
   preview?: ToolApprovalPreview;
   notice?: string;
+  detail?: StartSessionApprovalDetail;
   signal?: AbortSignal;
   timeoutMs?: number | null;
 }): Promise<ToolApprovalSettlement> {
@@ -259,6 +265,7 @@ export function requestToolApproval(params: {
       defaultScope: normalizeToolApprovalScope(params.defaultScope) ?? "session",
       ...(params.preview ? { preview: params.preview } : {}),
       notice: params.notice?.trim() ?? "",
+      ...(params.detail ? { detail: params.detail } : {}),
       settle,
     };
     pendingByToolCallId.set(toolCallId, pending);

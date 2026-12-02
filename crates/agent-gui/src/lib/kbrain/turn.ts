@@ -231,6 +231,8 @@ export type KBrainPermissionRequest = {
   suggestion?: { rules: string[]; default_scope?: string };
   /** The change a file tool will make; diff rows are "<line> <mark> <text>". */
   preview?: { path: string; diff?: string; new_file?: boolean; truncated?: boolean };
+  /** Tool-specific card content, e.g. kind "start_session" (read with its own reader). */
+  detail?: unknown;
 };
 
 /** The answer to a permission request: a bare decision, or one with the remember
@@ -328,6 +330,8 @@ export type KBrainTurnParams = {
   goal?: { action: "set"; goal: string } | { action: "resume" };
   /** 不发起新运行，挂接到后端按目标自动发起的这一轮（goal.updated 给出的请求标识）。 */
   attachClientRequestId?: string;
+  /** Wait limit for a run K-brain started outside a goal (a child session's task); no goal checks. */
+  attachTimeoutMs?: number;
   onGoalUpdate?: (state: KBrainGoalState) => void;
 };
 
@@ -679,14 +683,16 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   const clientRequestId = params.clientRequestId ?? fallbackRequestId(params);
   const attachRun = async () => {
     const requestId = params.attachClientRequestId ?? "";
-    const deadline = Date.now() + goalAttachTimeoutMs;
+    const deadline = Date.now() + (params.attachTimeoutMs ?? goalAttachTimeoutMs);
     for (let attempt = 1; ; attempt += 1) {
       const found = await client.lookupRun(kbrainSessionId, requestId, params.signal);
       if (found) return found;
+      if (Date.now() > deadline && params.attachTimeoutMs)
+        throw Object.assign(new Error("K-brain run not found"), { code: "run_not_found" });
       if (Date.now() > deadline) throw new Error("K-brain did not start the next goal round");
       // 后端启动续跑失败会把目标改成暂停；会话不存在时 getGoal 直接报错。定期核对
       // 目标状态，这两种情况立即结束，不必空等到超时。
-      if (attempt % goalAttachCheckEvery === 0) {
+      if (!params.attachTimeoutMs && attempt % goalAttachCheckEvery === 0) {
         const goal = await client.getGoal(kbrainSessionId, params.signal);
         params.onGoalUpdate?.(goal);
         if (goal.status !== "active" && goal.status !== "continuing") {

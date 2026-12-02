@@ -1,5 +1,6 @@
 // ChatPage 的“开子会话”接线：读能力位，调 useChildConversations，给侧边栏和“/child”
 // 提供入口；侧边栏连同子会话一起删除时，用 stopForDelete 先停掉运行中的子会话。
+// 模型开的子会话由 K-brain 启动运行，useFollowActiveRuns 把它们挂到本地显示。
 
 import { conversationMatchesScope } from "@liveagent/ui/lib/sidebar/scope";
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -7,6 +8,10 @@ import type { SidebarConversation, SidebarScope } from "@liveagent/ui/lib/sideba
 import { useCallback, useRef } from "react";
 import { useKBrainChildSessionsSupported } from "../../../lib/kbrain/childSessions";
 import type { SelectedModel } from "../../../lib/settings";
+import {
+  type FollowActiveRunsParams,
+  useFollowActiveRuns,
+} from "../childSessions/useFollowActiveRuns";
 import { useChildConversations } from "./useChildConversations";
 
 const STOP_WAIT_MS = 5_000;
@@ -27,12 +32,15 @@ export type ChatPageChildConversationsParams = {
   /** useChatTurnQueue's stop: stop intent, queue cancel and abort. */
   stopConversation: (conversationId: string) => boolean;
   isConversationRunning: (conversationId: string) => boolean;
+  /** Following K-brain runs (a child session's task, a run kept across a restart). */
+  followRuns: Omit<FollowActiveRunsParams, "isRunning">;
 };
 
 export function useChatPageChildConversations(params: ChatPageChildConversationsParams) {
   const latest = useRef(params);
   latest.current = params;
   const { sidebarStore, currentConversation } = params;
+  useFollowActiveRuns({ ...params.followRuns, isRunning: params.isConversationRunning });
   const supported = useKBrainChildSessionsSupported();
   const children = useChildConversations({
     supported,

@@ -137,7 +137,9 @@ function sameConversation(a: SidebarConversation | undefined, b: SidebarConversa
     a.parentId === b.parentId &&
     a.origin === b.origin &&
     a.depth === b.depth &&
-    sameExternalRun(a.externalRun, b.externalRun)
+    sameExternalRun(a.externalRun, b.externalRun) &&
+    a.activeRun?.clientRequestId === b.activeRun?.clientRequestId &&
+    a.activeRun?.awaitingUser === b.activeRun?.awaitingUser
   );
 }
 
@@ -145,7 +147,8 @@ async function publish(input: Record<string, unknown>): Promise<boolean> {
   const nativeSummary = (value: SidebarConversation) => {
     // Rust reads the child relation as Option<String>/Option<i32>: leave the keys out
     // instead of sending blanks or a non-integer depth that would fail the publication.
-    const { parentId, origin, depth, ...rest } = value;
+    // activeRun is for this desktop's follower only; the Gateway has no field for it.
+    const { parentId, origin, depth, activeRun: _activeRun, ...rest } = value;
     const parent = parentId?.trim();
     return {
       ...rest,

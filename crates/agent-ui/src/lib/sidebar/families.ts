@@ -33,6 +33,8 @@ export type SidebarFamilyRow<T extends SidebarConversation = SidebarConversation
   collapsed: boolean;
   /** Set only on a root whose parent is not in the list. */
   parentMissing: boolean;
+  /** On a folded row: every conversation hidden under it, for its running and waiting marks. */
+  hiddenIds?: string[];
 };
 
 function newestFirst(a: SidebarConversation, b: SidebarConversation) {
@@ -107,6 +109,10 @@ export function buildSidebarFamilies<T extends SidebarConversation>(
   return families.sort(compareSidebarFamilies);
 }
 
+function descendantIds(node: SidebarFamilyNode): string[] {
+  return node.children.flatMap((child) => [child.item.id, ...descendantIds(child)]);
+}
+
 /** Rows in display order; rows under a collapsed parent are left out. */
 export function flattenSidebarFamilies<T extends SidebarConversation>(
   families: readonly SidebarFamily<T>[],
@@ -123,6 +129,7 @@ export function flattenSidebarFamilies<T extends SidebarConversation>(
       hasChildren,
       collapsed: isCollapsed,
       parentMissing,
+      ...(isCollapsed ? { hiddenIds: descendantIds(node) } : {}),
     });
     if (isCollapsed) return;
     for (const child of node.children) visit(child, false);
@@ -203,4 +210,14 @@ export function deleteOrder<T extends SidebarConversation>(
     .map((entry) => entry.id);
 }
 
-// 子孙的“运行中/等处理”汇总到折叠的祖先行：第 2 期模型开子会话后再做，本期不需要。
+/**
+ * Whether the row's conversation is in `ids`, or, on a folded row, any conversation hidden
+ * under it: a folded parent shows its children's running and waiting marks.
+ */
+export function familyHas(
+  row: Pick<SidebarFamilyRow, "hiddenIds"> | undefined,
+  id: string,
+  ids: ReadonlySet<string>,
+): boolean {
+  return ids.has(id) || row?.hiddenIds?.some((hidden) => ids.has(hidden)) === true;
+}

@@ -75,6 +75,7 @@ import {
   useState,
 } from "react";
 import { normalizeSidebarShortcuts, SIDEBAR_SHORTCUTS } from "../../lib/settings/sidebarShortcuts";
+import { familyHas } from "../../lib/sidebar/families";
 import type { ConversationOpenOptions } from "../../lib/sidebar/openController";
 import {
   buildSidebarPinnedEntries,
@@ -1368,9 +1369,9 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
         forkSource={forkSourceFor(conversationsBySessionId, item)}
         isActive={currentConversationId === item.id}
         isBusy={busyConversationIds.has(item.id)}
-        isRunning={runningConversationIds.has(item.id) || Boolean(item.externalRun)}
-        needsApproval={approvalConversationIds.has(item.id)}
-        hasPendingQuestion={questionConversationIds.has(item.id)}
+        isRunning={familyHas(row, item.id, runningConversationIds) || Boolean(item.externalRun)}
+        needsApproval={familyHas(row, item.id, approvalConversationIds)}
+        hasPendingQuestion={familyHas(row, item.id, questionConversationIds)}
         isUnread={unreadConversationIds.has(item.id) && currentConversationId !== item.id}
         isDeleteDisabled={runningConversationIds.has(item.id) || Boolean(item.externalRun)}
         canShareConversation={canShareConversations}
@@ -2449,9 +2450,8 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
             <Button
               type="button"
               variant="ghost"
-              // 与 macOS 标题栏那个设置入口同一个 testid：自动化脚本据此定位，
-              // 不必靠文案或坐标去猜。可读名走 i18n——屏幕阅读器念给用户听的
-              // 东西不该为了脚本方便固定成英文。
+              // 与 macOS 标题栏的设置入口同一个 testid，自动化脚本据此定位；
+              // 可读名走 i18n，读屏念的东西不为脚本固定成英文。
               data-testid="open-settings"
               onClick={() => onOpenSettings()}
               className={cn(

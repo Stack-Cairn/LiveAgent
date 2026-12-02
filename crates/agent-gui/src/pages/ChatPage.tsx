@@ -1883,6 +1883,7 @@ function ChatPageContent(props: ChatPageProps) {
     focusComposer: () => window.requestAnimationFrame(() => composerRef.current?.focus()),
     stopConversation,
     isConversationRunning,
+    followRuns: { kBrainBackendEnabled, sendActionRef, ensureGatewayBridgeConversationReadyRef },
   });
   const kBrainClient = useMemo(
     () => (kBrainBackendEnabled ? createKBrainClient() : undefined),
@@ -2531,9 +2532,7 @@ function ChatPageContent(props: ChatPageProps) {
         project: activeWorkspaceProject ?? null,
         disabled: !currentConversationId || isSending,
         onRewound: (info) => {
-          // 显式回退通知:让用户明确知道工作区刚被回退过。文件工具缓存
-          // 无需手动失效——注册表与 fileState 每用户轮都会重建。
-          //
+          // 显式回退通知:让用户知道工作区刚被回退过。文件工具缓存每轮重建,无需手动失效。
           // 已知残留:压缩摘要里的 fileLedger 是持久化在历史里的,不随轮次
           // 重建,回退后仍会列出那些路径。账本语义是"曾被触碰的路径",不断言
           // 当前内容,所以不算失真;真正会过时的是摘要正文里模型写的完成情况,

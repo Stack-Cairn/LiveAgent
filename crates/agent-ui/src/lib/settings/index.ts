@@ -46,6 +46,7 @@ import { normalizeModelFailoverSettings } from "./modelFailover";
 import {
   normalizeChatSidebarSettings,
   normalizeChatTranscriptSettings,
+  normalizeChildSessionLimit,
   normalizeFontScaleSettings,
   normalizeIntegerInRange,
   normalizePositiveInteger,
@@ -498,8 +499,7 @@ export function normalizeChatRuntimeControls(input: unknown): ChatRuntimeControl
   return {
     thinkingEnabled: obj.thinkingEnabled !== false,
     nativeWebSearchEnabled: obj.nativeWebSearchEnabled !== false,
-    // Plan mode 是限制性开关,归一化取向与联网/思考相反:仅显式 true 生效,
-    // 旧配置/远端缺失字段一律回落 false,绝不把历史会话意外锁进只读。
+    // Plan mode 是限制性开关:仅显式 true 生效,缺失字段回落 false,不把历史会话锁进只读。
     planModeEnabled: obj.planModeEnabled === true,
     reasoning,
     reasoningByProvider: normalizeChatRuntimeReasoningByProvider(
@@ -642,8 +642,7 @@ export function updateChatRuntimeControlsForProvider(
       },
     };
   }
-  // 无 modelId 的极端兜底(会话尚未选定模型):退回旧语义写供应商桶,
-  // 保证用户选择不静默丢失。
+  // 无 modelId 的兜底(会话尚未选定模型):退回旧语义写供应商桶,保证用户选择不丢失。
   return {
     ...controls,
     reasoning,
@@ -1643,6 +1642,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
     toolPolicies: normalizeToolPolicies(obj.toolPolicies),
     // 安全侧开关：任何非 true 的值都收敛成 false。
     cuaAllowSelfTargeting: obj.cuaAllowSelfTargeting === true,
+    childSessionLimit: normalizeChildSessionLimit(obj.childSessionLimit),
     commandSafetyMode: normalizeCommandSafetyMode(obj.commandSafetyMode),
     browserAutomationMode: normalizeBrowserAutomationMode(obj.browserAutomationMode),
     defaultTimeZone: normalizeDefaultTimeZone(obj.defaultTimeZone),

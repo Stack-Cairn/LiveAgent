@@ -16,7 +16,7 @@ import { withToolRunInfo } from "@liveagent/ui/lib/chat/toolRunInfo";
 import { isKBrainErrorMessageId, readTurnErrorDetail } from "@liveagent/ui/lib/chat/turnError";
 import { parseUserMessageContentWithUploads } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { capabilityAtLeast } from "@liveagent/ui/lib/kbrain/health";
-import type { SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
+import type { SidebarConversation, SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
 import {
   type ConversationViewState,
   getHistoryMessageContentHash,
@@ -153,6 +153,8 @@ function toHostedSearch(value: KBrainMessage["hosted_search"]): HostedSearchBloc
 }
 
 export const KBRAIN_ORIGIN_BACKGROUND = "background";
+/** The task a parent conversation handed to a child session (its first message). */
+const KBRAIN_ORIGIN_DELEGATED = "delegated";
 
 // Legacy backends returned runtime notices without origin or identity. This
 // fallback applies only to those unidentified, unauthored records. Identified
@@ -210,6 +212,15 @@ function toMessage(
         timestamp,
         ...(message.id ? { id: message.id } : {}),
         liveAgentBackgroundNotice: true,
+      } as Message;
+    }
+    if (message.origin === KBRAIN_ORIGIN_DELEGATED) {
+      return {
+        role: "user",
+        content,
+        timestamp,
+        ...(message.id ? { id: message.id } : {}),
+        liveAgentDelegatedTask: true,
       } as Message;
     }
     // K-brain 只存文本。带附件的消息落库时正文与附件指令拼在一起，历史回读
@@ -438,7 +449,17 @@ export function summaryForSession(
     ...(typeof session.depth === "number" && session.depth > 0 ? { depth: session.depth } : {}),
     // Always present so a cleared run replaces the previous summary's value.
     externalRun: externalRunOf(session),
+    activeRun: activeRunOf(session),
   };
+}
+
+/** The turn K-brain runs in the session itself (capability model_child_sessions). */
+function activeRunOf(session: Pick<KBrainSession, "active_run">): SidebarConversation["activeRun"] {
+  const clientRequestId = session.active_run?.client_request_id?.trim();
+  if (!clientRequestId) return undefined;
+  return session.active_run?.awaiting_user
+    ? { clientRequestId, awaitingUser: true }
+    : { clientRequestId };
 }
 
 /** Another process's running turn; only K-brain with `session_external_runs` reports one. */
