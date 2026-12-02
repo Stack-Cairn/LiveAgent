@@ -27,6 +27,13 @@ type QueueUserMessageOptions = {
   // Structured references authorized by this user turn. Remote WebUI viewers
   // need the same metadata immediately instead of waiting for history enrich.
   referencedConversations?: readonly ConversationMentionReference[];
+  // namedRoles: the roles the run names; only their tokens show as role chips, so the list is
+  // sent empty too. droppedRoles: requested roles this window's table refused; the WebUI that
+  // asked says they did not apply.
+  roles?: {
+    namedRoles: readonly { id: string }[];
+    droppedRoles: readonly { id: string; name: string }[];
+  };
 };
 
 type GatewayBridgeSendResult = Promise<void> | void;
@@ -148,6 +155,12 @@ export function createGatewayBridgeEventController(
           file && typeof file === "object" ? { ...(file as Record<string, unknown>) } : file,
         ),
         conversation_id: params.conversationId,
+        ...(options?.roles
+          ? { named_role_ids: options.roles.namedRoles.map((role) => role.id) }
+          : {}),
+        ...(options?.roles?.droppedRoles.length
+          ? { dropped_roles: options.roles.droppedRoles.map(({ id, name }) => ({ id, name })) }
+          : {}),
         ...(referencedConversations.length > 0
           ? {
               referenced_conversations: referencedConversations.map((reference) => ({

@@ -27,6 +27,8 @@ registerTranslations({
     "roles.delete.body": "已经用这个职位开的会话不受影响，仍保留它的名字、头像和提示词。",
     "roles.delete.confirm": "删除",
     "roles.conflict": "职位已在别处修改，已重新读取。请再改一次。",
+    "roles.droppedMentions": "桌面端的职位表里这些职位没有启用，点名没有生效：{names}",
+    "roles.droppedMentions.separator": "、",
     "roles.form.addTitle": "新建职位",
     "roles.form.editTitle": "编辑职位",
     "roles.form.name": "名字",
@@ -120,6 +122,9 @@ registerTranslations({
     "roles.delete.confirm": "Delete",
     "roles.conflict":
       "The roles were changed elsewhere and have been reloaded. Make your change again.",
+    "roles.droppedMentions":
+      "These roles are not enabled in the desktop's role table, so naming them had no effect: {names}",
+    "roles.droppedMentions.separator": ", ",
     "roles.form.addTitle": "New role",
     "roles.form.editTitle": "Edit role",
     "roles.form.name": "Name",

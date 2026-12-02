@@ -11,8 +11,10 @@ export type UiExtensionSlots = {
 };
 
 export type SettingsSaveState =
-  | { status: "idle" | "saving" | "saved" | "savedOnDevice" }
-  | { status: "error"; message: string };
+  // unconfirmed: sent, but the desktop never confirmed writing the roles to the backend.
+  | { status: "idle" | "saving" | "saved" | "savedOnDevice" | "unconfirmed" }
+  // roles: whether the failed save carried a role edit; absent when the host does not say.
+  | { status: "error"; message: string; roles?: boolean };
 
 export type SettingsSectionDefinition<Context> = {
   id: string;

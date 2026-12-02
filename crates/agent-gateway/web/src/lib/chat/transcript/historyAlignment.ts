@@ -121,6 +121,10 @@ function enrichUserSlot(user: UserChatEntry, historyUser: UserChatEntry): UserCh
   ) {
     next = { ...next, referencedConversations: historyUser.referencedConversations };
   }
+  // The desktop's history keeps the roles the message named; a live entry may not know yet.
+  if (!next.namedRoleIds?.length && historyUser.namedRoleIds?.length) {
+    next = { ...next, namedRoleIds: historyUser.namedRoleIds };
+  }
   return next;
 }
 

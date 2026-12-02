@@ -107,7 +107,8 @@ export type SettingsSaveState =
   | { status: "idle" }
   | { status: "saving" }
   | { status: "saved" }
-  | { status: "error"; message: string };
+  // roles: whether the failed save carried a role edit.
+  | { status: "error"; message: string; roles?: boolean };
 
 type SshPatchApplyResponse = {
   ssh?: unknown;

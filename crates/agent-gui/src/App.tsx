@@ -89,7 +89,7 @@ import {
   rejectedLegacyProviders,
   subscribeRejectedLegacyProviders,
 } from "./lib/settings/legacyProviderImport";
-import { retryKBrainRoleSettings } from "./lib/settings/roleStorage";
+import { retryKBrainRoleSettings, rolesChanged } from "./lib/settings/roleStorage";
 import {
   loadPersistedSettingsWithDefaults,
   persistSettings,
@@ -672,6 +672,7 @@ export default function App() {
                   console.error("publish gateway settings sync failed", error);
                   setSettingsSaveState({
                     status: "error",
+                    roles: false,
                     message: getSettingsErrorMessage(error, fallback, next.locale, translate),
                   });
                 }
@@ -697,11 +698,14 @@ export default function App() {
                 console.error("publish gateway settings sync ack failed", publishError);
               });
           }
-          if (saveSequenceRef.current === saveSequence) {
+          // A refused role edit is reported even when later saves followed it.
+          const roles = rolesChanged(prev, next);
+          if (saveSequenceRef.current === saveSequence || roles) {
             console.error("persist settings failed", error);
             setSettingsSaveState({
               status: "error",
               message: getSettingsErrorMessage(error, fallback, next.locale, translate),
+              roles,
             });
           }
         });
@@ -799,6 +803,7 @@ export default function App() {
         console.error("reload persisted settings failed", error);
         setSettingsSaveState({
           status: "error",
+          roles: false,
           message: getSettingsErrorMessage(
             error,
             translate("app.settingsReloadFailed", settingsRef.current.locale),

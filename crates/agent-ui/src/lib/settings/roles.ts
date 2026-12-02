@@ -125,6 +125,15 @@ function readRole(value: unknown): Role | undefined {
  */
 const wireOriginals = new Map<string, Record<string, unknown>>();
 
+/**
+ * Forgets what K-brain sent for these roles (deleted, or about to be created anew), or for all
+ * of them (another K-brain), so a role created with the same ID carries only its own fields.
+ */
+export function forgetRoleWireOriginals(ids?: Iterable<string>) {
+  if (!ids) wireOriginals.clear();
+  else for (const id of ids) wireOriginals.delete(id);
+}
+
 function readRoles(input: unknown, fromWire: boolean): Role[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
@@ -140,6 +149,10 @@ function readRoles(input: unknown, fromWire: boolean): Role[] {
     if (fromWire && !(model && typeof model === "object" && "customProviderId" in model)) {
       wireOriginals.set(role.id, { ...source });
     }
+  }
+  // A wire table is whole: a role it no longer has was deleted.
+  if (fromWire) {
+    for (const id of [...wireOriginals.keys()]) if (!seen.has(id)) wireOriginals.delete(id);
   }
   return roles;
 }

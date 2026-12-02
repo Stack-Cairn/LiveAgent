@@ -41,7 +41,13 @@ type SettingsUpdater = (prev: AppSettings) => AppSettings;
 /** Changes made here and not settled yet; `seenSaving` once the host reported the save. */
 type PendingSave = { ids: string[]; presetIds?: string[]; seenSaving: boolean };
 
-type Notice = { tone: "info" | "error"; text: string };
+/**
+ * The last change settled here, kept until a later state overturns it: the WebUI may hear of a
+ * refusal (or the missing confirmation's arrival) only after it reported the save.
+ */
+type Settled = { presetIds?: string[]; outcome: "saved" | "unconfirmed" };
+
+type Notice = { tone: "info" | "warning" | "error"; text: string };
 
 export function RolesPage(props: {
   settings: AppSettings;
@@ -56,43 +62,70 @@ export function RolesPage(props: {
   const saveState = useSettingsSaveState();
   const [editing, setEditing] = useState<Role | "new" | null>(null);
   const [pending, setPending] = useState<PendingSave | null>(null);
+  const [settled, setSettled] = useState<Settled | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const roles = settings.roles;
   const supported = settings.rolesRevision !== undefined;
   const atLimit = roles.length >= ROLE_LIMITS.roles;
+  // A failure the host marks as not carrying a role edit belongs to another setting.
+  const roleFailure = saveState.status === "error" && saveState.roles !== false;
 
   // A change is settled once the host has reported its save and then finished it. A refused
   // save has already read the table back, so the cards show K-brain's table again.
   useEffect(() => {
-    if (!pending) return;
+    function settle(presetIds: string[] | undefined) {
+      if (saveState.status === "error") {
+        setSettled(null);
+        setNotice({
+          tone: "error",
+          text: t("rolesPage.saveFailed").replace("{reason}", saveState.message),
+        });
+      } else if (saveState.status === "unconfirmed") {
+        setSettled({ presetIds, outcome: "unconfirmed" });
+        setNotice({ tone: "warning", text: t("rolesPage.saveUnconfirmed") });
+      } else {
+        setSettled({ presetIds, outcome: "saved" });
+        // Counted in the table the backend confirmed.
+        const added = presetIds ? roles.filter((role) => presetIds.includes(role.id)) : [];
+        setNotice(
+          added.length > 0
+            ? {
+                tone: "info",
+                text: t("rolesPage.presetsAdded")
+                  .replace("{count}", String(added.length))
+                  .replace(
+                    "{names}",
+                    added
+                      .map((role) => roleDisplayText(role.name))
+                      .join(t("rolesPage.listSeparator")),
+                  ),
+              }
+            : null,
+        );
+      }
+    }
+    if (!pending) {
+      // A refusal or a confirmation reported after the change was settled overturns it.
+      const confirmed = saveState.status === "saved" || saveState.status === "savedOnDevice";
+      if (settled && (roleFailure || (settled.outcome === "unconfirmed" && confirmed))) {
+        settle(settled.presetIds);
+      }
+      return;
+    }
     if (saveState.status === "saving") {
       if (!pending.seenSaving) setPending({ ...pending, seenSaving: true });
       return;
     }
-    if (!pending.seenSaving) return;
+    if (!pending.seenSaving || saveState.status === "idle") return;
+    if (saveState.status === "error" && !roleFailure) return;
     setPending(null);
-    if (saveState.status === "error") {
-      setNotice({
-        tone: "error",
-        text: t("rolesPage.saveFailed").replace("{reason}", saveState.message),
-      });
-    } else if (pending.presetIds) {
-      const added = roles.filter((role) => pending.presetIds?.includes(role.id));
-      setNotice({
-        tone: "info",
-        text: t("rolesPage.presetsAdded")
-          .replace("{count}", String(added.length))
-          .replace(
-            "{names}",
-            added.map((role) => roleDisplayText(role.name)).join(t("rolesPage.listSeparator")),
-          ),
-      });
-    }
-  }, [pending, roles, saveState, t]);
+    settle(pending.presetIds);
+  }, [pending, roleFailure, roles, saveState, settled, t]);
 
   /** The cards of `ids` show their change saving until the host's save settles. */
   function track(ids: string[], presetIds?: string[]) {
     setNotice(null);
+    setSettled(null);
     setPending((current) => ({
       ids: [...(current?.ids ?? []), ...ids],
       presetIds: presetIds ?? current?.presetIds,
@@ -208,7 +241,9 @@ export function RolesPage(props: {
                   "flex items-start gap-2 rounded-xl border px-3 py-2 text-sm",
                   notice.tone === "error"
                     ? "border-destructive/30 bg-destructive/5 text-destructive"
-                    : "border-border bg-muted/40 text-foreground",
+                    : notice.tone === "warning"
+                      ? "border-warning/30 bg-warning/5 text-warning"
+                      : "border-border bg-muted/40 text-foreground",
                 )}
               >
                 <p className="min-w-0 flex-1 break-words">{notice.text}</p>

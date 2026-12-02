@@ -26,6 +26,7 @@ import {
 } from "@liveagent/ui/components/chat/TurnErrorNotice";
 import { UserMessageBubbleBody } from "@liveagent/ui/components/chat/UserMessageBubbleBody";
 import { Loader2 } from "@liveagent/ui/components/IconSet";
+import { DroppedRolesNote } from "@liveagent/ui/components/roles/DroppedRolesNote";
 import { useLocale } from "@liveagent/ui/i18n/LocaleContext";
 import {
   normalizeLiveToolStatus,
@@ -332,7 +333,9 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
         imagePreviewMode="imageKind"
         loadCommitDetails={loadCommitDetails}
         legacyInlineFileMentions
+        namedRoleIds={row.namedRoleIds}
       />
+      {row.droppedRoles ? <DroppedRolesNote roles={row.droppedRoles} /> : null}
       <TranscriptUserMessageActions
         timestamp={row.timestamp}
         copied={isCopied}

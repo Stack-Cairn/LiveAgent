@@ -83,6 +83,11 @@ export type UserMessageSegment =
 
 type UserMessageTokenizeOptions = {
   legacyInlineFileMentions?: boolean;
+  /**
+   * The roles the message named (its referenced_roles). Only their tokens become role chips;
+   * any other role token (resent, pasted or typed) reads as `@name` text.
+   */
+  namedRoleIds?: readonly string[];
 };
 
 export type CommitDisplayReference = {
@@ -506,7 +511,8 @@ function tokenizeMentions(text: string, options: UserMessageTokenizeOptions): Us
     } else if (conversation) {
       segments.push({ type: "conversation", reference: conversation });
     } else if (role) {
-      segments.push({ type: "role", reference: role });
+      if (options.namedRoleIds?.includes(role.id)) segments.push({ type: "role", reference: role });
+      else pushTextSegment(segments, `@${role.name}`);
     } else if (reference) {
       segments.push({ type: "mention", reference });
     }

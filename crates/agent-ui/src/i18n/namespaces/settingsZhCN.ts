@@ -229,6 +229,8 @@ export const SETTINGS_ZH_CN = {
   "settings.saveError": "保存失败",
   "settings.saved": "已保存",
   "settings.savedDesc": "设置已写入本地存储",
+  "settings.saveUnconfirmed": "未确认",
+  "settings.saveUnconfirmedDesc": "职位改动已发给桌面端，但桌面端还没有确认写入后端。",
   "settings.savedOnDevice": "已保存在此设备",
   "settings.savedOnDeviceDesc": "此 Agent 不保存该设置，仅在当前浏览器生效。",
   "settings.systemProxyEnable": "启用应用代理",

@@ -308,6 +308,7 @@ function buildRawRowsFromEntries(
           text: entry.text,
           attachments: entry.attachments,
           referencedConversations: entry.referencedConversations ?? [],
+          ...(entry.namedRoleIds?.length ? { namedRoleIds: entry.namedRoleIds } : {}),
           messageRef: entry.messageRef,
           timestamp: entry.timestamp,
           ...(entry.backgroundNotice ? { backgroundNotice: true } : {}),
@@ -507,6 +508,8 @@ export function buildTurnRows(turn: Turn): TranscriptRow[] {
       text: turn.user.text,
       attachments: turn.user.attachments,
       referencedConversations: turn.user.referencedConversations ?? [],
+      ...(turn.user.namedRoleIds?.length ? { namedRoleIds: turn.user.namedRoleIds } : {}),
+      ...(turn.user.droppedRoles?.length ? { droppedRoles: turn.user.droppedRoles } : {}),
       messageRef: turn.user.messageRef,
       timestamp: turn.user.timestamp,
     });

@@ -71,6 +71,13 @@ function getSaveIndicator(state: SettingsSaveState, t: (key: string) => string) 
         text: t("settings.saveError"),
         title: state.message,
       };
+    case "unconfirmed":
+      return {
+        tone: "warning" as const,
+        pulse: false,
+        text: t("settings.saveUnconfirmed"),
+        title: t("settings.saveUnconfirmedDesc"),
+      };
     case "savedOnDevice":
       return {
         tone: "success" as const,

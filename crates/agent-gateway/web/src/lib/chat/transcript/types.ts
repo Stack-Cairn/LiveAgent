@@ -77,6 +77,8 @@ export type TranscriptRow =
       text: string;
       attachments: PendingUploadedFile[];
       referencedConversations: ConversationMentionReference[];
+      namedRoleIds?: string[];
+      droppedRoles?: { id: string; name: string }[];
       messageRef?: HistoryMessageRef;
       timestamp?: number;
       backgroundNotice?: boolean;

@@ -3,7 +3,7 @@
 // updater), so quick edits in a row compose instead of overwriting each other; the host's save
 // path writes them to K-brain one at a time.
 
-import { ROLE_LIMITS, updateRoles } from "../settings/roles";
+import { forgetRoleWireOriginals, ROLE_LIMITS, updateRoles } from "../settings/roles";
 import type { AppSettings, Role } from "../settings/types";
 import { createUuid } from "../shared/id";
 
@@ -30,6 +30,7 @@ export function saveRoleEdit(
 }
 
 export function removeRoleEdit(prev: AppSettings, id: string): AppSettings {
+  forgetRoleWireOriginals([id]);
   return updateRoles(
     prev,
     prev.roles.filter((role) => role.id !== id),
@@ -62,6 +63,7 @@ export function addPresetRolesEdit(prev: AppSettings, presets: readonly Role[]):
   if (prev.roles.length + missing.length > ROLE_LIMITS.roles) {
     return { kind: "overLimit", count: missing.length };
   }
+  forgetRoleWireOriginals(missing.map((role) => role.id));
   return {
     kind: "added",
     settings: updateRoles(prev, [

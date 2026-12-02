@@ -620,22 +620,30 @@ export const UserMessageContent = memo(function UserMessageContent({
   pastedTextFiles = [],
   loadCommitDetails,
   legacyInlineFileMentions = false,
+  namedRoleIds,
 }: {
   text: string;
   pastedTextFiles?: PendingUploadedFile[];
   loadCommitDetails?: CommitDetailsLoader;
   legacyInlineFileMentions?: boolean;
+  /** The roles the message named; other role tokens show as text. */
+  namedRoleIds?: readonly string[];
 }) {
   const normalizedText = useMemo(
     () => stripMarkdownCitationMarkers(normalizeLogicalLineEndings(text)),
     [text],
   );
+  // A key, so a new array with the same IDs does not tokenize again.
+  const namedRolesKey = namedRoleIds?.join("\n") ?? "";
   const parts = useMemo(
     () =>
       withLeadingCommand(
-        tokenizeUserMessage(normalizedText, pastedTextFiles, { legacyInlineFileMentions }),
+        tokenizeUserMessage(normalizedText, pastedTextFiles, {
+          legacyInlineFileMentions,
+          namedRoleIds: namedRolesKey ? namedRolesKey.split("\n") : [],
+        }),
       ),
-    [legacyInlineFileMentions, normalizedText, pastedTextFiles],
+    [legacyInlineFileMentions, normalizedText, pastedTextFiles, namedRolesKey],
   );
   const hasChip = parts.some(
     (part) =>
@@ -654,9 +662,10 @@ export const UserMessageContent = memo(function UserMessageContent({
     <span aria-hidden="true" className={String.raw`before:content-['\200b']`} />
   ) : null;
   if (!hasChip) {
+    // All text; a role token the message did not name reads as `@name`, not as its markup.
     return (
       <span className="chat-user-message-content" data-quote-source="user">
-        {normalizedText}
+        {parts.map((part) => (part.type === "text" ? part.value : "")).join("")}
         {trailingNewlineAnchor}
       </span>
     );

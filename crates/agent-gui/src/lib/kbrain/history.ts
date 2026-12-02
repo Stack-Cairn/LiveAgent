@@ -46,6 +46,7 @@ import {
   getKBrainSessionId,
   setKBrainSessionId,
 } from "./mapping";
+import { withNamedRoles } from "./namedRoles";
 import {
   kbrainToolResultName,
   normalizeKBrainQuestionToolCall,
@@ -235,21 +236,18 @@ function toMessage(
     if (parsed.parsed) {
       // content 保持原样（仍是给模型的完整文本），只补展示用元数据：正文给
       // 界面显示，附件列表给卡片/chip 与后续编辑重发、分支复用。
-      return {
+      const user = {
         role: "user",
         content,
         timestamp,
         ...(message.id ? { id: message.id } : {}),
         liveAgentDisplayContent: parsed.displayText,
         liveAgentAttachments: parsed.attachments,
-      } as Message;
+      };
+      return withNamedRoles(user, message.id) as Message;
     }
-    return {
-      role: "user",
-      content,
-      timestamp,
-      ...(message.id ? { id: message.id } : {}),
-    } as Message;
+    const user = { role: "user", content, timestamp, ...(message.id ? { id: message.id } : {}) };
+    return withNamedRoles(user, message.id) as Message;
   }
   if (message.role === "tool") {
     const converted = userContent(message);

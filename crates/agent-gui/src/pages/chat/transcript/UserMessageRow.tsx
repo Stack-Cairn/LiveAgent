@@ -102,6 +102,7 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
         workspaceRoot={workspaceRoot}
         onLoadUploadedImagePreview={loadComposerUploadedImagePreview}
         loadCommitDetails={loadCommitDetails}
+        namedRoleIds={item.namedRoleIds}
       />
       <UserRowFooter
         itemKey={item.key}

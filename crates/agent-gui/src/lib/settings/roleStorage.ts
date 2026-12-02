@@ -8,6 +8,7 @@
 
 import { KBRAIN_AGENT_ROLES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
 import { hasFrozenCapability } from "@liveagent/ui/lib/kbrain/health";
+import { forgetRoleWireOriginals } from "@liveagent/ui/lib/settings/roles";
 import { createKBrainClient } from "../kbrain/client";
 import { getKBrainRoles, replaceKBrainRoles } from "../kbrain/roles";
 import { subscribeKBrainRuntimeConnection } from "../kbrain/runtimeConnection";
@@ -29,8 +30,11 @@ let lastLoadFailed = false;
 function watchConnection() {
   if (watchingConnection) return;
   watchingConnection = true;
-  // Another K-brain has its own revisions.
-  subscribeKBrainRuntimeConnection(() => ownWrites.clear());
+  // Another K-brain has its own revisions and its own roles.
+  subscribeKBrainRuntimeConnection(() => {
+    ownWrites.clear();
+    forgetRoleWireOriginals();
+  });
 }
 
 /** The revision `writer`'s own writes advanced `base` to. */
@@ -57,6 +61,7 @@ function recordOwnWrite(writer: string | null, base: number | undefined, revisio
  * stored value.
  */
 export async function loadKBrainRoleSettings(): Promise<RoleSettings> {
+  watchConnection();
   try {
     const health = await createKBrainClient().getHealth();
     lastLoadFailed = false;

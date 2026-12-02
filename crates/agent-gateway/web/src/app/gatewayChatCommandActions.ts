@@ -241,6 +241,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       message,
       attachments: uploadedFiles,
       referencedConversations: sendOptions?.referencedConversations,
+      namedRoleIds: sendOptions?.referencedRoles?.map((role) => role.id),
       isEditResend: Boolean(sendOptions?.editMessageRef),
       baseMessageRef: sendOptions?.editMessageRef,
       optimistic: sendOptions?.optimisticEcho !== false,

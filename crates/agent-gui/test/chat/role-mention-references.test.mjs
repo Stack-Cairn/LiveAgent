@@ -19,7 +19,8 @@ const { usableRoleMentions } = loader.loadModule("@liveagent/ui/lib/chat/useRole
 test("the token round-trips and escapes brackets in the name", () => {
   const token = refs.formatRoleMentionToken({ id: "backend-lead", name: "Back]end (lead)" });
   assert.equal(token, "[role: Back\\]end (lead)](role:backend-lead)");
-  const [segment] = tokenizeUserMessage(token, []);
+  // A message that named the role (its record lists it) shows the chip.
+  const [segment] = tokenizeUserMessage(token, [], { namedRoleIds: ["backend-lead"] });
   assert.deepEqual(segment, {
     type: "role",
     reference: { id: "backend-lead", name: "Back]end (lead)" },

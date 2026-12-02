@@ -5,6 +5,7 @@ import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentio
 import {
   getUserMessageAttachments,
   getUserMessageDisplayText,
+  getUserMessageNamedRoleIds,
   getUserMessageReferencedConversations,
   type PendingUploadedFile,
   stripUploadedFilesMessageMetadata,
@@ -123,6 +124,8 @@ export type RenderUserMessage = {
   text: string;
   attachments: PendingUploadedFile[];
   referencedConversations: ConversationMentionReference[];
+  /** The roles the message named; its other role tokens show as text. */
+  namedRoleIds?: string[];
   timestamp: number;
   isFromCompactedSegment: boolean;
   /** A notice the backend delivered on its own; shown as a system line, not a user bubble. */
@@ -756,6 +759,9 @@ function getTimelineGroupItems(
         attachments: uiMessage.attachments ?? [],
         referencedConversations: source
           ? getUserMessageReferencedConversations(source as Message & Record<string, unknown>)
+          : [],
+        namedRoleIds: source
+          ? getUserMessageNamedRoleIds(source as Message & Record<string, unknown>)
           : [],
         timestamp: getMessageTimestamp(source),
         isFromCompactedSegment: isCompacted,

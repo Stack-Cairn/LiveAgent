@@ -25,6 +25,8 @@ registerTranslations({
     "rolesPage.presetsOverLimit":
       "没有添加：再加 {count} 个预置职位会超过 {limit} 个职位的上限。先删掉一些职位再添加。",
     "rolesPage.saveFailed": "没有保存成功，列表已按后端的职位表恢复。原因：{reason}",
+    "rolesPage.saveUnconfirmed":
+      "改动已发给桌面端，但桌面端还没有确认写入后端。桌面端确认后这里会更新；它离线时改动可能没有保存。",
     "rolesPage.dismiss": "关闭",
   },
   "en-US": {
@@ -51,6 +53,8 @@ registerTranslations({
       "Nothing was added: {count} more preset roles would go over the limit of {limit} roles. Delete some roles first.",
     "rolesPage.saveFailed":
       "The change was not saved; the list was restored from the backend's role table. Reason: {reason}",
+    "rolesPage.saveUnconfirmed":
+      "The change was sent to the desktop, which has not confirmed writing it to the backend yet. This updates once it does; while the desktop is offline the change may not be saved.",
     "rolesPage.dismiss": "Dismiss",
   },
 });

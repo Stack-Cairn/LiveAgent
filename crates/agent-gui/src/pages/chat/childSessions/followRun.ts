@@ -107,7 +107,8 @@ export function followStartedChildSession(result: { content: ReadonlyArray<unkno
     )
     .join("");
   const started = parseStartSessionResult(text);
-  if (!started) return;
+  // A repeated call names a child started (and followed) by the first one.
+  if (!started || started.alreadyStarted) return;
   void followKBrainRun({
     kbrainSessionId: started.sessionId,
     clientRequestId: started.clientRequestId,

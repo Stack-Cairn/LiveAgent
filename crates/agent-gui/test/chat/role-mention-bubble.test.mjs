@@ -63,6 +63,8 @@ test("a user message shows a named role as a chip with the current avatar", asyn
     React.createElement(UserMessageContent, {
       text: "ask [role: Backend lead](role:backend) to check",
       pastedTextFiles: [],
+      // The message's record of the roles it named.
+      namedRoleIds: ["backend"],
     }),
   );
   try {

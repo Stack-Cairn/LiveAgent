@@ -140,7 +140,7 @@ import {
 } from "./chatRunFinalization";
 import { buildPreparedContext as buildPreparedConversationContext } from "./conversationContextBuilders";
 import { startConversationTitleJob } from "./conversationTitleJob";
-import { draftMentionReferences } from "./draftMentions";
+import { draftMentionReferences, recordNamedRoles } from "./draftMentions";
 import {
   ChatModelSelectionError,
   type EffectiveChatModelSelection,
@@ -608,10 +608,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     }
 
     // 发送边界统一归一化会话引用与点名的职位（见 draftMentions）。
-    const { referencedConversations, referencedRoles } = draftMentionReferences(
-      composerDraft,
-      conversationId,
-    );
+    const namesRoles = effectiveIsAgentMode && !effectivePlanModeEnabled;
+    const mentions = draftMentionReferences(composerDraft, conversationId, namesRoles);
+    const { referencedConversations } = mentions;
     const userMessage = following
       ? latestUserMessage(runtimeEntry.state)
       : createUserMessageWithUploads(text, uploadedFiles, Date.now(), referencedConversations);
@@ -623,7 +622,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       }
       return false;
     }
-    const pendingUserMessage = userMessage;
+    const pendingUserMessage = following ? userMessage : recordNamedRoles(userMessage, mentions);
     const content =
       typeof pendingUserMessage.content === "string" ? pendingUserMessage.content : "";
 
@@ -1189,6 +1188,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
         messageId: pendingUserMessage.id,
         baseMessageRef: overrides?.editResendBaseMessageRef,
         referencedConversations,
+        roles: mentions,
         // The new message's own identity: remote transcripts bind its messageRef at once,
         // so a follow-up edit can anchor its rebase without a history round-trip.
         messageRef: findHistoryMessageRefByMessageId(nextConversationState, pendingUserMessage.id),
@@ -1561,8 +1561,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             },
             taskStateStore,
             conversationId,
-            referencedConversations,
-            referencedRoles,
+            ...mentions,
             checkpointTurnId: pendingUserMessage.id,
             conversationCwd,
             fallbackTitle,

@@ -58,14 +58,21 @@ type StartSessionResult = {
   title: string;
   /** The child's first turn, to attach to. */
   clientRequestId: string;
+  /** Empty for "already_started". */
   runId: string;
+  /**
+   * K-brain ran the same call again in the turn and the child already existed: nothing new
+   * started, so there is no run to attach to.
+   */
+  alreadyStarted?: true;
   /** The role the child was started with (capability agent_roles). */
   role?: SessionRole;
 };
 
 /**
- * Reads a StartSession result. A started child is a JSON object; declining, "do it here" and
- * failures are plain text, for which this returns null.
+ * Reads a StartSession result. A started (or already started) child is a JSON object;
+ * declining, "do it here" and failures are plain text, for which this returns null, as for an
+ * unknown status.
  */
 export function parseStartSessionResult(output: string): StartSessionResult | null {
   const trimmed = output.trim();
@@ -80,13 +87,17 @@ export function parseStartSessionResult(output: string): StartSessionResult | nu
   const record = value as Record<string, unknown>;
   const sessionId = text(record.session_id);
   const clientRequestId = text(record.client_request_id);
-  if (record.status !== "started" || !sessionId || !clientRequestId) return null;
+  const alreadyStarted = record.status === "already_started";
+  if ((record.status !== "started" && !alreadyStarted) || !sessionId || !clientRequestId) {
+    return null;
+  }
   const role = readSessionRole(record.role);
   return {
     sessionId,
     title: text(record.title),
     clientRequestId,
     runId: text(record.run_id),
+    ...(alreadyStarted ? { alreadyStarted: true as const } : {}),
     ...(role ? { role } : {}),
   };
 }

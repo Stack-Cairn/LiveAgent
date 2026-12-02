@@ -219,6 +219,9 @@ export const SETTINGS_EN_US = {
   "settings.saveError": "Save failed",
   "settings.saved": "Saved",
   "settings.savedDesc": "Settings written to local storage",
+  "settings.saveUnconfirmed": "Not confirmed",
+  "settings.saveUnconfirmedDesc":
+    "The role change was sent to the desktop, which has not confirmed writing it to the backend yet.",
   "settings.savedOnDevice": "Saved on this device",
   "settings.savedOnDeviceDesc":
     "This Agent doesn't store this setting. It applies in this browser only.",

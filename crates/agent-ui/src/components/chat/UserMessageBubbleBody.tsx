@@ -76,6 +76,8 @@ type UserMessageBubbleBodyProps = {
   imagePreviewMode?: ComponentProps<typeof UserAttachmentCards>["imagePreviewMode"];
   loadCommitDetails?: CommitDetailsLoader;
   legacyInlineFileMentions?: boolean;
+  /** The roles the message named; other role tokens show as text. */
+  namedRoleIds?: readonly string[];
 };
 
 /**
@@ -96,6 +98,7 @@ export function UserMessageBubbleBody(props: UserMessageBubbleBodyProps) {
     imagePreviewMode,
     loadCommitDetails,
     legacyInlineFileMentions,
+    namedRoleIds,
   } = props;
   const { t } = useLocale();
   const { visibleFiles, pastedTextFiles } = splitUserAttachmentsForDisplay(attachments, text);
@@ -185,6 +188,7 @@ export function UserMessageBubbleBody(props: UserMessageBubbleBodyProps) {
                 pastedTextFiles={pastedTextFiles}
                 loadCommitDetails={loadCommitDetails}
                 legacyInlineFileMentions={legacyInlineFileMentions}
+                namedRoleIds={namedRoleIds}
               />
             </div>
             {clamped ? (

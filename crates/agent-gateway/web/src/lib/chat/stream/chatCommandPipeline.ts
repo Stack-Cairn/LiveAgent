@@ -20,6 +20,7 @@ export type ChatCommandRequest = {
     Parameters<TranscriptStore["addOptimisticUserEntry"]>[0]["referencedConversations"],
     unknown
   >;
+  namedRoleIds?: string[];
   // edit_resend commands apply the truncation and replacement bubble in the
   // same optimistic transcript commit. Compensation paths
   // (queued_in_gui / failed) need to know to restore the persisted suffix.
@@ -189,6 +190,7 @@ export class ChatCommandPipeline {
         text: request.message,
         attachments: request.attachments as never,
         referencedConversations: request.referencedConversations as never,
+        namedRoleIds: request.namedRoleIds,
         baseMessageRef: request.baseMessageRef,
       });
     }
