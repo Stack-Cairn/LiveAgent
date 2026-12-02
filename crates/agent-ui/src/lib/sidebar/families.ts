@@ -5,9 +5,9 @@ import { compareSidebarConversations } from "./reconcile";
 import type { SidebarConversation } from "./types";
 
 /** Display levels: a root, its children and their children. Deeper rows show at the last level. */
-export const SIDEBAR_FAMILY_MAX_LEVELS = 3;
+const SIDEBAR_FAMILY_MAX_LEVELS = 3;
 
-export type SidebarFamilyNode<T extends SidebarConversation = SidebarConversation> = {
+type SidebarFamilyNode<T extends SidebarConversation = SidebarConversation> = {
   item: T;
   /** Display depth: 0 for the root, capped at SIDEBAR_FAMILY_MAX_LEVELS - 1. */
   depth: number;
@@ -46,7 +46,7 @@ function parentOf(item: SidebarConversation): string | undefined {
 }
 
 /** Between families pins count on the root only, then the newest activity, then the root ID. */
-export function compareSidebarFamilies<T extends SidebarConversation>(
+function compareSidebarFamilies<T extends SidebarConversation>(
   a: SidebarFamily<T>,
   b: SidebarFamily<T>,
 ): number {
@@ -140,10 +140,7 @@ export function sliceSidebarFamilies<T extends SidebarConversation>(
 }
 
 /** Every descendant of `id` in `items`, nearest generation first. */
-export function descendantsOf<T extends SidebarConversation>(
-  items: readonly T[],
-  id: string,
-): T[] {
+export function descendantsOf<T extends SidebarConversation>(items: readonly T[], id: string): T[] {
   const childrenOf = new Map<string, T[]>();
   for (const item of items) {
     const parentId = parentOf(item);
