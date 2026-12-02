@@ -92,7 +92,6 @@ import type { WorkspaceProjectGroup } from "../../lib/workspaceProjectTypes";
 import { ShortcutTooltip } from "../ui/shortcut-tooltip";
 import {
   Sidebar,
-  SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
@@ -119,6 +118,7 @@ import {
   useVisibleRunningProjectPathKeys,
 } from "./ChatHistorySidebarParts";
 import { HistoryRow, ProjectRow } from "./ChatHistorySidebarRows";
+import { ChatHistorySidebarScrollContent } from "./ChatHistorySidebarScrollContent";
 import {
   HISTORY_RENAME_INPUT_CLASS,
   PROJECT_ICON_BUTTON_CLASS,
@@ -1712,7 +1712,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
             </SidebarMenu>
           </SidebarHeader>
 
-          <SidebarContent
+          <ChatHistorySidebarScrollContent
             aria-disabled={sectionsDisabled || undefined}
             inert={sectionsDisabled}
             className={cn(
@@ -2431,7 +2431,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
                 ) : null}
               </div>
             </div>
-          </SidebarContent>
+          </ChatHistorySidebarScrollContent>
           <SidebarFooter
             className={cn(
               "grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2",
