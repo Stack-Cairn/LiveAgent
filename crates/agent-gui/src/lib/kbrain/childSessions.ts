@@ -21,7 +21,7 @@ let watchingConnection = false;
  * Whether the connected backend accepts child sessions. Resolves false when the backend
  * answered without the capability; rejects when the health read failed.
  */
-function readKBrainChildSessionsSupported(): Promise<boolean> {
+export function readKBrainChildSessionsSupported(): Promise<boolean> {
   if (!watchingConnection) {
     watchingConnection = true;
     subscribeKBrainRuntimeConnection(() => {
