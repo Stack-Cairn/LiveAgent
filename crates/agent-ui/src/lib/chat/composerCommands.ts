@@ -1,3 +1,4 @@
+import "@liveagent/ui/i18n/namespaces/childSessions";
 import type {
   MentionComposerDraft,
   MentionComposerSkill,
@@ -138,14 +139,7 @@ export function normalizeLoopInterval(interval: string): string | null {
 /*  Registry                                                           */
 /* ------------------------------------------------------------------ */
 
-export type ComposerActionId =
-  | "goal"
-  | "loop"
-  | "plan"
-  | "compact"
-  | "model"
-  | "rewind"
-  | "child";
+export type ComposerActionId = "goal" | "loop" | "plan" | "compact" | "model" | "rewind" | "child";
 
 /** 弹层分组；后端内置的提示词（/init、/review）归入“指令”组。 */
 export type ComposerCommandGroup = "commands" | "prompts" | "skills";

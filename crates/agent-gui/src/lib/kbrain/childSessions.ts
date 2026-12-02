@@ -9,8 +9,6 @@ import { subscribeKBrainRuntimeConnection } from "./runtimeConnection";
 import { fetchKBrain } from "./transport";
 import { KBRAIN_CHILD_SESSIONS_CAPABILITY, type KBrainSession } from "./types";
 
-export { KBRAIN_CHILD_SESSIONS_CAPABILITY };
-
 /** Deepest nesting K-brain accepts: a root, its children and their children. */
 export const MAX_CHILD_DEPTH = 3;
 
@@ -23,7 +21,7 @@ let watchingConnection = false;
  * Whether the connected backend accepts child sessions. Resolves false when the backend
  * answered without the capability; rejects when the health read failed.
  */
-export function readKBrainChildSessionsSupported(): Promise<boolean> {
+function readKBrainChildSessionsSupported(): Promise<boolean> {
   if (!watchingConnection) {
     watchingConnection = true;
     subscribeKBrainRuntimeConnection(() => {
@@ -87,7 +85,10 @@ export type KBrainChildSessionParams = { parent_session_id?: string; origin?: "u
 export function kbrainChildSessionParams(
   conversationId: string,
   baseUrl?: string,
-  sessionIdFor: (conversationId: string, baseUrl?: string) => string | undefined = getKBrainSessionId,
+  sessionIdFor: (
+    conversationId: string,
+    baseUrl?: string,
+  ) => string | undefined = getKBrainSessionId,
 ): KBrainChildSessionParams {
   const relation = childConversationRelation(conversationId);
   if (!relation) return {};

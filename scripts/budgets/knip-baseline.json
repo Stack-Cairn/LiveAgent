@@ -425,7 +425,6 @@
       "crates/agent-ui/src/lib/shared/useNearViewport.ts#findScrollParent",
       "crates/agent-ui/src/lib/shortcuts/shortcutCommands.ts#isShortcutCommandId",
       "crates/agent-ui/src/lib/shortcuts/shortcutCommands.ts#subscribeShortcutOverrides",
-      "crates/agent-ui/src/lib/sidebar/reconcile.ts#compareSidebarConversations",
       "crates/agent-ui/src/lib/sidebar/reconcile.ts#upsertSidebarConversation",
       "crates/agent-ui/src/lib/sidebar/selectors.ts#selectIsRunning",
       "crates/agent-ui/src/lib/sidebar/selectors.ts#selectRowBusy",
@@ -898,7 +897,7 @@
   "counts": {
     "files": 1,
     "dependencies": 24,
-    "exports": 518,
+    "exports": 517,
     "types": 329,
     "duplicates": 11
   }
