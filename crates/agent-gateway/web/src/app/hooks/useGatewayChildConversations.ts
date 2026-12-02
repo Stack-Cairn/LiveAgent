@@ -19,7 +19,7 @@ import {
 /** Deepest nesting K-brain accepts: a root, its children and their children. */
 const MAX_CHILD_DEPTH = 3;
 
-export function canStartGatewayChildConversation(
+function canStartGatewayChildConversation(
   conversation: SidebarConversation | undefined,
   unsupported: boolean,
 ): boolean {
@@ -33,7 +33,7 @@ export function canStartGatewayChildConversation(
 }
 
 /** Pending sidebar row of a child draft, before its first message. */
-export function gatewayChildPendingRow(
+function gatewayChildPendingRow(
   draftId: string,
   parent: SidebarConversation,
   title: string,
@@ -100,27 +100,24 @@ export function useGatewayChildConversations(params: GatewayChildConversationsPa
     [unsupported],
   );
 
-  const start = useCallback(
-    (parentId: string) => {
-      const current = latest.current;
-      const parent = current.store.peek(parentId);
-      const unsupportedNow = gatewayChildSessionsUnsupported();
-      if (!parent || !canStartGatewayChildConversation(parent, unsupportedNow)) return undefined;
-      current.showChat?.();
-      const draftId = current.startNewConversation({
-        workdir: parent.cwd,
-        preserveCurrentComposerDraft: true,
-      });
-      recordGatewayChildConversation(draftId, parent.id);
-      startedHere.current.add(draftId);
-      current.store.upsertLocal(
-        gatewayChildPendingRow(draftId, parent, current.pendingTitle, Date.now()),
-        { reveal: true },
-      );
-      return draftId;
-    },
-    [],
-  );
+  const start = useCallback((parentId: string) => {
+    const current = latest.current;
+    const parent = current.store.peek(parentId);
+    const unsupportedNow = gatewayChildSessionsUnsupported();
+    if (!parent || !canStartGatewayChildConversation(parent, unsupportedNow)) return undefined;
+    current.showChat?.();
+    const draftId = current.startNewConversation({
+      workdir: parent.cwd,
+      preserveCurrentComposerDraft: true,
+    });
+    recordGatewayChildConversation(draftId, parent.id);
+    startedHere.current.add(draftId);
+    current.store.upsertLocal(
+      gatewayChildPendingRow(draftId, parent, current.pendingTitle, Date.now()),
+      { reveal: true },
+    );
+    return draftId;
+  }, []);
 
   // Switching away from a child that never sent anything drops its row and relation.
   const previousConversationId = useRef(currentConversationId);

@@ -4,7 +4,7 @@
 // The parent of a draft lives here until the draft's first message carries it as
 // ChatRequest.parent_conversation_id.
 
-export const CHILD_SESSIONS_UNSUPPORTED = "child_sessions_unsupported";
+const CHILD_SESSIONS_UNSUPPORTED = "child_sessions_unsupported";
 
 const draftParents = new Map<string, string>();
 

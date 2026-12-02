@@ -311,7 +311,8 @@ mod history_sync_v2_tests {
         let mut snapshot = base("snapshot");
         snapshot.conversations = vec![conversation("parent"), child];
         let envelope = build_history_sync_v2_envelope(snapshot).expect("snapshot envelope");
-        let Some(proto::agent_envelope::Payload::HistorySyncSnapshot(payload)) = envelope.payload else {
+        let Some(proto::agent_envelope::Payload::HistorySyncSnapshot(payload)) = envelope.payload
+        else {
             panic!("expected a history sync snapshot");
         };
         assert_eq!(payload.conversations[0].parent_id, "");
