@@ -6,10 +6,10 @@
 // child created under the wrong parent is.
 
 import "@liveagent/ui/i18n/namespaces/roles";
-import { type Locale, t } from "@liveagent/ui/i18n/index";
 import { peekComposerRoles, pendingRoleId } from "@liveagent/ui/lib/chat/composerRoles";
 import { hasFrozenCapability, readKBrainHealthResponse } from "@liveagent/ui/lib/kbrain/health";
 import { readSessionRole, roleDisplayText } from "@liveagent/ui/lib/settings/roles";
+import { type Locale, t } from "../../i18n/config";
 import {
   type KBrainChildSessionParams,
   kbrainChildSessionParams,
