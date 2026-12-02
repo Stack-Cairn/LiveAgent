@@ -53,6 +53,8 @@ fn summary(value: &Value) -> proto::ConversationSummary {
             })
             .unwrap_or_default(),
         child_reports_held: value["childReportsHeld"].as_bool().unwrap_or(false),
+        // Same shape as the history sync rows and the Gateway's direct path.
+        role_json: role_json(value.get("role")),
     }
 }
 
@@ -178,6 +180,7 @@ fn archived_list_json(value: &Value) -> Value {
                         "parent_id": s.parent_id,
                         "origin": s.origin,
                         "depth": s.depth,
+                        "role_json": s.role_json,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -582,6 +585,21 @@ mod tests {
         // A row without a backend session yet (first turn pending) keeps its own id.
         let draft = summary(&json!({"id": "desktop-draft", "sessionId": "  "}));
         assert_eq!(draft.session_id, "desktop-draft");
+        assert_eq!(draft.role_json, "");
+    }
+
+    #[test]
+    fn sidebar_summaries_carry_the_role_like_sync_rows() {
+        let row = json!({
+            "id": "desktop-r", "sessionId": "kb-r",
+            "role": {"id": "role-1", "name": "Reviewer", "access": "readonly"}
+        });
+        // history.list rows and history.get use the same shape as the history sync.
+        assert_eq!(summary(&row).role_json, role_json(row.get("role")));
+        assert_eq!(restore_summary(&row).role_json, role_json(row.get("role")));
+        let role: Value = serde_json::from_str(&summary(&row).role_json).expect("role JSON");
+        assert_eq!(role["id"], "role-1");
+        assert_eq!(role["access"], "readonly");
     }
 
     #[test]

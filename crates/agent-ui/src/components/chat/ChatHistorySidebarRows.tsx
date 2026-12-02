@@ -78,6 +78,7 @@ import {
   FamilyMarks,
   FamilyToggleSlot,
   familyIndentPx,
+  familyRowHints,
   StartChildMenuItem,
   sameRenderedHistoryItem,
 } from "./ChatHistorySidebarFamilyParts";
@@ -294,8 +295,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       ? t("chat.conversationBranchFrom").replace("{title}", forkSource.title)
       : t("chat.conversationBranchSourceMissing")
     : null;
-  const parentHint = props.parentMissing ? t("chat.childSessions.parentMissingTitle") : null;
-  const modelHint = item.origin === "model" ? t("chat.childSessions.modelBadge") : null;
+  const familyHint = familyRowHints(t, item, props.parentMissing);
   const familyIndent = familyIndentPx(props.depth);
   const inFamily = familyIndent > 0 || props.hasChildren === true;
   // Either blocked state replaces the spinner: the turn is suspended on the
@@ -986,7 +986,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                 "text-left outline-hidden transition-colors",
                 "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring web:max-820:[-webkit-touch-callout:none] web:max-820:select-none web:max-820:touch-pan-y",
               )}
-              title={[item.title, branchHint, parentHint, modelHint].filter(Boolean).join("\n")}
+              title={[item.title, branchHint, familyHint].filter(Boolean).join("\n")}
             >
               {isSelectionMode ? (
                 <span
@@ -1017,7 +1017,7 @@ export const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
                 />
               ) : null}
               {isSelectionMode ? null : (
-                <FamilyMarks origin={item.origin} parentMissing={props.parentMissing} />
+                <FamilyMarks item={item} parentMissing={props.parentMissing} />
               )}
               <span className="[mask-image:var(--mask-image-sidebar-project-name-fade)] min-w-0 flex-1 overflow-hidden whitespace-nowrap text-sm font-normal leading-5">
                 {item.title}

@@ -7386,8 +7386,12 @@ type ChatRequest struct {
 	// the first turn of a new conversation; the desktop records the relation and
 	// K-brain creates the session under that parent.
 	ParentConversationId string `protobuf:"bytes,18,opt,name=parent_conversation_id,json=parentConversationId,proto3" json:"parent_conversation_id,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Role of a new conversation (K-brain session_roles), from /v1/roles. Only
+	// meaningful on the first turn; the session keeps the role it was created
+	// with, so later turns and existing conversations ignore it.
+	RoleId        string `protobuf:"bytes,19,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ChatRequest) Reset() {
@@ -7535,6 +7539,13 @@ func (x *ChatRequest) GetMcpServers() *ChatMcpServerSelection {
 func (x *ChatRequest) GetParentConversationId() string {
 	if x != nil {
 		return x.ParentConversationId
+	}
+	return ""
+}
+
+func (x *ChatRequest) GetRoleId() string {
+	if x != nil {
+		return x.RoleId
 	}
 	return ""
 }
@@ -8757,8 +8768,12 @@ type ConversationSummary struct {
 	// for the user's next message instead of starting a run by themselves.
 	PendingChildReports []*ChildReportRef `protobuf:"bytes,17,rep,name=pending_child_reports,json=pendingChildReports,proto3" json:"pending_child_reports,omitempty"`
 	ChildReportsHeld    bool              `protobuf:"varint,18,opt,name=child_reports_held,json=childReportsHeld,proto3" json:"child_reports_held,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The role the session was created with (K-brain session_roles), as JSON
+	// {"id","name","avatar":{"glyph","color"}?,"access":"readonly"?}, without
+	// its prompt; empty when the session has none. It never changes.
+	RoleJson      string `protobuf:"bytes,19,opt,name=role_json,json=roleJson,proto3" json:"role_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ConversationSummary) Reset() {
@@ -8915,6 +8930,13 @@ func (x *ConversationSummary) GetChildReportsHeld() bool {
 		return x.ChildReportsHeld
 	}
 	return false
+}
+
+func (x *ConversationSummary) GetRoleJson() string {
+	if x != nil {
+		return x.RoleJson
+	}
+	return ""
 }
 
 // One child-session report: session_id is the child's backend (K-brain)
@@ -17596,7 +17618,7 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\vGitResponse\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1f\n" +
 	"\vresult_json\x18\x02 \x01(\tR\n" +
-	"resultJson\"\x9b\a\n" +
+	"resultJson\"\xb4\a\n" +
 	"\vChatRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12N\n" +
@@ -17617,7 +17639,8 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\fplan_command\x18\x10 \x01(\bR\vplanCommand\x12M\n" +
 	"\vmcp_servers\x18\x11 \x01(\v2,.liveagent.gateway.v2.ChatMcpServerSelectionR\n" +
 	"mcpServers\x124\n" +
-	"\x16parent_conversation_id\x18\x12 \x01(\tR\x14parentConversationIdJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
+	"\x16parent_conversation_id\x18\x12 \x01(\tR\x14parentConversationId\x12\x17\n" +
+	"\arole_id\x18\x13 \x01(\tR\x06roleIdJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
 	"\x16ChatMcpServerSelection\x12\x1d\n" +
 	"\n" +
 	"server_ids\x18\x01 \x03(\tR\tserverIds\"\xcf\x01\n" +
@@ -17737,7 +17760,7 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\x13HistoryListResponse\x12O\n" +
 	"\rconversations\x18\x01 \x03(\v2).liveagent.gateway.v2.ConversationSummaryR\rconversations\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x05R\n" +
-	"totalCount\"\xe0\x04\n" +
+	"totalCount\"\xfd\x04\n" +
 	"\x13ConversationSummary\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1d\n" +
@@ -17761,7 +17784,8 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\x06origin\x18\x0f \x01(\tR\x06origin\x12\x14\n" +
 	"\x05depth\x18\x10 \x01(\x05R\x05depth\x12X\n" +
 	"\x15pending_child_reports\x18\x11 \x03(\v2$.liveagent.gateway.v2.ChildReportRefR\x13pendingChildReports\x12,\n" +
-	"\x12child_reports_held\x18\x12 \x01(\bR\x10childReportsHeld\"[\n" +
+	"\x12child_reports_held\x18\x12 \x01(\bR\x10childReportsHeld\x12\x1b\n" +
+	"\trole_json\x18\x13 \x01(\tR\broleJson\"[\n" +
 	"\x0eChildReportRef\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x14\n" +

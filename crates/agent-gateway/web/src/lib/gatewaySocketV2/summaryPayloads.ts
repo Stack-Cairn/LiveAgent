@@ -1,6 +1,10 @@
-// History summary payloads moved out of adapters.ts (file-size budget). Same bigint rule as
-// adapters.ts: 64-bit integers leave this file as numbers.
-import type { ConversationSummary, HistoryShareStatus } from "@/lib/proto/gen/proto/v2/gateway_pb";
+// History summary and chat queue payloads moved out of adapters.ts (file-size budget). Same
+// bigint rule as adapters.ts: 64-bit integers leave this file as numbers.
+import type {
+  ChatQueueEvent,
+  ConversationSummary,
+  HistoryShareStatus,
+} from "@/lib/proto/gen/proto/v2/gateway_pb";
 
 type J = Record<string, unknown>;
 
@@ -34,6 +38,7 @@ export function conversationSummaryPayload(conversation: ConversationSummary): J
       state: report.state,
     })),
     child_reports_held: conversation.childReportsHeld,
+    role_json: conversation.roleJson,
   };
 }
 
@@ -45,5 +50,13 @@ export function historyShareStatusPayload(share: HistoryShareStatus): J {
     created_at: num(share.createdAt),
     updated_at: num(share.updatedAt),
     redact_tool_content: share.redactToolContent,
+  };
+}
+
+export function chatQueueEventPayload(event: ChatQueueEvent): J {
+  return {
+    conversation_id: event.conversationId.trim(),
+    snapshot_json: event.snapshotJson.trim(),
+    revision: num(event.revision),
   };
 }

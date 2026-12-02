@@ -62,6 +62,7 @@ import {
   normalizeRightDockSettings,
   RIGHT_DOCK_SINGLETON_TAB_IDS,
 } from "./rightDockNormalization";
+import { normalizeRoleSettings } from "./roles";
 import { normalizeSidebarShortcuts } from "./sidebarShortcuts";
 import { normalizeTheme } from "./themeAndMemory";
 import type {
@@ -1910,6 +1911,7 @@ export function getDefaultSettings(): AppSettings {
       selected: [],
     },
     agents: [],
+    roles: [],
     ssh: {
       hosts: [],
       projectHostAssociations: {},
@@ -1965,6 +1967,7 @@ export function normalizeSettings(input?: Partial<AppSettings> | null): AppSetti
     customProviders,
     mcp: normalizeMcpSettings(obj.mcp ?? defaults.mcp),
     agents: normalizeAgentPromptTemplates(obj.agents ?? defaults.agents),
+    ...normalizeRoleSettings(obj),
     ssh: normalizeSshSettings(obj.ssh ?? defaults.ssh),
     remote: normalizeRemoteSettings(obj.remote ?? defaults.remote),
     stt: normalizeSttSettings(obj.stt ?? defaults.stt),
@@ -2024,10 +2027,7 @@ export function updateMcp(prev: AppSettings, patch: Partial<McpSettings>): AppSe
 }
 
 export function updateAgents(prev: AppSettings, agents: AgentPromptTemplate[]): AppSettings {
-  return normalizeSettings({
-    ...prev,
-    agents,
-  });
+  return normalizeSettings({ ...prev, agents });
 }
 
 export function updateSsh(prev: AppSettings, patch: Partial<SshSettings>): AppSettings {

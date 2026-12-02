@@ -64,6 +64,25 @@ type Session struct {
 	// user's next run (K-brain child_reports capability).
 	PendingChildReports []ChildReportRef `json:"pending_child_reports,omitempty"`
 	ChildReportsHeld    bool             `json:"child_reports_held,omitempty"`
+	// Role is the role the session was created with, without its prompt
+	// (K-brain session_roles capability). It never changes.
+	Role *SessionRole `json:"role,omitempty"`
+}
+
+// SessionRole is a session's role snapshot as summaries carry it. Access is
+// "readonly" for a read-only role; any other non-empty value is read as
+// read-only too (roleJSON).
+type SessionRole struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Avatar *RoleAvatar `json:"avatar,omitempty"`
+	Access string      `json:"access,omitempty"`
+}
+
+// RoleAvatar is a role's glyph and preset color name.
+type RoleAvatar struct {
+	Glyph string `json:"glyph"`
+	Color string `json:"color"`
 }
 
 // ChildReportRef names one child-session report: the child's session id, its
@@ -271,6 +290,10 @@ type PromptRequest struct {
 	PromptCommand bool        `json:"prompt_command,omitempty"`
 	Model         *ModelRef   `json:"model,omitempty"`
 	Options       *RunOptions `json:"options,omitempty"`
+	// RoleID is the role a new conversation's session is created with (WebUI
+	// ChatRequest.role_id). It belongs to session creation, not to the run, so
+	// it is never sent with the run or stored with a queued run.
+	RoleID string `json:"-"`
 }
 
 type RunAccepted struct {
@@ -488,10 +511,23 @@ func (c *Client) getHistoryPage(ctx context.Context, sessionID string, maxMessag
 }
 
 func (c *Client) CreateSession(ctx context.Context, cwd string, model ModelRef) (string, error) {
+	return c.CreateSessionWithRole(ctx, cwd, model, "")
+}
+
+// CreateSessionWithRole creates a session with the role from /v1/roles (K-brain
+// session_roles); a role with a model replaces model. The session must carry
+// the role back; one created without it is deleted again.
+func (c *Client) CreateSessionWithRole(ctx context.Context, cwd string, model ModelRef, roleID string) (string, error) {
 	var out struct {
-		ID string `json:"id"`
+		ID   string       `json:"id"`
+		Role *SessionRole `json:"role,omitempty"`
 	}
-	resp, err := c.request(ctx, http.MethodPost, "/v1/sessions", map[string]any{"cwd": cwd, "model": model}, &out)
+	body := map[string]any{"cwd": cwd, "model": model}
+	roleID = strings.TrimSpace(roleID)
+	if roleID != "" {
+		body["role_id"] = roleID
+	}
+	resp, err := c.request(ctx, http.MethodPost, "/v1/sessions", body, &out)
 	if err != nil {
 		return "", err
 	}
@@ -500,6 +536,10 @@ func (c *Client) CreateSession(ctx context.Context, cwd string, model ModelRef) 
 	}
 	if strings.TrimSpace(out.ID) == "" {
 		return "", errors.New("kbrain create session returned no id")
+	}
+	if roleID != "" && (out.Role == nil || out.Role.ID != roleID) {
+		_ = c.DeleteSession(ctx, out.ID)
+		return "", fmt.Errorf("kbrain did not create the session with role %q", roleID)
 	}
 	return out.ID, nil
 }

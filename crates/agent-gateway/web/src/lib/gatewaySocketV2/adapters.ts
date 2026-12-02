@@ -5,7 +5,6 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type {
   AgentEnvelope,
-  ChatQueueEvent,
   GatewayEnvelope,
   HistorySyncEvent,
   ManagedProcessResponse,
@@ -131,7 +130,11 @@ import {
   WorkspaceUnsubscribeRequestSchema,
 } from "@/lib/proto/gen/proto/v2/gateway_ws_pb";
 import { type GatewayErrorFrame, localErrorFields } from "./errorDetail";
-import { conversationSummaryPayload, historyShareStatusPayload } from "./summaryPayloads";
+import {
+  chatQueueEventPayload,
+  conversationSummaryPayload,
+  historyShareStatusPayload,
+} from "./summaryPayloads";
 
 // v2 WebSocket 子协议名（服务端必须回显）。
 export const GATEWAY_V2_SUBPROTOCOL = "liveagent.v2.pb";
@@ -520,6 +523,7 @@ function buildChatCommand(body: J) {
           })
         : undefined,
       parentConversationId: str(inner.parent_conversation_id),
+      roleId: str(inner.role_id),
     }),
     baseMessageRef: inner.base_message_ref
       ? buildMessageRef(rec(inner.base_message_ref))
@@ -1826,14 +1830,6 @@ function settingsEventPayload(event: SettingsSyncEvent): J | null {
   } catch {
     return null;
   }
-}
-
-function chatQueueEventPayload(event: ChatQueueEvent): J {
-  return {
-    conversation_id: event.conversationId.trim(),
-    snapshot_json: event.snapshotJson.trim(),
-    revision: num(event.revision),
-  };
 }
 
 function workspaceActivityPayload(event: WorkspaceActivityEvent): J {

@@ -1,13 +1,16 @@
 // 侧边栏行上与子会话家族有关的小件：折叠按钮、“开子会话”菜单项、父会话缺失与模型开的标记，
 // 按层级算的缩进，以及行 memo 比较的会话字段。HistoryRow 引用它们，行文件本身只做接线。
 
-// Registers the child-session texts before a row renders them.
+// Registers the child-session and role texts before a row renders them.
 import "@liveagent/ui/i18n/namespaces/childSessions";
+import "@liveagent/ui/i18n/namespaces/roles";
 import { ChevronRight, CircleHelp, GitBranch, Plus } from "@liveagent/ui/components/IconSet";
 import { DropdownMenuItem } from "@liveagent/ui/components/ui/dropdown-menu";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import { sameSessionRole } from "../../lib/settings/roles";
 import { type SidebarConversation, sameExternalRun } from "../../lib/sidebar/types";
+import { RoleAvatar } from "../roles/RoleAvatar";
 
 /** Indent of one level; the third level adds half of it so titles stay readable at 390px. */
 const FAMILY_INDENT_PX = 12;
@@ -90,17 +93,40 @@ function ModelOriginMark() {
   );
 }
 
-/** The marks before a row's title: parent not listed, started by the model. */
-export function FamilyMarks(props: {
-  origin?: SidebarConversation["origin"];
-  parentMissing?: boolean;
-}) {
+/**
+ * The marks before a row's title: parent not listed, started by the model, and the role's
+ * avatar. The role comes from the session's own snapshot, so editing or deleting the role
+ * later does not change it.
+ */
+export function FamilyMarks(props: { item: SidebarConversation; parentMissing?: boolean }) {
+  const { role, origin } = props.item;
   return (
     <>
       {props.parentMissing ? <ParentMissingMark /> : null}
-      {props.origin === "model" ? <ModelOriginMark /> : null}
+      {origin === "model" ? <ModelOriginMark /> : null}
+      {role ? <RoleAvatar name={role.name} avatar={role.avatar} size="sm" /> : null}
     </>
   );
+}
+
+/** The lines the row's hover text adds for its role and family marks; null when none. */
+export function familyRowHints(
+  t: (key: string) => string,
+  item: SidebarConversation,
+  parentMissing: boolean | undefined,
+): string | null {
+  const role = item.role;
+  const hints = [
+    role
+      ? t(role.access ? "roles.sidebar.readonlyHint" : "roles.sidebar.hint").replace(
+          "{name}",
+          role.name,
+        )
+      : null,
+    parentMissing ? t("chat.childSessions.parentMissingTitle") : null,
+    item.origin === "model" ? t("chat.childSessions.modelBadge") : null,
+  ].filter(Boolean);
+  return hints.length > 0 ? hints.join("\n") : null;
 }
 
 /** The row fields a history row renders; its memo re-renders the row when one changes. */
@@ -115,6 +141,7 @@ export function sameRenderedHistoryItem(previous: SidebarConversation, next: Sid
     previous.isShared === next.isShared &&
     previous.forkedFromSessionId === next.forkedFromSessionId &&
     previous.origin === next.origin &&
+    sameSessionRole(previous.role, next.role) &&
     sameExternalRun(previous.externalRun, next.externalRun) &&
     previous.isPending === next.isPending
   );

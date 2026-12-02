@@ -19,6 +19,7 @@ export type SectionId =
   | "stt"
   | "providers"
   | "agents"
+  | "roles"
   | "ssh"
   | "memory"
   | "hooks"

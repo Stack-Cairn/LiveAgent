@@ -107,6 +107,8 @@ export type GatewayChatCommandInput = {
   planCommand?: boolean;
   /** First turn of a child conversation started from the WebUI. */
   parentConversationId?: string;
+  /** First turn of a new conversation: the role it is created with (session_roles). */
+  roleId?: string;
 };
 
 export type SkillListResponse = {
@@ -577,6 +579,7 @@ export function buildChatCommandPayload(input: GatewayChatCommandInput) {
         ? { server_ids: [...systemSettings.mcpServerIds] }
         : undefined,
       parent_conversation_id: input.parentConversationId?.trim() || "",
+      role_id: input.roleId?.trim() || "",
       runtime_controls: input.runtimeControls
         ? {
             thinking_enabled: input.runtimeControls.thinkingEnabled,

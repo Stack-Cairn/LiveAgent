@@ -2,6 +2,7 @@
 // 时间戳统一为 epoch milliseconds；Web adapter 会先归一化网关的秒级字段。
 
 import type { ChildReportRef } from "../chat/childReports";
+import type { SessionRole } from "../settings/roles";
 
 export type SidebarConversation = {
   id: string;
@@ -44,6 +45,11 @@ export type SidebarConversation = {
   pendingChildReports?: ChildReportRef[];
   /** The reports wait for the user's next message instead of starting a run by themselves. */
   childReportsHeld?: boolean;
+  /**
+   * The role the session was created with (K-brain session_roles). It never changes, so a
+   * summary without it keeps the row's value, like parentId.
+   */
+  role?: SessionRole;
   // Local-only draft/persisting row; survives authoritative reconciles until
   // the backend confirms (an upsert event clears it) or it is removed locally.
   isPending?: boolean;

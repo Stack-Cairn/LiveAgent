@@ -90,6 +90,7 @@ func archivedSummaryJSON(summary *gatewayv2.ConversationSummary) map[string]any 
 		"parent_id":           summary.GetParentId(),
 		"origin":              summary.GetOrigin(),
 		"depth":               summary.GetDepth(),
+		"role_json":           summary.GetRoleJson(),
 	}
 }
 

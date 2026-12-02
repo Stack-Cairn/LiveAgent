@@ -238,6 +238,8 @@ export type ConversationSummary = {
   /** Child reports the model has not seen yet (K-brain child_reports); child backend ids. */
   pending_child_reports?: Array<{ session_id: string; title: string; state: string }>;
   child_reports_held?: boolean;
+  /** The session's role snapshot as JSON (K-brain session_roles); empty without a role. */
+  role_json?: string;
 };
 
 export type HistoryList = {

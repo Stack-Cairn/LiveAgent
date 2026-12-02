@@ -30,8 +30,52 @@ pub fn build_history_sync_upsert(summary: &ChatHistorySummary) -> GatewayHistory
             depth: None,
             pending_child_reports: None,
             child_reports_held: None,
+            role: None,
         }),
     }
+}
+
+/// ConversationSummary.role_json from a summary's role: only the snapshot fields the WebUI
+/// shows (id, name, avatar, access), the same shape the Gateway's direct path sends. Unknown
+/// access values read as read-only. Empty when the session has no role.
+pub(crate) fn role_json(role: Option<&serde_json::Value>) -> String {
+    let text = |value: &serde_json::Value| {
+        value
+            .as_str()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_string)
+    };
+    let Some(role) = role.filter(|role| role.is_object()) else {
+        return String::new();
+    };
+    let Some(id) = text(&role["id"]) else {
+        return String::new();
+    };
+    let mut out = serde_json::Map::new();
+    out.insert(
+        "name".into(),
+        text(&role["name"]).unwrap_or_else(|| id.clone()).into(),
+    );
+    out.insert("id".into(), id.into());
+    if let Some(glyph) = text(&role["avatar"]["glyph"]) {
+        let color = text(&role["avatar"]["color"]).unwrap_or_else(|| "gray".to_string());
+        out.insert(
+            "avatar".into(),
+            serde_json::json!({ "glyph": glyph, "color": color }),
+        );
+    }
+    if text(&role["access"]).is_some_and(|access| access != "default") {
+        out.insert("access".into(), "readonly".into());
+    }
+    serde_json::Value::Object(out).to_string()
+}
+
+/// The summary's role back from ConversationSummary.role_json; None when empty or not an object.
+fn role_from_json(json: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(json.trim())
+        .ok()
+        .filter(serde_json::Value::is_object)
 }
 
 /// Pending child reports for the proto summary; refs without a session id are dropped.
@@ -96,6 +140,7 @@ pub(crate) fn build_history_sync_upsert_from_proto(
             depth: (summary.depth > 0).then_some(summary.depth),
             pending_child_reports: child_report_refs_from_proto(&summary.pending_child_reports),
             child_reports_held: summary.child_reports_held.then_some(true),
+            role: role_from_json(&summary.role_json),
         }),
     }
 }
@@ -142,6 +187,7 @@ pub(crate) fn build_history_sync_envelope(
             parent_id: conversation.parent_id.unwrap_or_default(),
             origin: conversation.origin.unwrap_or_default(),
             depth: conversation.depth.unwrap_or_default().max(0),
+            role_json: role_json(conversation.role.as_ref()),
             pending_child_reports: child_report_refs_proto(conversation.pending_child_reports),
             child_reports_held: conversation.child_reports_held == Some(true),
         });
@@ -182,6 +228,7 @@ fn history_sync_conversation_proto(
         parent_id: conversation.parent_id.unwrap_or_default(),
         origin: conversation.origin.unwrap_or_default(),
         depth: conversation.depth.unwrap_or_default().max(0),
+        role_json: role_json(conversation.role.as_ref()),
         pending_child_reports: child_report_refs_proto(conversation.pending_child_reports),
         child_reports_held: conversation.child_reports_held == Some(true),
     }
@@ -333,8 +380,40 @@ mod history_sync_v2_tests {
             session_id: None, cwd: None, selected_model_json: None, created_at: 1, updated_at: 1,
             message_count: 1, is_pinned: false, pinned_at: None, is_shared: false,
             parent_id: None, origin: None, depth: None,
-            pending_child_reports: None, child_reports_held: None,
+            pending_child_reports: None, child_reports_held: None, role: None,
         }
+    }
+
+    #[test]
+    fn v2_history_sync_carries_the_session_role() {
+        let reviewer: GatewayHistorySyncConversation = serde_json::from_value(serde_json::json!({
+            "id": "reviewer", "title": "Review", "createdAt": 1, "updatedAt": 1,
+            "messageCount": 2, "isPinned": false, "isShared": false,
+            "role": {
+                "id": "role-1", "name": "Reviewer", "prompt": "never sent",
+                "avatar": {"glyph": "🧐", "color": "teal"}, "access": "something-new"
+            }
+        }))
+        .expect("payload with a role");
+        let summary = history_sync_conversation_proto(reviewer);
+        let role: serde_json::Value =
+            serde_json::from_str(&summary.role_json).expect("role_json is JSON");
+        assert_eq!(
+            role,
+            serde_json::json!({
+                "id": "role-1", "name": "Reviewer",
+                "avatar": {"glyph": "🧐", "color": "teal"}, "access": "readonly"
+            })
+        );
+        // Back from the proto summary (a Gateway snapshot) the role is the same object.
+        let back = build_history_sync_upsert_from_proto(&summary);
+        assert_eq!(back.conversation.and_then(|c| c.role), Some(role));
+        // No role, an empty id or a non-object sends nothing.
+        assert_eq!(history_sync_conversation_proto(conversation("plain")).role_json, "");
+        assert_eq!(role_json(Some(&serde_json::json!({"id": " ", "name": "X"}))), "");
+        assert_eq!(role_json(Some(&serde_json::json!("role-1"))), "");
+        let default_access = role_json(Some(&serde_json::json!({"id": "r", "access": "default"})));
+        assert_eq!(default_access, r#"{"id":"r","name":"r"}"#);
     }
 
     #[test]

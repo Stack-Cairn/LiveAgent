@@ -74,6 +74,8 @@ export type ChatHistorySummary = {
   /** Child reports the model has not seen yet; synced to the Gateway as well. */
   pendingChildReports?: SidebarConversation["pendingChildReports"];
   childReportsHeld?: boolean;
+  /** The session's role snapshot (K-brain session_roles); synced to the Gateway as role_json. */
+  role?: SidebarConversation["role"];
 };
 
 export type ChatHistoryShareStatus = {

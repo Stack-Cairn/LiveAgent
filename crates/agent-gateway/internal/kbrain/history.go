@@ -301,7 +301,36 @@ func sessionSummary(id string, session Session) *gatewayv2.ConversationSummary {
 		ProviderId: session.Model.Provider, Model: session.Model.Model, SessionId: session.ID, Cwd: session.CWD,
 		IsPinned: session.Pinned, IsShared: session.Shared, SelectedModelJson: string(model),
 		ParentId: strings.TrimSpace(session.ParentSessionID), Origin: strings.TrimSpace(session.Origin), Depth: session.Depth,
-		PendingChildReports: childReportRefsProto(session.PendingChildReports), ChildReportsHeld: session.ChildReportsHeld}
+		PendingChildReports: childReportRefsProto(session.PendingChildReports), ChildReportsHeld: session.ChildReportsHeld,
+		RoleJson: roleJSON(session.Role)}
+}
+
+// roleJSON is the summary's role_json: the role snapshot's id, name, avatar and
+// access, the same shape the desktop's history sync sends. An access value
+// other than default reads as read-only. Empty when the session has no role.
+func roleJSON(role *SessionRole) string {
+	if role == nil || strings.TrimSpace(role.ID) == "" {
+		return ""
+	}
+	out := SessionRole{ID: strings.TrimSpace(role.ID), Name: strings.TrimSpace(role.Name)}
+	if out.Name == "" {
+		out.Name = out.ID
+	}
+	if role.Avatar != nil && strings.TrimSpace(role.Avatar.Glyph) != "" {
+		color := strings.TrimSpace(role.Avatar.Color)
+		if color == "" {
+			color = "gray"
+		}
+		out.Avatar = &RoleAvatar{Glyph: strings.TrimSpace(role.Avatar.Glyph), Color: color}
+	}
+	if access := strings.TrimSpace(role.Access); access != "" && access != "default" {
+		out.Access = "readonly"
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 // historySummaryLocked is sessionSummary with parent_id moved into the browser's

@@ -29,6 +29,7 @@ import {
   GATEWAY_CHILD_SESSIONS_UNSUPPORTED,
   GATEWAY_CHILD_SESSIONS_UNSUPPORTED_MESSAGE,
   prepareGatewayChildConversation,
+  prepareGatewayConversationRole,
 } from "./gatewayChildConversation";
 import { runGatewayComposerAction } from "./gatewayComposerActions";
 import { runGatewayHistoryAction } from "./gatewayHistoryActions";
@@ -581,6 +582,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           );
           return;
         }
+        prepareGatewayConversationRole(resolvedConversationId, payload.roleId);
         const markRuntimeStarted = async () => {
           await invoke("gateway_chat_mark_started", {
             request_id: requestId,

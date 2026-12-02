@@ -5,6 +5,7 @@ import type {
   Message,
   TextContent,
 } from "@liveagent/app/lib/agentTypes";
+import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import {
   type HostedSearchBlock,
   normalizeHostedSearchBlock,
@@ -16,6 +17,7 @@ import { withToolRunInfo } from "@liveagent/ui/lib/chat/toolRunInfo";
 import { isKBrainErrorMessageId, readTurnErrorDetail } from "@liveagent/ui/lib/chat/turnError";
 import { parseUserMessageContentWithUploads } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { capabilityAtLeast } from "@liveagent/ui/lib/kbrain/health";
+import { readSessionRole } from "@liveagent/ui/lib/settings/roles";
 import type { SidebarConversation, SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
 import {
   type ConversationViewState,
@@ -456,7 +458,14 @@ export function summaryForSession(
     activeRun: activeRunOf(session),
     delegationState: delegationStateOf(session),
     ...kbrainSessionChildReports(session),
+    // Only K-brain's own field marks a role; absent means none, and a role never changes.
+    ...sessionRoleOf(session),
   };
+}
+
+function sessionRoleOf(session: Pick<KBrainSession, "role">): Pick<SidebarConversation, "role"> {
+  const role = readSessionRole(session.role);
+  return role ? { role } : {};
 }
 
 /** K-brain's delegation state; unknown values read as interrupted. */
@@ -891,6 +900,8 @@ export async function setKBrainHistoryCwd(id: string, cwd: string): Promise<Chat
 export async function deleteKBrainHistory(id: string): Promise<void> {
   const localId = id.trim();
   const backendId = getKBrainSessionId(localId, baseUrl());
+  // A role picked in an unsent draft goes with the draft.
+  if (!backendId) setPendingRole(localId, null);
   if (!backendId && childConversationRelation(localId)) {
     // An unsent child draft has no K-brain session: abandon it locally.
     clearChildConversation(localId);

@@ -1,3 +1,5 @@
+// The role conflict message lives with the other role texts.
+import "@liveagent/ui/i18n/namespaces/roles";
 import {
   type CronSnapshot,
   feedCronSnapshot,
@@ -5,6 +7,7 @@ import {
   type HooksSnapshot,
   initAutomation,
 } from "@liveagent/ui/lib/automation/index";
+import { publishComposerRoles } from "@liveagent/ui/lib/chat/composerRoles";
 import { useCatalogLiveVersion } from "@liveagent/ui/lib/models/useThinkingLive";
 import { setPreferredMonacoNlsLocale } from "@liveagent/ui/lib/monacoNls";
 import {
@@ -35,6 +38,7 @@ import { webSttSettingsService } from "@/lib/stt/webSttSettingsService";
 import { loadWebSettings, persistWebSettings, type WebSettingsSaveState } from "@/lib/webSettings";
 
 import { asErrorMessage } from "../chatEventUtils";
+import { isLocalDraftConversationId } from "../gatewayLocalDraft";
 import { hasSettingsSyncChanged, resolveAppWorkspaceProjects } from "../historyUtils";
 import {
   type BrowserLocalSettingsField,
@@ -55,7 +59,14 @@ export function getGatewaySettingsErrorMessage(error: unknown, fallback: string,
   if (error instanceof GatewaySettingsUpdateError && error.code === "settings_changed") {
     return t("app.settingsSshSettingsChanged", locale);
   }
-  return asErrorMessage(error, fallback);
+  const message = asErrorMessage(error, fallback);
+  // The K-brain relay refuses a role edit made on a stale revision with this code.
+  return message.includes("roles_changed") ? t("roles.conflict", locale) : message;
+}
+
+/** A WebUI conversation takes a role while it is a local draft (no session, no messages). */
+function canChooseWebSessionRole(conversationId: string): boolean {
+  return isLocalDraftConversationId(conversationId.trim());
 }
 
 export function projectPromptSettingsUpdate(
@@ -443,6 +454,9 @@ export function useGatewaySettingsSync(params: {
         .then(async () => {
           if (isCurrentScope() && gatewayUpdate && sendsGatewayUpdate) {
             await api?.updateSettings(gatewayUpdate);
+            // A target without acknowledgements (the K-brain relay) pushes no snapshot back:
+            // read the table's new revision, or the next role edit would be refused as stale.
+            if (gatewayUpdate.roles && !echoAckSupportedRef.current) calibrateFromGateway();
           }
         })
         .then(() => {
@@ -592,6 +606,16 @@ export function useGatewaySettingsSync(params: {
     syncScreenMaxMs,
     token,
   ]);
+
+  // The WebUI cannot read K-brain's capabilities; the settings snapshot says whether the
+  // target has roles (rolesRevision is null without them, absent from older desktops).
+  useEffect(() => {
+    publishComposerRoles({
+      supported: settings.rolesRevision !== undefined,
+      roles: settings.roles,
+      canChoose: canChooseWebSessionRole,
+    });
+  }, [settings.roles, settings.rolesRevision]);
 
   return {
     settings,

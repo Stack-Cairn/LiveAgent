@@ -10,8 +10,11 @@ import {
   type SttProviderId,
 } from "@liveagent/app/lib/settings";
 import { CommandSafetyModeSelector } from "@liveagent/ui/components/chat/CommandSafetyModeSelector";
-import { ComposerAttachmentCard } from "@liveagent/ui/components/chat/ComposerAttachmentCard";
 import { ComposerModelControls } from "@liveagent/ui/components/chat/ComposerModelControls";
+import {
+  ComposerRoleControl,
+  useRoleModelLabel,
+} from "@liveagent/ui/components/chat/ComposerRoleControl";
 import { ContextUsageRing } from "@liveagent/ui/components/chat/ContextUsageRing";
 import { ClarifyPanel } from "@liveagent/ui/components/chat/clarify/ClarifyPanel";
 import type {
@@ -19,7 +22,6 @@ import type {
   RunClarifyTurn,
 } from "@liveagent/ui/components/chat/clarify/clarifyTypes";
 import { useClarifySession } from "@liveagent/ui/components/chat/clarify/useClarifySession";
-import { getUploadedFileTypeIcon } from "@liveagent/ui/components/chat/fileTypeIcons";
 import { useComposerImageAnnotation } from "@liveagent/ui/components/chat/image-annotation/useComposerImageAnnotation";
 import {
   MentionComposer,
@@ -109,119 +111,12 @@ import {
 } from "react";
 import { useEscapeToStopRun } from "../../lib/chat/escapeStopRun";
 import type { ReplacePendingUpload } from "../../lib/chat/uploadedFiles";
-import {
-  getUploadedImagePreviewCacheKey,
-  loadUploadedImagePreview,
-  readUploadedImagePreviewCache,
-  type UploadedImagePreviewLoader,
-} from "../../lib/chat/uploadedImagePreview";
+import type { UploadedImagePreviewLoader } from "../../lib/chat/uploadedImagePreview";
 import type { PendingUploadedFile } from "../../lib/chat/uploadTypes";
 import { useComposerShortcuts } from "../../lib/shortcuts/useComposerShortcuts";
 import { draftHasClarifiableText, prefersReducedMotion } from "./chatComposerBarUtils";
+import { PendingComposerAttachment } from "./PendingComposerAttachment";
 import { useComposerStt } from "./useComposerStt";
-
-function useComposerUploadedImagePreview(
-  file: PendingUploadedFile,
-  workdir: string,
-  loader?: UploadedImagePreviewLoader,
-) {
-  const shouldPreviewImage =
-    file.kind === "image" && typeof file.absolutePath === "string" && file.absolutePath.trim();
-  const cacheKey = shouldPreviewImage ? getUploadedImagePreviewCacheKey(workdir, file) : "";
-  const [imageSrc, setImageSrc] = useState<string | null | undefined>(() => {
-    if (!cacheKey) return null;
-    return readUploadedImagePreviewCache(workdir, file);
-  });
-
-  useEffect(() => {
-    if (!cacheKey) {
-      setImageSrc(null);
-      return;
-    }
-
-    const cached = readUploadedImagePreviewCache(workdir, file);
-    if (cached !== undefined) {
-      setImageSrc(cached);
-      return;
-    }
-    if (!loader) {
-      setImageSrc(null);
-      return;
-    }
-
-    let cancelled = false;
-    setImageSrc(undefined);
-    void loadUploadedImagePreview({ workspaceRoot: workdir, file, loader }).then((value) => {
-      if (!cancelled) setImageSrc(value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheKey, file, loader, workdir]);
-
-  return {
-    imageSrc: imageSrc ?? null,
-    isLoading: Boolean(cacheKey && loader) && imageSrc === undefined,
-  };
-}
-
-function PendingComposerAttachment(props: {
-  file: PendingUploadedFile;
-  workdir: string;
-  disabled: boolean;
-  removeLabel: string;
-  previewLabel: string;
-  closePreviewLabel: string;
-  imagePreviewLoader?: UploadedImagePreviewLoader;
-  onRemove: (relativePath: string) => void;
-  annotated?: boolean;
-  onAnnotate?: (file: PendingUploadedFile, imageSrc: string) => void;
-  onRevertAnnotation?: (file: PendingUploadedFile) => void;
-}) {
-  const {
-    file,
-    workdir,
-    disabled,
-    removeLabel,
-    previewLabel,
-    closePreviewLabel,
-    imagePreviewLoader,
-    onRemove,
-    annotated,
-    onAnnotate,
-    onRevertAnnotation,
-  } = props;
-  const { imageSrc, isLoading } = useComposerUploadedImagePreview(
-    file,
-    workdir,
-    imagePreviewLoader,
-  );
-  const TypeIcon = getUploadedFileTypeIcon(file);
-
-  return (
-    <ComposerAttachmentCard
-      file={file}
-      workspaceRoot={workdir}
-      fileName={file.fileName}
-      pathTitle={file.relativePath}
-      imageSrc={imageSrc}
-      isImageLoading={isLoading}
-      fallbackIcon={<TypeIcon className="size-4" />}
-      disabled={disabled}
-      removeLabel={removeLabel}
-      previewLabel={previewLabel}
-      closePreviewLabel={closePreviewLabel}
-      onRemove={() => onRemove(file.relativePath)}
-      onAnnotate={
-        onAnnotate && imageSrc && file.kind === "image"
-          ? () => onAnnotate(file, imageSrc)
-          : undefined
-      }
-      annotated={annotated}
-      onRevertAnnotation={onRevertAnnotation ? () => onRevertAnnotation(file) : undefined}
-    />
-  );
-}
 
 export type ChatQueueTurnPreview = {
   id: string;
@@ -500,6 +395,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     contextDisplayMode,
   } = props;
   const { t } = useLocale();
+  const modelLabel = useRoleModelLabel(conversationId, selectedValue, currentModelLabel);
   const imageAnnotation = useComposerImageAnnotation({
     workdir,
     composerRef,
@@ -2036,10 +1932,20 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 </span>
               </span>
 
+              <ComposerRoleControl
+                conversationId={conversationId}
+                isSending={isSending}
+                disabled={controlsDisabled}
+                modelOptions={modelOptions}
+                selectedValue={selectedValue}
+                onSelectModel={onSelectModel}
+                onChatRuntimeControlsChange={onChatRuntimeControlsChange}
+              />
+
               <ComposerModelControls
                 executionMode={executionMode}
                 hasModels={hasModels}
-                currentModelLabel={currentModelLabel}
+                currentModelLabel={modelLabel}
                 modelOptions={modelOptions}
                 selectedValue={selectedValue}
                 chatRuntimeControls={chatRuntimeControls}

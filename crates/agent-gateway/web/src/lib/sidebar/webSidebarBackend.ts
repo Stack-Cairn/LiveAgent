@@ -1,4 +1,5 @@
 import { readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
+import { readSessionRole } from "@liveagent/ui/lib/settings/roles";
 import { listPinnedSidebarConversations } from "@liveagent/ui/lib/sidebar/pinnedHistory";
 // Web-only SidebarBackend adapter over the gateway WebSocket client. NOT
 // byte-mirrored: everything gateway-specific (snake_case summaries, epoch
@@ -76,7 +77,23 @@ export function normalizeGatewayConversationSummary(
     ...(summary.is_archived === true ? { isArchived: true } : {}),
     ...normalizeGatewayChildRelation(summary),
     ...normalizeGatewayChildReports(summary),
+    ...normalizeGatewaySessionRole(summary),
   };
+}
+
+// The role snapshot: only present on rows with a role. A role never changes, so a merge keeps
+// the row's role when a summary leaves it out (reconcile.ts), as it keeps parentId.
+function normalizeGatewaySessionRole(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "role"> {
+  const raw = summary.role_json?.trim();
+  if (!raw) return {};
+  try {
+    const role = readSessionRole(JSON.parse(raw));
+    return role ? { role } : {};
+  } catch {
+    return {};
+  }
 }
 
 // Pending child reports and their hold: only present when set, so other rows keep their shape.

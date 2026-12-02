@@ -278,7 +278,7 @@ func (c *browserConn) handleKBrainChatCommand(requestID, agentID string, body ha
 		model = &kbrain.ModelRef{Provider: provider, Model: body.SelectedModel.Model}
 	}
 	options := kbrainOptions(body)
-	prompt := kbrain.PromptRequest{Prompt: body.Message, PromptCommand: body.PromptCommand, Model: model, Options: options, HookPolicy: "backend", HookScopeID: start.ConversationID}
+	prompt := kbrain.PromptRequest{Prompt: body.Message, PromptCommand: body.PromptCommand, Model: model, Options: options, HookPolicy: "backend", HookScopeID: start.ConversationID, RoleID: body.RoleID}
 	if len(body.UploadedFiles) > 0 {
 		paths := make([]string, 0, len(body.UploadedFiles))
 		for _, file := range body.UploadedFiles {

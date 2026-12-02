@@ -7,7 +7,7 @@
     "crates/agent-gateway/web/src/lib/chat/transcript/transcriptStore.ts": 1535,
     "crates/agent-gateway/web/src/lib/gatewaySocketRpc.ts": 1609,
     "crates/agent-gateway/web/src/lib/gatewaySocketTransport.ts": 1540,
-    "crates/agent-gateway/web/src/lib/gatewaySocketV2/adapters.ts": 2413,
+    "crates/agent-gateway/web/src/lib/gatewaySocketV2/adapters.ts": 2409,
     "crates/agent-gateway/web/src/pages/StatusDashboardPage.tsx": 1634,
     "crates/agent-gui/src-tauri/src/commands/app/system.rs": 4564,
     "crates/agent-gui/src-tauri/src/commands/config/settings/tests.rs": 3526,
@@ -48,7 +48,7 @@
     "crates/agent-ui/src/i18n/translations/zhCNCommon.ts": 1566,
     "crates/agent-ui/src/lib/chat/uiMessages.ts": 1614,
     "crates/agent-ui/src/lib/settings/index.ts": 2725,
-    "crates/agent-ui/src/pages/chat/ChatComposerBar.tsx": 2088,
+    "crates/agent-ui/src/pages/chat/ChatComposerBar.tsx": 1994,
     "crates/agent-ui/src/pages/settings/ProviderModalView.tsx": 2015,
     "crates/agent-ui/src/pages/skills-hub/SkillsHubPage.tsx": 1950,
     "crates/virtual-core/src/index.ts": 2505

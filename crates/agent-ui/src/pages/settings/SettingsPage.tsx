@@ -18,6 +18,7 @@ import {
   Plug,
   Settings2,
   ShieldCheck,
+  User,
   Wrench,
   Zap,
 } from "@liveagent/ui/components/IconSet";
@@ -40,6 +41,7 @@ import { PluginsSection } from "./PluginsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { RemoteSection } from "./RemoteSection";
 import { ResourceHubSection } from "./ResourceHubSection";
+import { RolesSection } from "./RolesSection";
 import { SettingsShell } from "./SettingsShell";
 import { SshSection } from "./SshSection";
 import { SttSection } from "./SttSection";
@@ -145,6 +147,21 @@ export function SettingsPage(props: SettingsPageProps) {
         icon: <BookOpen className={extension.iconClassName} />,
         render: () => <AgentsSection settings={settings} setSettings={setSettings} />,
       },
+      // Only when the backend has roles (K-brain session_roles): the settings carry the table's
+      // revision then. The WebUI learns it from the settings snapshot of its target.
+      ...(settings.rolesRevision !== undefined
+        ? [
+            {
+              id: "roles",
+              groupKey: "settings.groupGeneral",
+              groupOrder: 10,
+              order: 35,
+              labelKey: "settings.navRoles",
+              icon: <User className={extension.iconClassName} />,
+              render: () => <RolesSection settings={settings} setSettings={setSettings} />,
+            } satisfies SettingsSectionDefinition<void>,
+          ]
+        : []),
       // Only hosts that can reach K-brain's usage API get the page.
       ...(props.settingsHost?.kbrain?.getUsageStats
         ? [

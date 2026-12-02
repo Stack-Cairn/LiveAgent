@@ -47,6 +47,8 @@ export type GatewayChatRequestEvent = {
   planCommand?: boolean;
   /** Parent of a child conversation started from the WebUI (first turn only). */
   parentConversationId?: string;
+  /** Role of a new conversation started from the WebUI (first turn only; session_roles). */
+  roleId?: string;
 };
 
 export type GatewayChatClaimedRequest = {

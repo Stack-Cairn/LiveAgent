@@ -2,6 +2,7 @@ import type {
   MentionComposerDraft,
   MentionComposerHandle,
 } from "@liveagent/ui/components/chat/MentionComposer";
+import { movePendingRole, pendingRoleId } from "@liveagent/ui/lib/chat/composerRoles";
 import { normalizeLogicalLineEndings } from "@liveagent/ui/lib/chat/composerText";
 import { normalizeConversationMentionReferences } from "@liveagent/ui/lib/chat/mentionReferences";
 import { queuedChatTurnHasContent } from "@liveagent/ui/lib/chat/queuedChatTurn";
@@ -207,6 +208,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
     const parentConversationId = startedAsDraftConversation
       ? gatewayChildConversationParent(activeConversationId)
       : undefined;
+    // The role picked in the draft creates the session with it (session_roles).
+    const roleId = startedAsDraftConversation ? pendingRoleId(activeConversationId) : undefined;
     if (startedAsDraftConversation) {
       const placeholder = sidebarStore.peek(activeConversationId);
       draftClientRequestsRef.current.set(clientRequestId, activeConversationId);
@@ -260,6 +263,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           promptCommand: sendOptions?.promptCommand,
           planCommand: sendOptions?.planCommand,
           parentConversationId,
+          roleId,
         });
       },
     });
@@ -274,6 +278,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
         acceptedId !== activeConversationId &&
         !isLocalDraftConversationId(acceptedId)
       ) {
+        // The composer shows the role until the new session's summary carries it.
+        movePendingRole(activeConversationId, acceptedId);
         chatCommandPipeline.handleCommandUpdate({
           runId: outcome.accepted.runId,
           clientRequestId,

@@ -62,6 +62,9 @@ type ChatRequestBody struct {
 	// ParentConversationID marks the first turn of a child conversation started
 	// from the WebUI; the desktop records the relation before sending.
 	ParentConversationID string `json:"parent_conversation_id,omitempty"`
+	// RoleID is the role of a new conversation (K-brain session_roles); the
+	// first turn creates the session with it.
+	RoleID string `json:"role_id,omitempty"`
 }
 
 type ChatMCPServerSelectionBody struct {

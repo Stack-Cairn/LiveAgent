@@ -8,6 +8,7 @@ import {
   normalizeWorkspaceResourceSettings,
   workspaceProjectPathKey,
 } from "@liveagent/app/lib/settings/index";
+import { type RoleWire, rolesFromWire, rolesToWire } from "./roles";
 
 export type GatewayProviderApiKeyUpdates = Record<string, string>;
 export type GatewayProviderUsageQuerySecretUpdates = Record<
@@ -71,6 +72,13 @@ export type GatewaySettingsSyncPayload = {
   customProviders: GatewaySettingsSyncProvider[];
   mcp: AppSettings["mcp"];
   agents: AppSettings["agents"];
+  /**
+   * K-brain's role table in its wire shape and the revision it was read at; the revision is
+   * null when the backend has no roles. An update carries both: the revision is the base the
+   * edit was made on, and a stale one is refused (409) instead of overwriting.
+   */
+  roles?: RoleWire[];
+  rolesRevision?: number | null;
   projectPrompts?: Record<string, { prompt: string; strategy: "append" | "replace" }>;
   ssh: AppSettings["ssh"];
   remote?: Pick<
@@ -128,6 +136,7 @@ const GATEWAY_SETTINGS_SYNC_FIELDS = [
   "customProviders",
   "mcp",
   "agents",
+  "roles",
   "ssh",
   "remote",
   "stt",
@@ -232,6 +241,9 @@ export function redactSettingsForWebStorage(settings: AppSettings): AppSettings 
       localGatewayToken: "",
     },
     stt: redactSttSettingsForWebStorage(settings.stt),
+    // Roles come from the backend's snapshot; a stored copy would outlive its capability.
+    roles: [],
+    rolesRevision: undefined,
   });
 }
 
@@ -1224,6 +1236,8 @@ export function buildGatewaySettingsSyncPayload(
     customProviders: redactCustomProvidersForGateway(settings.customProviders),
     mcp: settings.mcp,
     agents: settings.agents,
+    roles: rolesToWire(settings.roles),
+    rolesRevision: settings.rolesRevision ?? null,
     ssh: redactSshSettingsForGateway(settings.ssh),
     remote: {
       enableWebTerminal: settings.remote.enableWebTerminal,
@@ -1289,6 +1303,8 @@ export function buildGatewaySettingsSyncUpdatePayload(
       (update as Record<string, unknown>)[field] = nextPayload[field];
     }
   }
+  // The receiver writes the roles against the revision this edit was made on.
+  if (update.roles) update.rolesRevision = nextPayload.rolesRevision;
 
   const providerApiKeyUpdates = options.includeProviderApiKeyUpdates
     ? collectProviderApiKeyUpdates(next.customProviders)
@@ -1381,6 +1397,11 @@ export function applyGatewaySettingsSyncPayload(
     ),
     mcp: (source.mcp as AppSettings["mcp"] | undefined) ?? current.mcp,
     agents: (source.agents as AppSettings["agents"] | undefined) ?? current.agents,
+    roles: Object.hasOwn(source, "roles") ? rolesFromWire(source.roles) : current.roles,
+    // null: the backend has no roles; a payload without the key keeps the current revision.
+    rolesRevision: Object.hasOwn(source, "rolesRevision")
+      ? ((source.rolesRevision as number | null) ?? undefined)
+      : current.rolesRevision,
     ssh: Object.hasOwn(source, "ssh")
       ? mergeSyncedSshSettings(current.ssh, source.ssh, sshSecretUpdates)
       : Object.hasOwn(source, "sshPatch")

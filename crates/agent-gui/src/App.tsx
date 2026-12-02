@@ -8,6 +8,7 @@ import { Pin } from "@liveagent/ui/components/IconSet";
 import { useConfirmDialog } from "@liveagent/ui/components/ui/confirm-dialog";
 import { Toaster } from "@liveagent/ui/components/ui/toaster";
 import { LocaleContext, t as translate, useLocaleContextValue } from "@liveagent/ui/i18n/index";
+import { publishComposerRoles } from "@liveagent/ui/lib/chat/composerRoles";
 import {
   CATALOG_LIVE_DEFAULT_URL,
   configureCatalogLiveSources,
@@ -59,6 +60,7 @@ import { useAppUpdateController } from "./lib/appUpdates";
 import { isKBrainBrowserHost } from "./lib/host";
 import { restartKBrainBackend } from "./lib/kbrain/bootstrap";
 import { HistoryMigrationNoticeBanner } from "./lib/kbrain/HistoryMigrationNoticeBanner";
+import { canChooseSessionRole } from "./lib/kbrain/sessionRoles";
 import { syncWorkspaceSkillsOverridesOnce } from "./lib/kbrain/workspaceSkills";
 import { requestPlanning } from "./lib/planning/kbrain";
 import { TimeZoneNoticeBanner } from "./lib/planning/TimeZoneNoticeBanner";
@@ -548,6 +550,16 @@ export default function App() {
     });
   }, [settings.retryErrorSettings]);
 
+  // Every pane's composer picks roles from this table; a conversation takes one until its
+  // K-brain session exists. rolesRevision is set only when K-brain has session_roles.
+  useEffect(() => {
+    publishComposerRoles({
+      supported: settings.rolesRevision !== undefined,
+      roles: settings.roles,
+      canChoose: canChooseSessionRole,
+    });
+  }, [settings.roles, settings.rolesRevision]);
+
   // A WebUI update's seq is acknowledged by the snapshot published from the same
   // ordered chains, so an ack never overtakes an earlier update's snapshot: once the
   // WebUI sees seq N it treats every later snapshot as at least that new.
@@ -593,6 +605,10 @@ export default function App() {
               : {}),
             ...(persistResult.ssh ? { ssh: persistResult.ssh } : {}),
             ...(persistResult.stt ? { stt: persistResult.stt } : {}),
+            // The WebUI writes its next role edit against the revision published here.
+            ...(persistResult.roles
+              ? { roles: persistResult.roles, rolesRevision: persistResult.rolesRevision }
+              : {}),
           });
           if (saveSequenceRef.current === saveSequence) {
             // K-brain rebuilds customProviders on every PATCH (a model pick included).
@@ -614,6 +630,7 @@ export default function App() {
           if (persistResult.providerError) {
             throw persistResult.providerError;
           }
+          if (persistResult.rolesError) throw persistResult.rolesError;
           if (publishSync || syncAcks.length > 0) {
             // Gateway synchronization is a secondary broadcast. Keep it ordered, but do not
             // hold the local config write queue on a slow or temporarily unavailable Gateway.

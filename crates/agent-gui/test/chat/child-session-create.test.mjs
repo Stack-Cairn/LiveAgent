@@ -139,13 +139,18 @@ test("a mismatched echo deletes the new session and fails the turn", async () =>
 });
 
 test("the turn creates the session with the parent fields and checks the echo", () => {
-  // runKBrainTurn needs a full backend fixture; this only asserts the wiring exists.
+  // runKBrainTurn needs a full backend fixture; this only asserts the wiring exists. The
+  // parent and the role go through one create function (sessionRoles.ts) since phase 4.
   const turn = readFileSync(new URL("../../src/lib/kbrain/turn.ts", import.meta.url), "utf8");
-  assert.match(turn, /kbrainChildSessionParams\(params\.conversationId, baseUrl\)/);
-  assert.match(turn, /\.\.\.child,/);
-  assert.match(turn, /await verifyKBrainChildSession\(client, child, created\)/);
-  const verify = turn.indexOf("verifyKBrainChildSession(client");
-  assert.ok(verify > 0 && verify < turn.indexOf("setKBrainSessionId(params.conversationId"));
+  assert.match(turn, /await createKBrainSessionFor\(client, params\.conversationId, baseUrl, \{/);
+  const create = turn.indexOf("createKBrainSessionFor(client");
+  assert.ok(create > 0 && create < turn.indexOf("setKBrainSessionId(params.conversationId"));
+  const roles = readFileSync(
+    new URL("../../src/lib/kbrain/sessionRoles.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(roles, /kbrainChildSessionParams\(conversationId, baseUrl\)/);
+  assert.match(roles, /await verifyKBrainChildSession\(client, sent, created\)/);
 });
 
 test("session summaries map the parent back to its local conversation", () => {

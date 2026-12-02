@@ -98,6 +98,49 @@ test("conversation summaries keep the child-session relation in snake_case", () 
   assert.equal(child.depth, 1);
 });
 
+test("a new conversation's first message carries its role (role_id)", () => {
+  const command = socketShared.buildChatCommandPayload({
+    type: "chat.submit",
+    message: "first turn",
+    roleId: " role-1 ",
+  });
+  assert.equal(command.payload.role_id, "role-1");
+  const plain = socketShared.buildChatCommandPayload({ type: "chat.submit", message: "hi" });
+  assert.equal(plain.payload.role_id, "");
+  const frame = decodeClientFrame(encodeRequestFrame("req-role", "chat.command", command, "agent-a"));
+  assert.equal(frame.payload.value.request.roleId, "role-1");
+  const plainFrame = decodeClientFrame(
+    encodeRequestFrame("req-plain", "chat.command", plain, "agent-a"),
+  );
+  assert.equal(plainFrame.payload.value.request.roleId, "");
+});
+
+test("conversation summaries carry the role snapshot as role_json", () => {
+  const role = JSON.stringify({ id: "role-1", name: "Reviewer", access: "readonly" });
+  const decoded = decodeServerFrame(
+    roundtrip(
+      serverFrame({
+        request_id: "history-2",
+        agent_id: "agent-1",
+        agent_response: {
+          request_id: "history-2",
+          history_list_resp: {
+            conversations: [
+              { id: "plain", title: "Plain" },
+              { id: "with-role", title: "Role", role_json: role },
+            ],
+            total_count: 2,
+          },
+        },
+      }),
+    ),
+    { agentOnline: true },
+  );
+  const [plain, withRole] = decoded.payload.conversations;
+  assert.equal(plain.role_json, "");
+  assert.equal(withRole.role_json, role);
+});
+
 test("provider model requests carry the stored provider identity to the desktop", () => {
   const encoded = encodeRequestFrame(
     "provider-models-1",

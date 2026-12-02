@@ -61,6 +61,7 @@ export const EN_US_SETTINGS_TRANSLATIONS = {
   "settings.kbrainNoProviders": "No K-brain providers configured",
   "settings.navHooks": "Hooks",
   "settings.navAgents": "Prompt Templates",
+  "settings.navRoles": "Roles",
   "settings.navSsh": "SSH",
   "settings.navCron": "Scheduled tasks",
   "settings.navRemote": "Remote",

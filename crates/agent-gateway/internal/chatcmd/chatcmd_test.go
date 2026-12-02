@@ -47,6 +47,20 @@ func TestConversationReferencesSurviveGatewayCommandRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRoleIDSurvivesGatewayCommandRoundTrip(t *testing.T) {
+	body := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-role", RoleId: " role-1 "})
+	if err := NormalizeRequestBody(&body); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if body.RoleID != "role-1" {
+		t.Fatalf("RoleID = %q", body.RoleID)
+	}
+	envelope := buildCommandEnvelope("run-role", "chat.submit", body, nil)
+	if got := envelope.GetChatCommand().GetRequest().GetRoleId(); got != "role-1" {
+		t.Fatalf("forwarded role_id = %q", got)
+	}
+}
+
 func TestComposerCommandSurvivesGatewayCommandRoundTrip(t *testing.T) {
 	cases := []struct {
 		name    string

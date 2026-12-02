@@ -4,6 +4,8 @@ import type { CustomProvider, ProviderModelConfig } from "../settings";
 export const KBRAIN_PROTOCOL_VERSION = "kbrain.agent.v1" as const;
 /** Create requests accept parent_session_id; session summaries carry the parent fields. */
 export const KBRAIN_CHILD_SESSIONS_CAPABILITY = "child_sessions";
+/** `/v1/roles`; create requests accept role_id; summaries carry the session's role. */
+export const KBRAIN_SESSION_ROLES_CAPABILITY = "session_roles";
 
 /** `active_run` of a session summary: the turn running in this backend right now. */
 type KBrainActiveRun = {
@@ -296,6 +298,12 @@ export type KBrainSession = {
   pending_child_reports?: KBrainChildReportRef[];
   /** Set while the reports wait for the user's next run instead of starting one. */
   child_reports_held?: boolean;
+  /**
+   * The role the session was created with (capability `session_roles`), without its prompt:
+   * `{id, name, avatar?: {glyph, color}, access?: "readonly"}`. It never changes; read it with
+   * readSessionRole, which also handles values this build does not know.
+   */
+  role?: unknown;
   messages?: KBrainMessage[];
   active_messages?: KBrainMessage[];
   tasks?: KBrainSubagent[];
@@ -449,6 +457,8 @@ export type KBrainCreateSessionRequest = {
   /** Makes the new session a child of this one (capability `child_sessions`). */
   parent_session_id?: string;
   origin?: "user";
+  /** Creates the session with this role (capability `session_roles`); a role's model wins. */
+  role_id?: string;
 };
 
 export type KBrainUpdateSessionRequest = {

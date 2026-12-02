@@ -182,6 +182,7 @@ impl GatewayController {
             // 不采用 WebUI 随请求带来的选择。
             mcp_servers: _,
             parent_conversation_id,
+            role_id,
         } = request;
         let selected_model = selected_model.map(|selected_model| GatewaySelectedModelEvent {
             custom_provider_id: selected_model.custom_provider_id,
@@ -268,6 +269,7 @@ impl GatewayController {
             prompt_command,
             plan_command,
             parent_conversation_id,
+            role_id: role_id.trim().to_string(),
         }
     }
 

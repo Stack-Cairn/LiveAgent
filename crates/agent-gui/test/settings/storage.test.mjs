@@ -241,7 +241,9 @@ test("sidebar shortcuts survive a local save and reload without changing resourc
     assert.deepEqual(loaded.customSettings.sidebarShortcuts, hidden);
     for (const key of ["skills", "mcp", "memory"]) assert.deepEqual(loaded[key], initial[key]);
     assert.deepEqual(commands, []);
-    assert.deepEqual(fixture.requests.map((request) => request.method), ["GET", "GET", "GET", "GET"]);
+    // Each load also reads /v1/health for session_roles (this fixture has no roles).
+    const settingsRequests = fixture.requests.filter((request) => request.path !== "/v1/health");
+    assert.deepEqual(settingsRequests.map((request) => request.method), ["GET", "GET", "GET", "GET"]);
   });
 });
 

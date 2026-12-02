@@ -385,6 +385,7 @@ func buildProtoRequest(body handler.ChatRequestBody) *gatewayv2.ChatRequest {
 		PlanCommand:             body.PlanCommand,
 		McpServers:              protoMCPServerSelection(body.MCPServers),
 		ParentConversationId:    body.ParentConversationID,
+		RoleId:                  body.RoleID,
 	}
 }
 
@@ -430,6 +431,7 @@ func RequestBodyFromProto(req *gatewayv2.ChatRequest) handler.ChatRequestBody {
 		PlanCommand:       req.GetPlanCommand(),
 
 		ParentConversationID: req.GetParentConversationId(),
+		RoleID:               strings.TrimSpace(req.GetRoleId()),
 	}
 	if selection := req.GetMcpServers(); selection != nil {
 		body.MCPServers = &handler.ChatMCPServerSelectionBody{ServerIDs: append([]string{}, selection.GetServerIds()...)}

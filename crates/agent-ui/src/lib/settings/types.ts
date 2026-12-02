@@ -562,6 +562,32 @@ export type AgentPromptTemplate = {
   enabled: boolean;
 };
 
+/** Preset avatar colors; K-brain stores the name, never a color value. */
+export type RoleAvatarColor =
+  | "gray"
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple";
+
+export type RoleAvatar = { glyph: string; color: RoleAvatarColor };
+
+/** A session role (K-brain capability session_roles). Several can be enabled at once. */
+export type Role = {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  enabled: boolean;
+  avatar?: RoleAvatar;
+  /** Model and reasoning a session started with this role uses; unset keeps the current one. */
+  model?: SelectedModel;
+  access?: "default" | "readonly";
+};
+
 export type SshAuthType = "password" | "privateKey" | "keyboardInteractive";
 
 export type SshProxyType = "socks5" | "http";
@@ -795,6 +821,10 @@ export type AppSettings = {
   customProviders: CustomProvider[];
   mcp: McpSettings;
   agents: AgentPromptTemplate[];
+  /** Session roles. The table lives in K-brain only; this is the loaded copy. */
+  roles: Role[];
+  /** K-brain's role table revision; absent when the backend has no roles (session_roles). */
+  rolesRevision?: number;
   ssh: SshSettings;
   remote: RemoteSettings;
   stt: SttSettings;

@@ -1,5 +1,6 @@
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import { sameChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
+import { sameSessionRole } from "@liveagent/ui/lib/settings/roles";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import { sortSidebarConversations } from "@liveagent/ui/lib/sidebar/reconcile";
 import { conversationMatchesScope } from "@liveagent/ui/lib/sidebar/scope";
@@ -143,7 +144,8 @@ function sameConversation(a: SidebarConversation | undefined, b: SidebarConversa
     a.activeRun?.awaitingUser === b.activeRun?.awaitingUser &&
     a.delegationState === b.delegationState &&
     sameChildReportRefs(a.pendingChildReports, b.pendingChildReports) &&
-    a.childReportsHeld === b.childReportsHeld
+    a.childReportsHeld === b.childReportsHeld &&
+    sameSessionRole(a.role, b.role)
   );
 }
 
@@ -152,7 +154,8 @@ async function publish(input: Record<string, unknown>): Promise<boolean> {
     // Rust reads the child relation as Option<String>/Option<i32>: leave the keys out
     // instead of sending blanks or a non-integer depth that would fail the publication.
     // activeRun and delegationState are for this desktop only; the Gateway has no field for them.
-    // pendingChildReports and childReportsHeld go along (ConversationSummary fields 17 and 18).
+    // pendingChildReports and childReportsHeld go along (ConversationSummary fields 17 and 18),
+    // and so does role (field 19, sent as JSON).
     const {
       parentId,
       origin,

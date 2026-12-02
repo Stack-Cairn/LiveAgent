@@ -1,6 +1,7 @@
 // Sidebar 会话列表的纯 reducer：排序、合并、upsert、权威对账与后端事件应用。
 
 import { sameChildReportRefs } from "../chat/childReports";
+import { sameSessionRole } from "../settings/roles";
 import { type SidebarBackendEvent, type SidebarConversation, sameExternalRun } from "./types";
 
 export type MergeSidebarConversationOptions = {
@@ -105,6 +106,7 @@ function sameSidebarConversation(left: SidebarConversation, right: SidebarConver
     left.delegationState === right.delegationState &&
     sameChildReportRefs(left.pendingChildReports, right.pendingChildReports) &&
     left.childReportsHeld === right.childReportsHeld &&
+    sameSessionRole(left.role, right.role) &&
     left.isPending === right.isPending
   );
 }

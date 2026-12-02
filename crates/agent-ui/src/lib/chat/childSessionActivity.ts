@@ -136,6 +136,12 @@ export function usePendingChildReports(conversationId: string): {
   };
 }
 
+/** The role a listed conversation's summary carries (K-brain session_roles); never changes. */
+export function useConversationRole(conversationId: string): SidebarConversation["role"] {
+  const value = useSyncExternalStore(subscribe, getActivity, getActivity);
+  return value.byId.get(conversationId.trim())?.role;
+}
+
 /** Publishes a sidebar's rows and run state for the cards; the last mounted sidebar wins. */
 export function usePublishChildSessionActivity(input: {
   currentId: string;

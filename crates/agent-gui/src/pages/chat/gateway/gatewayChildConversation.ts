@@ -2,6 +2,7 @@
 // desktop owns the K-brain session, so it records the relation before the first turn creates
 // the session, or refuses the request when the backend has no child_sessions capability.
 
+import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import { recordChildConversation } from "../../../lib/kbrain/childSessionRelations";
 import { readKBrainChildSessionsSupported } from "../../../lib/kbrain/childSessions";
 import { getKBrainSessionId } from "../../../lib/kbrain/mapping";
@@ -38,4 +39,21 @@ export async function prepareGatewayChildConversation(
   if (!supported) return "unsupported";
   (deps.record ?? recordChildConversation)(id, parentId);
   return "recorded";
+}
+
+/**
+ * A WebUI request may also pick the new conversation's role (ChatRequest.role_id). It waits in
+ * the pending table like a role picked here; the first turn creates the session with it (or
+ * without it when the backend has no roles). A conversation that has a session keeps its role.
+ */
+export function prepareGatewayConversationRole(
+  conversationId: string,
+  roleId: string | undefined,
+  sessionIdFor: (conversationId: string) => string | undefined = (value) =>
+    getKBrainSessionId(value),
+): void {
+  const id = conversationId.trim();
+  const role = roleId?.trim() ?? "";
+  if (!id || !role || sessionIdFor(id)) return;
+  setPendingRole(id, role);
 }

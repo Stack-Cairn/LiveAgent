@@ -1,10 +1,13 @@
 import type { AppSettings } from "./index";
 import type { PersistSettingsResult } from "./storage";
 
-type BackendOwnedFields = Pick<PersistSettingsResult, "customProviders" | "ssh" | "stt">;
+type BackendOwnedFields = Pick<
+  PersistSettingsResult,
+  "customProviders" | "ssh" | "stt" | "roles" | "rolesRevision"
+>;
 
 /** 保存后端权威字段：这些字段以 K-brain 返回的文档为准，合并回内存设置。 */
-const BACKEND_OWNED_KEYS = ["customProviders", "ssh", "stt"] as const;
+const BACKEND_OWNED_KEYS = ["customProviders", "ssh", "stt", "roles", "rolesRevision"] as const;
 
 /**
  * 把一次保存返回的后端权威字段合并回内存设置；没有任何实际变化时返回 undefined。

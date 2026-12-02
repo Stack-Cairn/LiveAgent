@@ -140,6 +140,7 @@ fn gateway_chat_request(
         prompt_command: false,
         plan_command: false,
         parent_conversation_id: String::new(),
+        role_id: String::new(),
     }
 }
 

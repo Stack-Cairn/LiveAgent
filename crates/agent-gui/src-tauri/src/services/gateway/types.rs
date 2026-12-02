@@ -92,6 +92,8 @@ pub struct GatewayChatRequestEvent {
     pub plan_command: bool,
     /// Parent of a child conversation started from the WebUI; empty otherwise.
     pub parent_conversation_id: String,
+    /// Role of a new conversation started from the WebUI (K-brain session_roles); empty otherwise.
+    pub role_id: String,
 }
 
 pub(crate) fn is_complete_user_chat_message_ref(ref_value: &proto::ChatMessageRef) -> bool {
@@ -196,6 +198,10 @@ pub struct GatewayHistorySyncConversation {
     pub pending_child_reports: Option<Vec<GatewayChildReportRef>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_reports_held: Option<bool>,
+    /// The session's role snapshot `{id, name, avatar?, access?}` (K-brain session_roles);
+    /// older frontends omit it. Sent as ConversationSummary.role_json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<serde_json::Value>,
 }
 
 /// One child-session report: the child's backend session id, title and state.

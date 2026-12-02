@@ -72,6 +72,7 @@ import {
   writeRejectedLegacyProviders,
 } from "./legacyProviderImport";
 import { migrateLegacyMcpServerPolicies } from "./mcpPolicyMigration";
+import { loadKBrainRoleSettings, rolesChanged, saveKBrainRoleSettings } from "./roleStorage";
 
 const LOCAL_UI_SETTINGS_STORAGE_KEY = "liveagent.ui-settings.v1";
 const BROWSER_SETTINGS_STORAGE_KEY = "liveagent.kbrain-browser-settings.v1";
@@ -117,7 +118,12 @@ export type PersistSettingsResult = {
   customProviders?: AppSettings["customProviders"];
   ssh?: AppSettings["ssh"];
   stt?: AppSettings["stt"];
-  conflict?: "ssh_settings_changed";
+  /** K-brain's role table after a role save (or after it was refused); see roleStorage. */
+  roles?: AppSettings["roles"];
+  rolesRevision?: number;
+  /** K-brain refused the role table (validation); `roles` then holds K-brain's current table. */
+  rolesError?: SettingsStorageError;
+  conflict?: "ssh_settings_changed" | "roles_changed";
   /**
    * K-brain rejected the provider payload itself (validation, 4xx). Re-sending it can only fail
    * again, so it is not retried; customProviders then holds K-brain's current records so the UI
@@ -709,6 +715,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
       customProviders,
       selectedModel,
       agents: promptSettings.agents,
+      ...(await loadKBrainRoleSettings()),
       system: applyKBrainProjectPrompts(local.system, promptSettings.projects),
     });
     return {
@@ -761,6 +768,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
       settings = normalizeSettings({
         ...settings,
         agents: promptSettings.agents,
+        ...(await loadKBrainRoleSettings()),
         system: applyKBrainProjectPrompts(settings.system, promptSettings.projects),
       });
     } catch (error) {
@@ -961,6 +969,22 @@ export async function persistSettings(
       persistKBrainPrompts(prev, next).catch((error) => {
         throw new SettingsStorageError("save_failed", error);
       }),
+    );
+  }
+
+  if (isKBrainBackendEnabled() && rolesChanged(prev, next)) {
+    tasks.push(
+      saveKBrainRoleSettings(next).then(
+        // Reported after the reloaded table is merged, like a rejected provider payload.
+        ({ roles, rolesRevision, conflict, error }) => {
+          Object.assign(result, { roles, rolesRevision });
+          if (conflict) result.conflict = "roles_changed";
+          if (error) result.rolesError = new SettingsStorageError("save_failed", error);
+        },
+        (error) => {
+          throw new SettingsStorageError("save_failed", error);
+        },
+      ),
     );
   }
 

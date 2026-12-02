@@ -1,6 +1,7 @@
 // "开子会话"：从一个会话开出新的子会话。新会话先只存在于本地（关系表 + 侧边栏占位行），
 // 第一条消息建 K-brain 会话时才带上父会话。没发消息就切走，关系和占位行一起清掉。
 
+import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import type { SidebarConversation } from "@liveagent/ui/lib/sidebar/types";
 import { useCallback, useEffect, useRef } from "react";
 import { createPendingHistoryItem } from "../../../lib/chat/page/chatPageHelpers";
@@ -106,6 +107,7 @@ export function useChildConversations(params: ChildConversationsParams): ChildCo
       }
       startedHere.current.delete(conversationId);
       if (childConversationRelation(conversationId)) clearChildConversation(conversationId);
+      setPendingRole(conversationId, null);
       current.removePendingItem(conversationId);
     },
     [hasKBrainSession],

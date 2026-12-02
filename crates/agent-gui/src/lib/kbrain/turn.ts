@@ -46,7 +46,6 @@ import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
 import { kbrainParentRunOf } from "./childReports";
-import { kbrainChildSessionParams, verifyKBrainChildSession } from "./childSessions";
 import { createKBrainClient } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
 import { getKBrainSessionId, setKBrainSessionId } from "./mapping";
@@ -58,6 +57,7 @@ import {
   questionResultDetails,
 } from "./questions";
 import { aiReviewTitle, localizeAIReviewReason } from "./reviewNotice";
+import { createKBrainSessionFor } from "./sessionRoles";
 import { isSubagentEventType } from "./subagentEvents";
 import { displayImageResultDetails, kbrainToolImages } from "./toolImages";
 import type {
@@ -669,14 +669,12 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     const history = contextToKBrainMessages(params.context);
     const last = history.at(-1);
     if (last && isCurrentPromptMessage(last, params.prompt, promptContent)) history.pop();
-    const child = kbrainChildSessionParams(params.conversationId, baseUrl);
-    const created = await client.createSession({
+    // The parent and the picked role go with the create request; K-brain must keep both.
+    const created = await createKBrainSessionFor(client, params.conversationId, baseUrl, {
       cwd: params.cwd,
       model,
       messages: history,
-      ...child,
     });
-    await verifyKBrainChildSession(client, child, created);
     setKBrainSessionId(params.conversationId, created.id, baseUrl);
     return created.id;
   };

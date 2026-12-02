@@ -41,6 +41,7 @@ export const SETTINGS_SEARCH_SECTION_LABEL_KEYS: Readonly<Record<string, string>
   system: "settings.navSystem",
   providers: "settings.navProviders",
   agents: "settings.navAgents",
+  roles: "settings.navRoles",
   usage: "settings.navUsage",
   skills: "settings.navSkills",
   mcp: "settings.navMcp",
@@ -155,6 +156,13 @@ const STATIC_ENTRIES: readonly SettingsSearchEntry[] = [
     labelKey: "settings.agentsProjectsTab",
     descriptionKey: "chat.projectPromptStrategyHint",
     keywords: ["project", "prompt", "instructions"],
+  },
+  // Roles (shown only when the backend has session_roles)
+  {
+    section: "roles",
+    anchor: "roles-list",
+    labelKey: "settings.navRoles",
+    keywords: ["role", "persona", "reviewer", "read-only", "readonly"],
   },
   // Usage
   {

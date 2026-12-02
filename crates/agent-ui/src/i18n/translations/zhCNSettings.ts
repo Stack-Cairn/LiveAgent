@@ -59,6 +59,7 @@ export const ZH_CN_SETTINGS_TRANSLATIONS = {
   "settings.kbrainNoProviders": "尚未配置 K-brain 供应商",
   "settings.navHooks": "Hooks",
   "settings.navAgents": "提示词模板",
+  "settings.navRoles": "职位",
   "settings.navSsh": "SSH",
   "settings.navCron": "定时任务",
   "settings.navRemote": "远程",

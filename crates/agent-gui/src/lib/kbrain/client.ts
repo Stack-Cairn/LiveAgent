@@ -26,6 +26,7 @@ import { fetchKBrain, KBrainTransportError } from "./transport";
 import {
   KBRAIN_CHILD_SESSIONS_CAPABILITY,
   KBRAIN_PROTOCOL_VERSION,
+  KBRAIN_SESSION_ROLES_CAPABILITY,
   type KBrainBranchRequest,
   type KBrainClientOptions,
   type KBrainClientToolResult,
@@ -285,6 +286,14 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       const health = await readRunCapabilities();
       if (!(health && hasFrozenCapability(health, KBRAIN_CHILD_SESSIONS_CAPABILITY))) {
         const { parent_session_id: _parent, origin: _origin, ...rest } = input;
+        body = rest;
+      }
+    }
+    // Older backends reject role_id; without session_roles the session has no role.
+    if (body.role_id) {
+      const health = await readRunCapabilities();
+      if (!(health && hasFrozenCapability(health, KBRAIN_SESSION_ROLES_CAPABILITY))) {
+        const { role_id: _role, ...rest } = body;
         body = rest;
       }
     }
