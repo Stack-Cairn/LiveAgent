@@ -22,3 +22,11 @@ export function childConversationRelation(
 export function clearChildConversation(conversationId: string): void {
   relations.delete(conversationId.trim());
 }
+
+/** The parent's session was deleted: its unsent children are created as top-level sessions. */
+export function releaseChildConversationsOf(parentId: string): void {
+  const parent = parentId.trim();
+  for (const [id, relation] of relations) {
+    if (relation.parentId === parent) relations.delete(id);
+  }
+}

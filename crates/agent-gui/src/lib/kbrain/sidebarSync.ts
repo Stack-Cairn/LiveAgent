@@ -343,6 +343,13 @@ function onChanges(input: {
   const nextItems = new Map(items.map((item) => [item.id, item]));
   const pendingEvents: SidebarBackendEvent[] = [];
   withKBrainMappingBatch(() => {
+    // Map listed upserts first: a child delivered before its parent still resolves parentId.
+    for (const change of input.changes) {
+      const backendId = change.id.trim();
+      if (backendId && change.kind !== "delete" && change.listed) {
+        ensureKBrainConversationId(backendId);
+      }
+    }
     for (const change of input.changes) {
       const backendId = change.id.trim();
       if (!backendId) continue;
