@@ -450,7 +450,18 @@ export function summaryForSession(
     // Always present so a cleared run replaces the previous summary's value.
     externalRun: externalRunOf(session),
     activeRun: activeRunOf(session),
+    delegationState: delegationStateOf(session),
   };
+}
+
+/** K-brain's delegation state; unknown values read as interrupted. */
+function delegationStateOf(
+  session: Pick<KBrainSession, "delegation">,
+): SidebarConversation["delegationState"] {
+  const state = session.delegation?.state;
+  if (state === undefined) return undefined;
+  if (state === "running") return "running";
+  return state === "finished" ? "finished" : "interrupted";
 }
 
 /** The turn K-brain runs in the session itself (capability model_child_sessions). */

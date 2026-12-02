@@ -10,7 +10,6 @@ import {
   ASK_USER_QUESTION_DEADLINE_ARG,
   ASK_USER_QUESTION_PENDING_ARG,
   KBRAIN_QUESTION_ORIGINAL_ARGUMENTS_ARG,
-  TOOL_QUESTION_ARG,
 } from "@liveagent/ui/lib/chat/askUserQuestion";
 import { estimateThinkingReplayTokenUnits } from "@liveagent/ui/lib/chat/contextUsage";
 import {
@@ -22,25 +21,12 @@ import {
   splitTextAroundHostedSearch,
 } from "@liveagent/ui/lib/chat/hostedSearch";
 import { summarizeKBrainToolArgs } from "@liveagent/ui/lib/chat/kbrainToolSummaries";
-import { MCP_ELICITATION_SYNTHETIC_ARG_KEYS } from "@liveagent/ui/lib/chat/mcpElicitation";
 import {
   EXIT_PLAN_MODE_APPROVED_ARG,
   EXIT_PLAN_MODE_PENDING_ARG,
 } from "@liveagent/ui/lib/chat/planMode";
 import type { RoundMeta } from "@liveagent/ui/lib/chat/roundMeta";
-import {
-  TOOL_APPROVAL_ALLOW_SESSION_ARG,
-  TOOL_APPROVAL_DEADLINE_ARG,
-  TOOL_APPROVAL_DEFAULT_SCOPE_ARG,
-  TOOL_APPROVAL_NOTICE_ARG,
-  TOOL_APPROVAL_PENDING_ARG,
-  TOOL_APPROVAL_PREVIEW_ARG,
-  TOOL_APPROVAL_REMEMBER_RULES_ARG,
-  TOOL_APPROVAL_SESSION_SCOPE_ARG,
-  TOOL_APPROVAL_SESSION_WIDE_ARG,
-  TOOL_APPROVAL_SUMMARY_ARG,
-  TOOL_PERMISSION_AUTO_RESOLVED_ARG,
-} from "@liveagent/ui/lib/chat/toolApprovalArgs";
+import { TOOL_APPROVAL_SYNTHETIC_ARG_KEYS } from "@liveagent/ui/lib/chat/toolApprovalArgs";
 import { fileToolFieldChars, LIVE_TOOL_PREVIEW_META_KEY } from "@liveagent/ui/lib/chat/toolPreview";
 import {
   getUserMessageAttachments,
@@ -600,24 +586,13 @@ const TOOL_ARG_DISPLAY_MAX_NODES = 2_000;
 const TOOL_ARG_DISPLAY_TRUNCATION_MARKER = "...（展示已截断，超出参数显示预算）";
 const DISPLAY_SYNTHETIC_ARG_KEYS = new Set([
   LIVE_TOOL_PREVIEW_META_KEY,
-  TOOL_APPROVAL_PENDING_ARG,
-  TOOL_APPROVAL_DEADLINE_ARG,
-  TOOL_APPROVAL_SUMMARY_ARG,
-  TOOL_APPROVAL_ALLOW_SESSION_ARG,
-  TOOL_APPROVAL_SESSION_SCOPE_ARG,
-  TOOL_APPROVAL_SESSION_WIDE_ARG,
-  TOOL_APPROVAL_REMEMBER_RULES_ARG,
-  TOOL_APPROVAL_DEFAULT_SCOPE_ARG,
-  TOOL_PERMISSION_AUTO_RESOLVED_ARG,
-  TOOL_APPROVAL_NOTICE_ARG,
-  TOOL_APPROVAL_PREVIEW_ARG,
+  // Approval, permission, tool-question and MCP form marks (desktop-stamped only).
+  ...TOOL_APPROVAL_SYNTHETIC_ARG_KEYS,
   ASK_USER_QUESTION_DEADLINE_ARG,
   ASK_USER_QUESTION_PENDING_ARG,
   KBRAIN_QUESTION_ORIGINAL_ARGUMENTS_ARG,
-  TOOL_QUESTION_ARG,
   EXIT_PLAN_MODE_PENDING_ARG,
   EXIT_PLAN_MODE_APPROVED_ARG,
-  ...MCP_ELICITATION_SYNTHETIC_ARG_KEYS,
 ]);
 
 // 深度截断超大字符串:MCP 参数可能把超长内容嵌在数组/对象里(如批量写文件),

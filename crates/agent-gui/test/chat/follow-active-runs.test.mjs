@@ -56,27 +56,9 @@ const env = await createDomTestEnv({
   },
 });
 const { React, act, createRoot } = env;
-const { activeRunsToFollow, useFollowActiveRuns } = env.loadModule(
+const { useFollowActiveRuns } = env.loadModule(
   "src/pages/chat/childSessions/useFollowActiveRuns.ts",
 );
-
-test("only runs K-brain runs on its own, outside this desktop, are followed", () => {
-  const runs = activeRunsToFollow(
-    [
-      row("child", { activeRun: { clientRequestId: "child-kb-child-task", awaitingUser: true } }),
-      row("idle"),
-      row("terminal", {
-        activeRun: { clientRequestId: "req-t" },
-        externalRun: { client: "kn", startedAt: 1 },
-      }),
-      row("local", { activeRun: { clientRequestId: "req-local" } }),
-      row("pending", { activeRun: { clientRequestId: "req-p" }, isPending: true }),
-      row("no-session", { activeRun: { clientRequestId: "req-n" }, sessionId: undefined }),
-    ],
-    (id) => id === "local",
-  );
-  assert.deepEqual(runs, [{ kbrainSessionId: "kb-child", clientRequestId: "child-kb-child-task" }]);
-});
 
 function mount(params) {
   const container = document.createElement("div");
@@ -94,6 +76,38 @@ function mount(params) {
     unmount: () => act(() => root.unmount()),
   };
 }
+
+test("only runs K-brain runs on its own, outside this desktop, are followed", () => {
+  followed.length = 0;
+  hosts.length = 0;
+  const view = mount({
+    kBrainBackendEnabled: true,
+    isRunning: (id) => id === "local",
+    sendActionRef: { current: async () => true },
+    ensureGatewayBridgeConversationReadyRef: { current: async (id) => id },
+  });
+  try {
+    syncListener({
+      kind: "reset",
+      conversations: [
+        row("child", { activeRun: { clientRequestId: "child-kb-child-task", awaitingUser: true } }),
+        row("idle"),
+        row("terminal", {
+          activeRun: { clientRequestId: "req-t" },
+          externalRun: { client: "kn", startedAt: 1 },
+        }),
+        row("local", { activeRun: { clientRequestId: "req-local" } }),
+        row("pending", { activeRun: { clientRequestId: "req-p" }, isPending: true }),
+        row("no-session", { activeRun: { clientRequestId: "req-n" }, sessionId: undefined }),
+      ],
+    });
+    assert.deepEqual(followed, [
+      { kbrainSessionId: "kb-child", clientRequestId: "child-kb-child-task" },
+    ]);
+  } finally {
+    view.unmount();
+  }
+});
 
 test("the first sync re-attaches, later upserts follow, and the host drives the send pipeline", async () => {
   followed.length = 0;
@@ -192,4 +206,18 @@ test("summaries carry K-brain's active_run for the follower and compare it", () 
       .activeRun,
     { clientRequestId: "x" },
   );
+  // delegation.state: running/finished as is; interrupted and any future value read as
+  // interrupted. Always present so a cleared delegation replaces the previous value.
+  const delegated = (state) =>
+    summaryForSession(
+      { ...session, delegation: { initiation: "instructed", state, parent_run_id: "p", client_request_id: "c", created_at: "2026-12-01T00:00:00Z" } },
+      "c1",
+    ).delegationState;
+  assert.equal(delegated("running"), "running");
+  assert.equal(delegated("finished"), "finished");
+  assert.equal(delegated("interrupted"), "interrupted");
+  assert.equal(delegated("stalled"), "interrupted");
+  const plain = summaryForSession(session, "c1");
+  assert.ok("delegationState" in plain);
+  assert.equal(plain.delegationState, undefined);
 });

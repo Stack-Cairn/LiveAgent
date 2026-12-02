@@ -14,6 +14,8 @@ import type { UserRow } from "./rowModel";
 
 export type UserMessageRowProps = {
   row: UserRow;
+  /** The pane's own conversation: a delegated task links to ITS parent, not the focused one's. */
+  conversationId?: string;
   isEditing: boolean;
   workspaceRoot?: string;
   loadCommitDetails: CommitDetailsLoader;
@@ -30,6 +32,7 @@ export type UserMessageRowProps = {
 export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRowProps) {
   const {
     row,
+    conversationId,
     isEditing,
     workspaceRoot,
     loadCommitDetails,
@@ -46,7 +49,13 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
     return <BackgroundNoticeMessage text={item.text} className={compactedClass} />;
   }
   if (item.delegatedTask) {
-    return <DelegatedTaskMessage text={item.text} className={compactedClass} />;
+    return (
+      <DelegatedTaskMessage
+        text={item.text}
+        conversationId={conversationId}
+        className={compactedClass}
+      />
+    );
   }
 
   if (isEditing && effectiveMessageRef) {

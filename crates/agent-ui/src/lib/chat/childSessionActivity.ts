@@ -41,7 +41,7 @@ function subscribe(listener: () => void) {
 
 const getActivity = () => activity;
 
-export type ChildSessionStatus = "running" | "awaiting" | "finished";
+export type ChildSessionStatus = "running" | "awaiting" | "interrupted" | "finished";
 
 type ChildSessionCardState = {
   conversationId?: string;
@@ -49,6 +49,27 @@ type ChildSessionCardState = {
   status: ChildSessionStatus;
   open?: () => void;
 };
+
+/**
+ * The most active of what this host knows (its running set, approvals and questions) and what
+ * K-brain's summary says (active_run, delegation.state; desktop sync only).
+ */
+function childSessionStatus(
+  value: ChildSessionActivity,
+  conversationId: string,
+  row: SidebarConversation | undefined,
+): ChildSessionStatus {
+  if (value.awaiting.has(conversationId) || row?.activeRun?.awaitingUser) return "awaiting";
+  if (
+    value.running.has(conversationId) ||
+    row?.externalRun ||
+    row?.activeRun ||
+    row?.delegationState === "running"
+  ) {
+    return "running";
+  }
+  return row?.delegationState === "interrupted" ? "interrupted" : "finished";
+}
 
 /** The state of the child session a StartSession call started (K-brain session ID). */
 function childSessionCardState(
@@ -58,11 +79,7 @@ function childSessionCardState(
   const row = value.bySessionId.get(sessionId);
   const conversationId = row?.id ?? value.resolveSessionId?.(sessionId);
   if (!conversationId) return { status: "finished" };
-  const status: ChildSessionStatus = value.awaiting.has(conversationId)
-    ? "awaiting"
-    : value.running.has(conversationId) || row?.externalRun
-      ? "running"
-      : "finished";
+  const status = childSessionStatus(value, conversationId, row);
   const open = value.open;
   return {
     conversationId,

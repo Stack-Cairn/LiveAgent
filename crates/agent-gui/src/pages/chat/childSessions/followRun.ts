@@ -15,8 +15,12 @@ export type FollowRunHost = {
   load: (conversationId: string) => Promise<string>;
   /** Runs the follow-only turn; resolves when it ended. */
   follow: (conversationId: string, clientRequestId: string) => Promise<unknown>;
-  /** Whether K-brain accepted this request in the session (lookup by client request ID). */
-  runExists?: (sessionId: string, clientRequestId: string) => Promise<boolean>;
+  /**
+   * Whether K-brain is running this request in the session right now (its summary's
+   * active_run). Not a run lookup: K-brain answers that for ended runs too, and attaching to one
+   * replays it from the start (notifications, hooks and the Gateway mirror again).
+   */
+  runIsActive?: (sessionId: string, clientRequestId: string) => Promise<boolean>;
 };
 
 type FollowRunOutcome = "followed" | "duplicate" | "busy" | "ended" | "unavailable" | "failed";
@@ -39,15 +43,17 @@ function remember(key: string) {
   if (oldest !== undefined) settled.delete(oldest);
 }
 
-async function kbrainRunExists(sessionId: string, clientRequestId: string) {
-  return (await createKBrainClient().lookupRun(sessionId, clientRequestId)) !== null;
+async function kbrainRunIsActive(sessionId: string, clientRequestId: string) {
+  const session = await createKBrainClient().getSession(sessionId);
+  return session.active_run?.client_request_id?.trim() === clientRequestId;
 }
 
 /**
  * Attaches to a K-brain run: maps the session to its conversation, loads its history without
  * switching to it, and runs the follow-only turn. A run already followed, or a conversation
- * with a turn of its own here, is left alone. A run K-brain does not know (it ended and was
- * forgotten) only reconciles the history once.
+ * with a turn of its own here, is left alone. A run K-brain is no longer running (it ended,
+ * e.g. a child's task replayed from a restarted parent's StartSession result) only reconciles
+ * the history once.
  */
 export async function followKBrainRun(
   input: { kbrainSessionId: string; clientRequestId: string },
@@ -62,8 +68,8 @@ export async function followKBrainRun(
   if (target.isRunning(conversationId)) return "busy";
   following.add(key);
   try {
-    const exists = await (target.runExists ?? kbrainRunExists)(sessionId, clientRequestId);
-    if (!exists) {
+    const active = await (target.runIsActive ?? kbrainRunIsActive)(sessionId, clientRequestId);
+    if (!active) {
       remember(key);
       await target.load(conversationId);
       return "ended";

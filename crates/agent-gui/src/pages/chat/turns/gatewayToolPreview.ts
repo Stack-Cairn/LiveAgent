@@ -24,6 +24,7 @@ import {
   TOOL_APPROVAL_REMEMBER_RULES_ARG,
   TOOL_APPROVAL_SESSION_SCOPE_ARG,
   TOOL_APPROVAL_SESSION_WIDE_ARG,
+  TOOL_APPROVAL_START_SESSION_ARG,
   TOOL_APPROVAL_SUMMARY_ARG,
   TOOL_APPROVAL_SYNTHETIC_ARG_KEYS,
   TOOL_PERMISSION_AUTO_RESOLVED_ARG,
@@ -212,6 +213,8 @@ export function buildGatewayToolCallPreviewArguments(
             }
           : {}),
         ...(pending.preview ? { [TOOL_APPROVAL_PREVIEW_ARG]: pending.preview } : {}),
+        // Only K-brain's detail makes the WebUI show the StartSession suggestion card.
+        ...(pending.detail ? { [TOOL_APPROVAL_START_SESSION_ARG]: pending.detail } : {}),
         ...(pending.notice
           ? {
               [TOOL_APPROVAL_NOTICE_ARG]: clampApprovalText(

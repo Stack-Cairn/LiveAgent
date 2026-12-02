@@ -145,8 +145,6 @@ test("every configurable settings catalog tool reaches K-brain unless K-brain la
     "TunnelManager",
     "SSHManager",
     "ReadConversation",
-    // Registered only with model_child_sessions; older backends reject a policy for it.
-    "StartSession",
     "ToolSearch",
     "Agent",
     "SendMessage",
@@ -159,6 +157,18 @@ test("every configurable settings catalog tool reaches K-brain unless K-brain la
     const forwarded = Object.keys(canonicalKBrainToolPolicies({ [entry.toolName]: "deny" }));
     assert.equal(forwarded.length, 1, `${entry.toolName} policy is dropped`);
   }
+});
+
+test("a StartSession policy is forwarded; only the run options drop it for older backends", () => {
+  // The client removes it without model_child_sessions (start-session-tool-policy.test.mjs).
+  assert.deepEqual(canonicalKBrainToolPolicies({ StartSession: "ask" }), { StartSession: "ask" });
+  const { withoutStartSessionPolicy } = loader.loadModule("src/lib/kbrain/toolPolicies.ts");
+  assert.deepEqual(
+    withoutStartSessionPolicy({ tools: { policies: { Bash: "ask", StartSession: "deny" } } }),
+    { tools: { policies: { Bash: "ask" } } },
+  );
+  const untouched = { tools: { policies: { Bash: "ask" } } };
+  assert.equal(withoutStartSessionPolicy(untouched), untouched);
 });
 
 test("trailing newline anchor uses a real CSS zero-width escape, not a literal backslash", () => {

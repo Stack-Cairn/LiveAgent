@@ -26,6 +26,7 @@ import { Badge } from "@liveagent/ui/components/ui/badge";
 import { Button } from "@liveagent/ui/components/ui/button";
 import { Input } from "@liveagent/ui/components/ui/input";
 import { useLocale } from "@liveagent/ui/i18n/index";
+import { START_SESSION_TOOL_NAME } from "@liveagent/ui/lib/chat/startSession";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import {
   type HostBridgeStatus,
@@ -202,8 +203,13 @@ function HostBridgeBadge(props: { status: HostBridgeStatus | null; toolName: str
   );
 }
 
-export function SystemToolsSection(props: SettingsSectionProps) {
-  const { settings, setSettings } = props;
+export function SystemToolsSection(
+  props: SettingsSectionProps & {
+    /** K-brain has model_child_sessions; older backends never see a StartSession policy. */
+    childSessionsAvailable?: boolean;
+  },
+) {
+  const { settings, setSettings, childSessionsAvailable = false } = props;
   const { t } = useLocale();
 
   const policies = settings.system.toolPolicies ?? {};
@@ -218,6 +224,7 @@ export function SystemToolsSection(props: SettingsSectionProps) {
         category,
         entries: BUILTIN_TOOL_CATALOG.filter((entry) => {
           if (entry.categoryId !== category.id) return false;
+          if (entry.toolName === START_SESSION_TOOL_NAME && !childSessionsAvailable) return false;
           if (filter === "configurable" && entry.isReadOnly) return false;
           return (
             !query ||
@@ -230,7 +237,7 @@ export function SystemToolsSection(props: SettingsSectionProps) {
           );
         }),
       })).filter((group) => group.entries.length > 0),
-    [filter, query, t],
+    [childSessionsAvailable, filter, query, t],
   );
 
   // 只读工具无副作用,恒定放行(与 resolveToolPolicy 的缺省一致),不提供切换。

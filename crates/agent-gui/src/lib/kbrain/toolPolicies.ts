@@ -1,3 +1,4 @@
+import { START_SESSION_TOOL_NAME } from "@liveagent/ui/lib/chat/startSession";
 import { getHostBridgeTools } from "@liveagent/ui/lib/tools/hostBridgeStatus";
 import type { KBrainRunOptions } from "./types";
 
@@ -23,6 +24,8 @@ type KBrainToolPolicies = NonNullable<NonNullable<KBrainRunOptions["tools"]>["po
  *   - internal/agent/agent.go New (wait, new_context, remember, forget, memory_manager;
  *     registered on every agent, and memory tools stay "known" for validation while memory is off)
  *   - internal/backend/run_options.go (ExitPlanMode, always accepted)
+ *   - StartSession: accepted (even when not provided) by backends with model_child_sessions;
+ *     the client drops it for older backends (`withoutStartSessionPolicy`).
  *
  * Deliberately absent: tools K-brain registers only conditionally (lsp, browser_exec,
  * computer_exec, workflow, ToolSearch, dynamic MCP tools) — a policy for one that is missing
@@ -55,7 +58,16 @@ export const KBRAIN_POLICY_TOOL_NAMES: ReadonlySet<string> = new Set([
   "remember",
   "forget",
   "memory_manager",
+  START_SESSION_TOOL_NAME,
 ]);
+
+/** Run options without a StartSession policy, for backends without model_child_sessions. */
+export function withoutStartSessionPolicy<T extends KBrainRunOptions>(options: T): T {
+  const policies = options.tools?.policies;
+  if (!policies || !(START_SESSION_TOOL_NAME in policies)) return options;
+  const { [START_SESSION_TOOL_NAME]: _dropped, ...rest } = policies;
+  return { ...options, tools: { ...options.tools, policies: rest } };
+}
 
 /**
  * Host-bridge tools that are only registered while the desktop provides them. K-brain adds

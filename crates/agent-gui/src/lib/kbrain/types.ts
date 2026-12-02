@@ -17,7 +17,8 @@ type KBrainActiveRun = {
 type KBrainDelegation = {
   initiation: "instructed" | "suggested";
   reason?: string;
-  state: "running" | "finished";
+  /** "interrupted" and any future value: not running and not a normal completion. */
+  state: "running" | "finished" | "interrupted" | (string & {});
   parent_run_id: string;
   parent_tool_call_id?: string;
   client_request_id: string;

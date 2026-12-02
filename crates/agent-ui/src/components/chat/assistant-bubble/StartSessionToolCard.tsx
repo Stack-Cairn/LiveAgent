@@ -21,6 +21,7 @@ const STATUS_KEYS: Record<ChildSessionStatus | "starting" | "notStarted", string
   running: "chat.childSessions.card.running",
   awaiting: "chat.childSessions.card.awaiting",
   finished: "chat.childSessions.card.finished",
+  interrupted: "chat.childSessions.card.interrupted",
   notStarted: "chat.childSessions.card.notStarted",
 };
 
@@ -63,7 +64,9 @@ export function StartSessionToolCard(props: { item: ToolTraceItem; isRunning: bo
               ? "bg-warning/15 text-warning"
               : state === "running" || state === "starting"
                 ? "bg-primary/10 text-primary"
-                : "bg-muted text-muted-foreground",
+                : state === "interrupted"
+                  ? "bg-destructive/10 text-destructive"
+                  : "bg-muted text-muted-foreground",
           )}
         >
           {t(STATUS_KEYS[state])}

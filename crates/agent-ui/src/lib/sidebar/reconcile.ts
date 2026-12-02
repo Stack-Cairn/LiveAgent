@@ -97,6 +97,9 @@ function sameSidebarConversation(left: SidebarConversation, right: SidebarConver
     left.origin === right.origin &&
     left.depth === right.depth &&
     sameExternalRun(left.externalRun, right.externalRun) &&
+    left.activeRun?.clientRequestId === right.activeRun?.clientRequestId &&
+    left.activeRun?.awaitingUser === right.activeRun?.awaitingUser &&
+    left.delegationState === right.delegationState &&
     left.isPending === right.isPending
   );
 }

@@ -1,6 +1,6 @@
 import { TOOL_QUESTION_ARG } from "./askUserQuestion";
 import { MCP_ELICITATION_SYNTHETIC_ARG_KEYS } from "./mcpElicitation";
-import { type StartSessionApprovalDetail, startSessionDetailFromArgs } from "./startSession";
+import { readStartSessionApprovalDetail, type StartSessionApprovalDetail } from "./startSession";
 import { deriveFileToolPreview, readStreamPreviewMeta } from "./toolPreview";
 
 // 工具审批的网关同步契约:桌面端在同步给 WebUI 的工具参数上盖“待审批 + 截止
@@ -88,6 +88,11 @@ export function approvalPreviewFromKBrain(
 
 /** 待审批改动的预览,桌面端算好后同步给 WebUI,两端显示同一份。 */
 export const TOOL_APPROVAL_PREVIEW_ARG = "__toolApprovalPreview";
+/**
+ * StartSession suggestion card content (K-brain's permission detail, kind "start_session").
+ * Only set when K-brain sent that detail; its generic StartSession gate keeps the plain bar.
+ */
+export const TOOL_APPROVAL_START_SESSION_ARG = "__toolApprovalStartSession";
 
 /** 只能由桌面端写的审批与权限合成参数;模型参数里的同名键在同步前丢掉。 */
 export const TOOL_APPROVAL_SYNTHETIC_ARG_KEYS: readonly string[] = [
@@ -102,6 +107,7 @@ export const TOOL_APPROVAL_SYNTHETIC_ARG_KEYS: readonly string[] = [
   TOOL_PERMISSION_AUTO_RESOLVED_ARG,
   TOOL_APPROVAL_NOTICE_ARG,
   TOOL_APPROVAL_PREVIEW_ARG,
+  TOOL_APPROVAL_START_SESSION_ARG,
   // MCP elicitation forms are stamped only from the desktop's pending store too: a model
   // must not be able to fake a form on the WebUI.
   ...MCP_ELICITATION_SYNTHETIC_ARG_KEYS,
@@ -402,7 +408,7 @@ export type RemoteToolApprovalItem = {
   defaultScope?: ToolApprovalRememberScope;
   preview?: ToolApprovalPreview;
   notice?: string;
-  /** A StartSession suggestion, read from the call's own arguments. */
+  /** A StartSession suggestion: only from the synced TOOL_APPROVAL_START_SESSION_ARG mark. */
   detail?: StartSessionApprovalDetail;
 };
 
@@ -426,12 +432,12 @@ export function pendingToolApprovalFromToolCall(toolCall: {
     sessionWide: record[TOOL_APPROVAL_SESSION_WIDE_ARG] === true,
     ...rememberFields(record),
     ...previewAndNotice(toolCall.name, record),
-    ...withStartSessionDetail(toolCall.name, record),
+    ...withStartSessionDetail(record),
   };
 }
 
-function withStartSessionDetail(toolName: string, record: Record<string, unknown>) {
-  const detail = startSessionDetailFromArgs(toolName, record);
+function withStartSessionDetail(record: Record<string, unknown>) {
+  const detail = readStartSessionApprovalDetail(record[TOOL_APPROVAL_START_SESSION_ARG]);
   return detail ? { detail } : {};
 }
 

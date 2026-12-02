@@ -11,7 +11,10 @@ export const KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY = "model_child_sessions";
 /** The reason an answer carries when the user wants the task done in this conversation. */
 export const START_SESSION_DO_HERE_REASON = "do_here";
 
-/** What the suggestion card shows: K-brain's `detail` or, on the WebUI, the call's arguments. */
+/**
+ * What the suggestion card shows: K-brain's `detail`. Only a request carrying it is the
+ * suggestion; the WebUI gets the same object from the desktop's or Gateway's approval mark.
+ */
 export type StartSessionApprovalDetail = {
   kind: "start_session";
   title: string;
@@ -37,18 +40,6 @@ export function readStartSessionApprovalDetail(
     brief: text(record.brief),
     ...(reason ? { reason } : {}),
   };
-}
-
-/** The card's content from a StartSession call's own arguments. */
-export function startSessionDetailFromArgs(
-  toolName: string,
-  args: unknown,
-): StartSessionApprovalDetail | undefined {
-  if (toolName !== START_SESSION_TOOL_NAME || !args || typeof args !== "object") return undefined;
-  return readStartSessionApprovalDetail({
-    ...(args as Record<string, unknown>),
-    kind: "start_session",
-  });
 }
 
 /** The child session a StartSession result names. */

@@ -24,7 +24,7 @@ export type FollowActiveRunsParams = {
 };
 
 /** Runs to attach to among synced summaries. */
-export function activeRunsToFollow(
+function activeRunsToFollow(
   conversations: readonly SidebarConversation[],
   isRunning: (conversationId: string) => boolean,
 ): Array<{ kbrainSessionId: string; clientRequestId: string }> {

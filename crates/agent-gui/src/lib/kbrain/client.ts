@@ -21,6 +21,7 @@ import {
 import { KBRAIN_HTML_PREVIEWS_CAPABILITY } from "@liveagent/ui/lib/plugins/types";
 import { createKBrainQueueClient } from "./queueClient";
 import { createSseRecordSplitter } from "./sseRecords";
+import { withoutStartSessionPolicy } from "./toolPolicies";
 import { fetchKBrain, KBrainTransportError } from "./transport";
 import {
   KBRAIN_CHILD_SESSIONS_CAPABILITY,
@@ -749,8 +750,8 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
    * Run options with review_scope "per_run" when the backend reviews per permission mode, and
    * without mcp_elicitation when the backend cannot relay form elicitations, without
    * html_previews when it cannot save previews, and without referenced_conversations when it
-   * cannot read referenced conversations, and without child_sessions/child_session_limit when it
-   * cannot start child sessions itself.
+   * cannot read referenced conversations, and without child_sessions/child_session_limit and the
+   * StartSession tool policy when it cannot start child sessions itself.
    */
   async function scopedRunOptions<T extends KBrainRunOptions | undefined>(
     options: T,
@@ -783,12 +784,9 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       const { referenced_conversations: _unsupported, ...rest } = scoped;
       scoped = rest;
     }
-    if (
-      (scoped.child_sessions !== undefined || scoped.child_session_limit !== undefined) &&
-      !(health && hasFrozenCapability(health, KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY))
-    ) {
+    if (!(health && hasFrozenCapability(health, KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY))) {
       const { child_sessions: _off, child_session_limit: _limit, ...rest } = scoped;
-      scoped = rest;
+      scoped = withoutStartSessionPolicy(rest);
     }
     return scoped as T;
   }

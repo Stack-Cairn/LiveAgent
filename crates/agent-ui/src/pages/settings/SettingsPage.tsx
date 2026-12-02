@@ -237,7 +237,11 @@ export function SettingsPage(props: SettingsPageProps) {
         render: () => (
           <div className="space-y-7">
             {props.settingsHost?.kbrain && <AIApprovalSection kbrain={props.settingsHost.kbrain} />}
-            <SystemToolsSection settings={settings} setSettings={setSettings} />
+            <SystemToolsSection
+              settings={settings}
+              setSettings={setSettings}
+              childSessionsAvailable={sandboxedUi.childSessions}
+            />
           </div>
         ),
       },

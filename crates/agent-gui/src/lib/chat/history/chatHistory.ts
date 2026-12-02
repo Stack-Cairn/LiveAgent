@@ -69,6 +69,8 @@ export type ChatHistorySummary = {
   externalRun?: SidebarExternalRun;
   /** The turn this desktop's K-brain runs in the session; the desktop re-attaches to it. */
   activeRun?: SidebarConversation["activeRun"];
+  /** K-brain's delegation state of a model-started child; desktop only. */
+  delegationState?: SidebarConversation["delegationState"];
 };
 
 export type ChatHistoryShareStatus = {

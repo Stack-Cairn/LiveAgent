@@ -32,6 +32,11 @@ export type SidebarConversation = {
    * model_child_sessions). Only the desktop's own sync sets it; the desktop re-attaches to it.
    */
   activeRun?: { clientRequestId: string; awaitingUser?: boolean };
+  /**
+   * K-brain's `delegation.state` of a model-started child (desktop sync only); any value other
+   * than running/finished reads as "interrupted": not running and not a normal completion.
+   */
+  delegationState?: "running" | "finished" | "interrupted";
   // Local-only draft/persisting row; survives authoritative reconciles until
   // the backend confirms (an upsert event clears it) or it is removed locally.
   isPending?: boolean;

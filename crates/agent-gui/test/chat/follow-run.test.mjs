@@ -1,7 +1,7 @@
 // Following K-brain runs the desktop did not start (a child session's task, a run kept across
 // a restart): the session maps to its conversation, the history loads without switching to it,
 // the follow-only turn attaches instead of sending a prompt, a run is followed once, a local
-// turn is left alone, and a run K-brain no longer knows only reconciles the history.
+// turn is left alone, and a run K-brain no longer runs only reconciles the history.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
@@ -42,7 +42,7 @@ function fakeHost(overrides = {}) {
       running.delete(id);
       return true;
     },
-    runExists: async (sessionId, requestId) => {
+    runIsActive: async (sessionId, requestId) => {
       calls.lookups.push([sessionId, requestId]);
       return true;
     },
@@ -111,9 +111,9 @@ test("a conversation with a turn of its own here is left alone", async () => {
   );
 });
 
-test("a run K-brain no longer knows reconciles the history once and is not retried", async () => {
+test("a run K-brain no longer runs reconciles the history once and is not retried", async () => {
   const sessionId = freshSession();
-  const { host, calls } = fakeHost({ runExists: async () => false });
+  const { host, calls } = fakeHost({ runIsActive: async () => false });
   const input = { kbrainSessionId: sessionId, clientRequestId: "req-gone" };
   assert.equal(await follow.followKBrainRun(input, host), "ended");
   assert.equal(calls.loaded.length, 1, "the history is read again once");

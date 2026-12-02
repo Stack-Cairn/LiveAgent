@@ -21,7 +21,6 @@ import {
 import {
   readStartSessionApprovalDetail,
   START_SESSION_TOOL_NAME,
-  startSessionDetailFromArgs,
 } from "@liveagent/ui/lib/chat/startSession";
 import {
   approvalPreviewFromKBrain,
@@ -153,13 +152,12 @@ export function canonicalRunOptions(params: Params, uploadsRoot?: string): KBrai
   };
 }
 
-/** The StartSession suggestion card's content: K-brain's detail, else the call's arguments. */
-function startSessionApprovalDetail(
-  tool: string,
-  detail: unknown,
-  args: Record<string, unknown> | undefined,
-) {
-  const card = readStartSessionApprovalDetail(detail) ?? startSessionDetailFromArgs(tool, args);
+/**
+ * The StartSession suggestion card: only K-brain's detail.kind "start_session". Its generic
+ * StartSession gate has no detail and keeps the plain bar (it does not know reason do_here).
+ */
+function startSessionApprovalDetail(detail: unknown) {
+  const card = readStartSessionApprovalDetail(detail);
   return card ? { detail: card } : {};
 }
 
@@ -552,7 +550,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
               approvalPreviewFromKBrain(request.tool, request.preview) ??
               (call ? approvalPreviewFromToolCall(request.tool, call.arguments) : undefined),
             notice: refusal,
-            ...startSessionApprovalDetail(request.tool, request.detail, call?.arguments),
+            ...startSessionApprovalDetail(request.detail),
             signal: signal
               ? AbortSignal.any([approvalController.signal, signal])
               : approvalController.signal,

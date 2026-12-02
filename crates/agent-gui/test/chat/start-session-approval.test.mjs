@@ -1,7 +1,8 @@
 // The StartSession suggestion: K-brain's permission request carries detail {kind:
 // "start_session"}; the desktop keeps it on the pending approval, the approval bar shows the
 // three-answer card, and each answer reaches K-brain as its own decision ("do it here" is a
-// reject with reason do_here). The WebUI reads the same card from the call's arguments.
+// reject with reason do_here). The WebUI reads the same card from the mark the desktop (or the
+// Gateway) stamps only when K-brain sent that detail.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDomTestEnv } from "../helpers/dom-test-env.mjs";
@@ -128,21 +129,37 @@ test("other approvals keep the generic bar", async () => {
   }
 });
 
-test("the WebUI reads the card from the pending call's own arguments", () => {
+test("the WebUI reads the card only from the synced suggestion mark", () => {
   const loader = createTsModuleLoader();
-  const { pendingToolApprovalFromToolCall, TOOL_APPROVAL_PENDING_ARG } = loader.loadModule(
-    "@liveagent/ui/lib/chat/toolApprovalArgs.ts",
-  );
+  const {
+    pendingToolApprovalFromToolCall,
+    TOOL_APPROVAL_PENDING_ARG,
+    TOOL_APPROVAL_START_SESSION_ARG,
+    TOOL_APPROVAL_SYNTHETIC_ARG_KEYS,
+  } = loader.loadModule("@liveagent/ui/lib/chat/toolApprovalArgs.ts");
   const args = {
-    title: " Review the parser ",
+    title: detail.title,
     brief: detail.brief,
     initiation: "suggested",
     reason: detail.reason,
     [TOOL_APPROVAL_PENDING_ARG]: true,
   };
   assert.deepEqual(
-    pendingToolApprovalFromToolCall({ id: "call-1", name: "StartSession", arguments: args }).detail,
+    pendingToolApprovalFromToolCall({
+      id: "call-1",
+      name: "StartSession",
+      arguments: { ...args, [TOOL_APPROVAL_START_SESSION_ARG]: { ...detail, title: " Review the parser " } },
+    }).detail,
     detail,
+  );
+  assert.equal(
+    "detail" in pendingToolApprovalFromToolCall({ id: "call-1", name: "StartSession", arguments: args }),
+    false,
+    "the call's own arguments never make the card",
+  );
+  assert.ok(
+    TOOL_APPROVAL_SYNTHETIC_ARG_KEYS.includes(TOOL_APPROVAL_START_SESSION_ARG),
+    "a model cannot write the mark into its own arguments",
   );
   assert.equal(
     "detail" in

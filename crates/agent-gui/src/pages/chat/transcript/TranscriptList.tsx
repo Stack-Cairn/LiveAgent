@@ -675,6 +675,7 @@ export const TranscriptList = memo(function TranscriptList(props: TranscriptList
               <div className="flex justify-end">
                 <UserMessageRow
                   row={row}
+                  conversationId={conversationId}
                   isEditing={editingMessageKey === row.key}
                   workspaceRoot={workspaceRoot}
                   loadCommitDetails={loadCommitDetails}

@@ -251,6 +251,8 @@ function CheckpointCard(props: {
 // others, and streaming flushes bail on every settled user row.
 const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props: {
   row: Extract<TranscriptRow, { kind: "user" }>;
+  /** The pane's own conversation: a delegated task links to its parent. */
+  conversationId?: string;
   isStreaming: boolean;
   readOnly?: boolean;
   isCopied: boolean;
@@ -269,6 +271,7 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
 }) {
   const {
     row,
+    conversationId,
     isStreaming,
     readOnly = false,
     isCopied,
@@ -289,7 +292,9 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
   if (row.backgroundNotice) {
     return <BackgroundNoticeMessage text={row.text} />;
   }
-  if (row.delegatedTask) return <DelegatedTaskMessage text={row.text} />;
+  if (row.delegatedTask) {
+    return <DelegatedTaskMessage text={row.text} conversationId={conversationId} />;
+  }
 
   if (isEditing && effectiveMessageRef) {
     return (
@@ -932,6 +937,7 @@ const GatewayTranscriptListRegion = memo(function GatewayTranscriptListRegion(pr
             >
               <GatewayUserMessageRowBody
                 row={row}
+                conversationId={conversationId}
                 isStreaming={isStreaming}
                 readOnly={readOnly}
                 isCopied={copiedMessageId === row.key}

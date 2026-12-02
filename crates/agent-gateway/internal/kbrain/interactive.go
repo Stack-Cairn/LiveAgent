@@ -35,6 +35,9 @@ const (
 	argQuestionPending     = "__askUserQuestionPending"
 	argQuestionDeadline    = "__askUserQuestionDeadlineAt"
 
+	// argApprovalStartSession carries K-brain's StartSession suggestion detail.
+	argApprovalStartSession = "__toolApprovalStartSession"
+
 	askUserQuestionTool = "AskUserQuestion"
 	// syntheticPermissionPrefix names the card of a permission K-brain did not tie
 	// to a model tool call, so WebUI still has something to answer.
@@ -332,6 +335,8 @@ type permissionRequest struct {
 		NewFile   bool   `json:"new_file"`
 		Truncated bool   `json:"truncated"`
 	} `json:"preview"`
+	// Detail is the StartSession suggestion ({kind:"start_session", title, brief, reason}).
+	Detail map[string]any `json:"detail"`
 }
 
 type questionRequest struct {
@@ -487,6 +492,10 @@ func (s *interactiveState) requestPermission(conversationID, sessionID, runID st
 			"path": preview.Path, "before": "", "after": "", "diff": diff,
 			"newFile": preview.NewFile, "truncated": preview.Truncated || cut,
 		}
+	}
+	if detail := startSessionDetail(request.Detail); detail != nil {
+		// Only this detail makes WebUI show the three-answer suggestion card.
+		overlay[argApprovalStartSession] = detail
 	}
 	s.pending[key] = &pendingInteraction{
 		kind: "permission", conversationID: conversationID, sessionID: sessionID, runID: runID,
@@ -951,6 +960,21 @@ func clampText(text string, max int) string {
 	}
 	runes := []rune(text)
 	return string(runes[:max-1]) + "…"
+}
+
+// startSessionDetail is the suggestion card of a StartSession request; nil for
+// any other detail, so K-brain's generic StartSession gate keeps the plain bar.
+func startSessionDetail(detail map[string]any) map[string]any {
+	if detail["kind"] != "start_session" {
+		return nil
+	}
+	out := map[string]any{"kind": "start_session"}
+	for _, field := range []string{"title", "brief", "reason"} {
+		if value, ok := detail[field].(string); ok && strings.TrimSpace(value) != "" {
+			out[field] = clampText(strings.TrimSpace(value), approvalPreviewMax)
+		}
+	}
+	return out
 }
 
 // clampRules keeps whole rules within max characters in all.
