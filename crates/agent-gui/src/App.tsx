@@ -24,6 +24,7 @@ import {
   kbrainResourceHostCapabilities,
   type ResourceHostCapabilities,
 } from "@liveagent/ui/lib/resourceHost";
+import { publishSettingsSaveState } from "@liveagent/ui/lib/settings/settingsSaveStatus";
 import {
   applyGatewaySettingsSyncPayload,
   buildGatewaySettingsSyncPayload,
@@ -563,6 +564,9 @@ export default function App() {
       mentionable: settings.roleDispatch === true,
     });
   }, [settings.roles, settings.rolesRevision, settings.roleDispatch]);
+
+  // Pages that save from the workbench (the roles page) show the outcome of their change.
+  useEffect(() => publishSettingsSaveState(settingsSaveState), [settingsSaveState]);
 
   // A WebUI update's seq is acknowledged by the snapshot published from the same
   // ordered chains, so an ack never overtakes an earlier update's snapshot: once the

@@ -2,11 +2,11 @@
 // duties, model, read-only mark and enable switch; new, edit and delete. Several roles can be
 // enabled at once. The table is saved to K-brain whole, against the revision it was read at;
 // sessions keep the role snapshot they were created with, so edits and deletes here do not
-// change them.
+// change them. The roles page edits the same table with the same form and edit functions.
 
 import "@liveagent/ui/i18n/namespaces/roles";
-import { useMemo, useState } from "react";
-import { Plus, SquarePen, Trash2 } from "../../components/IconSet";
+import { useState } from "react";
+import { ArrowRight, Plus, SquarePen, Trash2 } from "../../components/IconSet";
 import { RoleAvatar } from "../../components/roles/RoleAvatar";
 import { SettingsSection } from "../../components/settings/SettingsLayout";
 import { Badge } from "../../components/ui/badge";
@@ -15,74 +15,29 @@ import { ConfirmActionPopover } from "../../components/ui/confirm-action-popover
 import { EmptyState } from "../../components/ui/empty-state";
 import { IconButton } from "../../components/ui/icon-button";
 import { useLocale } from "../../i18n/index";
-import { buildModelOptions } from "../../lib/models/modelOptions";
-import { toModelValue } from "../../lib/models/modelValue";
-import { ROLE_LIMITS, roleDisplayText, updateRoles } from "../../lib/settings/roles";
+import { removeRoleEdit, saveRoleEdit, setRoleEnabledEdit } from "../../lib/roles/roleEdits";
+import { ROLE_LIMITS, roleDisplayText } from "../../lib/settings/roles";
 import type { AppSettings, Role } from "../../lib/settings/types";
-import { createUuid } from "../../lib/shared/id";
 import { type RoleFormData, RoleModal } from "./RoleModal";
 import { AgentActivationSwitch } from "./shared";
+import { useRoleModels } from "./useRoleModels";
 
 export function RolesSection(props: {
   settings: AppSettings;
   setSettings: (updater: (prev: AppSettings) => AppSettings) => void;
+  /** Opens the roles page; omitted when no workbench can show it. */
+  onOpenPage?: () => void;
 }) {
-  const { settings, setSettings } = props;
+  const { settings, setSettings, onOpenPage } = props;
   const { t } = useLocale();
   const [editing, setEditing] = useState<Role | "new" | null>(null);
   const roles = settings.roles;
-  const modelOptions = useMemo(
-    () =>
-      buildModelOptions(settings).map((option) => ({
-        value: option.value,
-        label: option.label,
-        providerName: option.providerName,
-        providerId: option.providerId,
-        providerType: option.providerType,
-      })),
-    [settings],
-  );
-  const modelLabel = (role: Role) => {
-    if (!role.model) return t("roles.section.currentModel");
-    const value = toModelValue(role.model.customProviderId, role.model.model);
-    return modelOptions.find((option) => option.value === value)?.label ?? role.model.model;
-  };
+  const { modelOptions, modelLabel } = useRoleModels(settings);
   const enabledCount = roles.filter((role) => role.enabled).length;
 
   function save(data: RoleFormData) {
     const target = editing;
-    setSettings((prev) => {
-      if (target && target !== "new") {
-        return updateRoles(
-          prev,
-          prev.roles.map((role) =>
-            role.id === target.id ? { id: role.id, enabled: role.enabled, ...data } : role,
-          ),
-        );
-      }
-      return updateRoles(prev, [
-        ...prev.roles,
-        { id: `role-${createUuid()}`, enabled: true, ...data },
-      ]);
-    });
-  }
-
-  function remove(id: string) {
-    setSettings((prev) =>
-      updateRoles(
-        prev,
-        prev.roles.filter((role) => role.id !== id),
-      ),
-    );
-  }
-
-  function toggle(id: string) {
-    setSettings((prev) =>
-      updateRoles(
-        prev,
-        prev.roles.map((role) => (role.id === id ? { ...role, enabled: !role.enabled } : role)),
-      ),
-    );
+    if (target) setSettings((prev) => saveRoleEdit(prev, target, data));
   }
 
   const atLimit = roles.length >= ROLE_LIMITS.roles;
@@ -97,6 +52,12 @@ export function RolesSection(props: {
             <Badge variant="muted" size="compact" className="h-5 px-2 tabular-nums">
               {t("roles.section.count").replace("{count}", String(roles.length))}
             </Badge>
+            {onOpenPage ? (
+              <Button size="sm" variant="ghost" className="gap-1.5" onClick={onOpenPage}>
+                {t("roles.section.openPage")}
+                <ArrowRight className="size-3.5" />
+              </Button>
+            ) : null}
             <Button
               size="sm"
               className="gap-1.5"
@@ -149,7 +110,7 @@ export function RolesSection(props: {
                         </p>
                       ) : null}
                       <p className="mt-1 break-all text-xs text-muted-foreground">
-                        {modelLabel(role)}
+                        {modelLabel(role) ?? t("roles.section.currentModel")}
                       </p>
                     </div>
                     <div className="settings-card-actions flex items-center gap-1.5">
@@ -158,7 +119,9 @@ export function RolesSection(props: {
                         title={
                           role.enabled ? t("roles.section.disable") : t("roles.section.enable")
                         }
-                        onToggle={() => toggle(role.id)}
+                        onToggle={() =>
+                          setSettings((prev) => setRoleEnabledEdit(prev, role.id, !role.enabled))
+                        }
                       />
                       <IconButton onClick={() => setEditing(role)} label={t("roles.section.edit")}>
                         <SquarePen className="size-3.5" />
@@ -168,7 +131,7 @@ export function RolesSection(props: {
                         description={t("roles.delete.body")}
                         confirmLabel={t("roles.delete.confirm")}
                         tone="destructive"
-                        onConfirm={() => remove(role.id)}
+                        onConfirm={() => setSettings((prev) => removeRoleEdit(prev, role.id))}
                       >
                         {(open) => (
                           <IconButton

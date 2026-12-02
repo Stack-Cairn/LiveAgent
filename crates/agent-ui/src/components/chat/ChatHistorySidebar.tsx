@@ -2,21 +2,15 @@ import { type WorkspaceProject, workspaceProjectPathKey } from "@liveagent/app/l
 import {
   AlertCircle,
   Archive,
-  Blend,
-  Brain,
-  Cable,
-  CalendarDays,
   Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
   CirclePlus,
-  Clock3,
   FileText,
   Folder,
   FolderClosed,
   FolderOpen,
-  ImageIcon,
   ListChecks,
   Loader2,
   MessageSquare,
@@ -74,7 +68,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { normalizeSidebarShortcuts, SIDEBAR_SHORTCUTS } from "../../lib/settings/sidebarShortcuts";
+import { useResourceHubRequests } from "../../lib/navigation/resourceHubRequests";
+import { SIDEBAR_SHORTCUT_ICONS } from "../../lib/settings/sidebarShortcutIcons";
+import { SIDEBAR_SHORTCUTS, visibleSidebarShortcuts } from "../../lib/settings/sidebarShortcuts";
 import { familyHas } from "../../lib/sidebar/families";
 import type { ConversationOpenOptions } from "../../lib/sidebar/openController";
 import {
@@ -284,7 +280,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
     canStartChild,
     onStartChild,
     onLoadMore,
-    sidebarShortcuts = normalizeSidebarShortcuts(undefined),
+    sidebarShortcuts = visibleSidebarShortcuts(undefined),
     onOpenSettings,
     onOpenResourceHub,
     headerTop,
@@ -295,6 +291,8 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
   const { t } = useLocale();
   const sidebarToggleShortcut = useSidebarToggleShortcut();
   const sidebarRovingFocus = useSidebarRovingFocus(t("sidebar.rowKeyboardHint"));
+  // Pages outside the workbench (the settings' roles section) open hubs through the sidebar.
+  useResourceHubRequests(onOpenResourceHub);
 
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
   const [conversationSearchMode, setConversationSearchMode] = useState<"search" | "palette">(
@@ -1685,14 +1683,7 @@ export const ChatHistorySidebar = memo(function ChatHistorySidebar(props: ChatHi
               </SidebarMenuItem>
               {SIDEBAR_SHORTCUTS.filter(({ id }) => sidebarShortcuts[id]).map(
                 ({ id, labelKey }) => {
-                  const Icon = {
-                    skills: Blend,
-                    mcp: Cable,
-                    cron: Clock3,
-                    planning: CalendarDays,
-                    "image-studio": ImageIcon,
-                    memory: Brain,
-                  }[id];
+                  const Icon = SIDEBAR_SHORTCUT_ICONS[id];
                   const active = activeView === `${id}-hub`;
                   return (
                     <SidebarMenuItem key={id}>

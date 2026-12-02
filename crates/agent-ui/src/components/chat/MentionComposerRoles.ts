@@ -45,7 +45,7 @@ function paintAvatar(chip: HTMLElement, name: string, avatar?: RoleAvatar) {
   const element = chip.querySelector<HTMLElement>(`[${ROLE_MENTION_AVATAR_ATTR}]`);
   if (!element) return;
   const color = avatar?.color ?? "gray";
-  const className = `inline-flex size-3.5 shrink-0 select-none items-center justify-center self-center overflow-hidden rounded-full text-[9px] leading-none ${ROLE_AVATAR_COLOR_CLASSES[color]}`;
+  const className = `inline-flex size-3.5 shrink-0 select-none items-center justify-center self-center overflow-hidden rounded-full text-tiny leading-none ${ROLE_AVATAR_COLOR_CLASSES[color]}`;
   const glyph = (avatar && roleGlyph(avatar.glyph)) || roleGlyph(name).toUpperCase();
   if (element.className !== className) element.className = className;
   if (element.textContent !== glyph) element.textContent = glyph;

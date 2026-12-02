@@ -6,6 +6,7 @@ import type {
 import { createTextComposerDraft } from "@liveagent/ui/lib/chat/composerDraft";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
+import { startConversationWithRole } from "@liveagent/ui/lib/roles/startWithRole";
 import type { SidebarShortcutId } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import type { ConversationOpenOptions } from "@liveagent/ui/lib/sidebar/openController";
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -74,6 +75,33 @@ type CreateGatewayConversationActionsOptions = {
   submitInFlightRef: MutableRefObject<boolean>;
   transcriptStoreRegistry: TranscriptStoreRegistry;
 };
+
+/**
+ * The roles page's "start a conversation with it": a new draft in the active project (the
+ * current draft's text is kept for later) with the role picked, then the chat and the composer.
+ */
+export function createGatewayRoleStarter(deps: {
+  setActiveView: (view: ApplicationViewId) => void;
+  startNewConversation: (options?: {
+    workdir?: string;
+    preserveCurrentComposerDraft?: boolean;
+  }) => string;
+  composerRef: MutableRefObject<MentionComposerHandle | null>;
+  /** The active project's path in agent mode; empty otherwise. */
+  workdir: string;
+}) {
+  return (roleId: string) => {
+    startConversationWithRole(roleId, {
+      showChat: () => deps.setActiveView("chat"),
+      startConversation: () =>
+        deps.startNewConversation({
+          workdir: deps.workdir.trim() || undefined,
+          preserveCurrentComposerDraft: true,
+        }),
+      focusComposer: () => deps.composerRef.current?.focus(),
+    });
+  };
+}
 
 export function createGatewayConversationActions(options: CreateGatewayConversationActionsOptions) {
   const startNewConversation = (startOptions?: {

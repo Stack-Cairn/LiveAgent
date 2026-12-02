@@ -272,7 +272,7 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
               : t("roles.composer.button")}
         </span>
         {note ? (
-          <span data-composer-role-model-note={note} className="shrink-0 text-amber-600">
+          <span data-composer-role-model-note={note} className="shrink-0 text-warning">
             <AlertTriangle className="size-3.5" />
           </span>
         ) : null}
@@ -323,7 +323,7 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
                   <span
                     className={cn(
                       "block break-all text-xs",
-                      missing ? "text-amber-600" : "text-muted-foreground",
+                      missing ? "text-warning" : "text-muted-foreground",
                     )}
                   >
                     {missing ? t("roles.composer.modelMissing").replace("{model}", model) : model}

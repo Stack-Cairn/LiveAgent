@@ -97,6 +97,10 @@ test("the app shell loads its heavy parts on first use", () => {
     "agent-ui/src/components/trajectory/TrajectoryView.tsx",
     "agent-ui/src/components/chat/image-annotation/ImageAnnotationDialog.tsx",
     "agent-ui/src/pages/settings/SettingsPage.tsx",
+    // The roles page, its texts and the preset roles load when the page is first opened.
+    "agent-ui/src/pages/roles/RolesPage.tsx",
+    "agent-ui/src/i18n/namespaces/rolesPage.ts",
+    "agent-ui/src/lib/roles/presetRoles.ts",
   ]) {
     assert.ok(!reached.has(lazyModule), `${lazyModule} is imported statically`);
   }
@@ -112,6 +116,7 @@ test("each lazy part is still imported dynamically", () => {
     [join(uiSrc, "lib/chat/diffEngine.ts"), "@git-diff-view/file"],
     [join(uiSrc, "pages/chat/useComposerStt.ts"), "@liveagent/ui/lib/stt/audio"],
     [join(webSrc, "app/lazySurfaces.tsx"), "@liveagent/ui/components/trajectory/TrajectoryView"],
+    [join(uiSrc, "application/ApplicationView.tsx"), "../pages/roles/RolesPage"],
     [
       join(uiSrc, "components/chat/image-annotation/useComposerImageAnnotation.tsx"),
       "./ImageAnnotationDialog",

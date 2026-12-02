@@ -26,6 +26,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SettingsSectionDefinition, UiExtensionRegistry } from "../../contracts/registry";
 import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "../../lib/chat/startSession";
 import {
+  canRequestResourceHub,
+  requestResourceHub,
+} from "../../lib/navigation/resourceHubRequests";
+import {
   KBRAIN_HTML_PREVIEWS_CAPABILITY,
   KBRAIN_PLUGIN_UI_CAPABILITY,
   KBRAIN_PLUGINS_CAPABILITY,
@@ -158,7 +162,20 @@ export function SettingsPage(props: SettingsPageProps) {
               order: 35,
               labelKey: "settings.navRoles",
               icon: <User className={extension.iconClassName} />,
-              render: () => <RolesSection settings={settings} setSettings={setSettings} />,
+              render: () => (
+                <RolesSection
+                  settings={settings}
+                  setSettings={setSettings}
+                  onOpenPage={
+                    canRequestResourceHub()
+                      ? () => {
+                          requestResourceHub("roles");
+                          onBack();
+                        }
+                      : undefined
+                  }
+                />
+              ),
             } satisfies SettingsSectionDefinition<void>,
           ]
         : []),
@@ -369,6 +386,7 @@ export function SettingsPage(props: SettingsPageProps) {
       onRetryRejectedLegacyProviders,
       onDismissRejectedLegacyProviders,
       handleSttProviderChange,
+      onBack,
       pendingProviderId,
       saveState,
       setSettings,

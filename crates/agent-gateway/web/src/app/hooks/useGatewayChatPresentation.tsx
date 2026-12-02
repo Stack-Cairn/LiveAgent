@@ -146,6 +146,7 @@ export function useGatewayChatPresentation({
     if (activeView === "mcp-hub") return MCP_HUB_BROWSER_TITLE;
     if (activeView === "memory-hub") return translate("settings.navMemory", settings.locale);
     if (activeView === "cron-hub") return translate("settings.navCron", settings.locale);
+    if (activeView === "roles-hub") return translate("settings.navRoles", settings.locale);
     return displayedConversationTitle || DEFAULT_BROWSER_TITLE;
   }, [activeView, displayedConversationTitle, historyShareToken, token, settings.locale]);
   useEffect(() => {

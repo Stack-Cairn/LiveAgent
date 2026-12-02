@@ -15,6 +15,7 @@ import {
   webSearchFallbackStateFrom,
 } from "@liveagent/ui/lib/providers/webSearchFallback";
 import { explainRoleSaveError } from "@liveagent/ui/lib/settings/roles";
+import { publishSettingsSaveState } from "@liveagent/ui/lib/settings/settingsSaveStatus";
 import {
   applyGatewaySettingsSyncPayload,
   buildGatewaySettingsSyncUpdatePayload,
@@ -622,6 +623,9 @@ export function useGatewaySettingsSync(params: {
       mentionable: settings.roleDispatch === true,
     });
   }, [settings.roles, settings.rolesRevision, settings.roleDispatch]);
+
+  // Pages that save from the workbench (the roles page) show the outcome of their change.
+  useEffect(() => publishSettingsSaveState(settingsSaveState), [settingsSaveState]);
 
   return {
     settings,

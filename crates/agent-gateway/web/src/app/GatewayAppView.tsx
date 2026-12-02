@@ -19,7 +19,6 @@ import {
   WorkspacePanelGroup,
   WorkspaceToolsPanel,
 } from "@liveagent/ui/components/project-tools/WorkspacePanels";
-import { Button } from "@liveagent/ui/components/ui/button";
 import { ScrollArea } from "@liveagent/ui/components/ui/scroll-area";
 import { Toaster } from "@liveagent/ui/components/ui/toaster";
 import { PaneChrome } from "@liveagent/ui/components/workbench/PaneChrome";
@@ -68,8 +67,8 @@ import {
 } from "@liveagent/ui/lib/navigation/navigationHistory";
 import { kbrainResourceHostCapabilities } from "@liveagent/ui/lib/resourceHost";
 import {
-  normalizeSidebarShortcuts,
   type SidebarShortcutId,
+  visibleSidebarShortcuts,
 } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import { useSettingsOverlayModal } from "@liveagent/ui/lib/settings/useSettingsOverlayModal";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -151,6 +150,8 @@ import { asErrorMessage } from "./chatEventUtils";
 import { CHAT_RUNTIME_FOREGROUND_PREPARE_TIMEOUT_MS } from "./constants";
 import type { GatewayAppViewModel } from "./GatewayApp";
 import { GatewayChatStatusBanners, useGatewayTargetOffline } from "./GatewayChatStatusBanners";
+import { GatewayImageStudioUnavailable } from "./GatewayImageStudioUnavailable";
+import { createGatewayRoleStarter } from "./gatewayConversationActions";
 import { isLocalDraftConversationId } from "./gatewayLocalDraft";
 import { HistorySwitchLoadingOverlay } from "./HistorySwitchLoadingOverlay";
 import { useGatewayChildConversations } from "./hooks/useGatewayChildConversations";
@@ -1399,7 +1400,7 @@ export function GatewayAppView({
     isValid: (location) =>
       isWorkbenchNavigationLocationOpenable(location, {
         hasConversation: (id) => sidebarConversationsById.has(id),
-        visibleHubs: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visibleHubs: visibleSidebarShortcuts(settings),
       }),
     navigate: (location) => {
       const target = parseNavigationLocation(location);
@@ -1453,7 +1454,7 @@ export function GatewayAppView({
               : undefined,
           },
       resourceHubs: {
-        visible: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visible: visibleSidebarShortcuts(settings),
         onOpen: handleSidebarOpenResourceHub,
       },
       conversationView:
@@ -1711,7 +1712,7 @@ export function GatewayAppView({
                 onOpenSharedConversations={handleOpenSharedHistoryManager}
                 onLocalDraftDeleted={handleSidebarLocalDraftDeleted}
                 onConversationsRemoved={handleSidebarConversationsRemoved}
-                sidebarShortcuts={settings.customSettings.sidebarShortcuts}
+                sidebarShortcuts={visibleSidebarShortcuts(settings)}
                 onOpenSettings={openSettings}
                 onOpenResourceHub={handleSidebarOpenResourceHub}
                 getCommandPaletteActions={getCommandPaletteActions}
@@ -1791,19 +1792,11 @@ export function GatewayAppView({
                     <div className={GATEWAY_MAIN_BACKDROP_CLASS} />
 
                     {activeView === "image-studio-hub" && !imageStudio.host && (
-                      <section className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                        <h1 className="text-lg font-semibold">
-                          {translate("imageStudio.name", viewModel.settings.locale)}
-                        </h1>
-                        <p role="status" className="max-w-lg text-sm text-muted-foreground">
-                          {imageStudio.unavailable}
-                        </p>
-                        {imageStudioIdentity && (
-                          <Button variant="outline" onClick={imageStudio.retry}>
-                            {translate("imageStudio.retryConnect", viewModel.settings.locale)}
-                          </Button>
-                        )}
-                      </section>
+                      <GatewayImageStudioUnavailable
+                        locale={viewModel.settings.locale}
+                        message={imageStudio.unavailable}
+                        onRetry={imageStudioIdentity ? imageStudio.retry : undefined}
+                      />
                     )}
                     <ApplicationView
                       activeView={activeView}
@@ -1821,6 +1814,12 @@ export function GatewayAppView({
                       initialSkills={availableSkills}
                       initialSkillsRootDir={skillsRootDir}
                       onOpenView={setActiveView}
+                      onStartConversationWithRole={createGatewayRoleStarter({
+                        setActiveView,
+                        startNewConversation,
+                        composerRef,
+                        workdir: isAgentMode ? activeWorkspaceProjectPath : "",
+                      })}
                       className={
                         activeView === "image-studio-hub" && !imageStudio.host
                           ? "hidden"

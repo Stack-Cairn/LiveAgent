@@ -92,7 +92,7 @@ import {
 import { requestOnboarding } from "@liveagent/ui/lib/onboarding/onboardingState";
 import { releaseProjectToolFromDock } from "@liveagent/ui/lib/projectTools/releaseProjectToolFromDock";
 import { useRightDockSettings } from "@liveagent/ui/lib/projectTools/useRightDockSettings";
-import { normalizeSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
+import { visibleSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import type { ChatRuntimeControls } from "@liveagent/ui/lib/settings/types";
 import { buildGatewayPublicBaseUrl } from "@liveagent/ui/lib/shared/gatewayPublicUrl";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -322,6 +322,7 @@ import {
 } from "./chat/surfaces/ConversationPaneHostEnvironment";
 import { ConversationTrajectorySurface } from "./chat/surfaces/ConversationTrajectorySurface";
 import { TerminalPaneHost } from "./chat/surfaces/TerminalPaneHost";
+import { createHubNavigation } from "./chat/workbench/hubNavigation";
 import { resolveWorkbenchPaneProject } from "./chat/workbench/paneProjectContext";
 import { sessionWorkbench } from "./chat/workbench/sessionWorkbench";
 import { commitTerminalDrop } from "./chat/workbench/terminalDropCommit";
@@ -1825,7 +1826,7 @@ function ChatPageContent(props: ChatPageProps) {
     if (!isAgentMode || activeWorkspaceProjectPath) clearSearchConversationWorkspace();
     openController.cancel();
     prepareComposerForConversationChange();
-    startNewConversationActionRef.current({
+    return startNewConversationActionRef.current({
       workdir: isAgentMode ? activeWorkspaceProjectPath || undefined : undefined,
     });
   }, [
@@ -4461,6 +4462,13 @@ function ChatPageContent(props: ChatPageProps) {
     }
   };
 
+  const hubNavigation = createHubNavigation({
+    cacheComposerDraft: cacheActiveComposerDraft,
+    setRightDockOpen,
+    setActiveView,
+    startConversation: handleNewConversation,
+    focusComposer: () => composerRef.current?.focus(),
+  });
   // Back / forward through the conversations and full-page views the main
   // area showed. Unsent drafts are not recorded: there is nothing to return to.
   const navigationHistory = useNavigationHistory({
@@ -4472,15 +4480,12 @@ function ChatPageContent(props: ChatPageProps) {
     isValid: (location) =>
       isWorkbenchNavigationLocationOpenable(location, {
         hasConversation: (id) => sidebarConversationsById.has(id),
-        visibleHubs: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visibleHubs: visibleSidebarShortcuts(settings),
       }),
     navigate: (location) => {
       const target = parseNavigationLocation(location);
-      if (target?.kind === "view") {
-        cacheActiveComposerDraft();
-        setRightDockOpen(false);
-        setActiveView(target.view);
-      } else if (target) {
+      if (target?.kind === "view") hubNavigation.openView(target.view);
+      else if (target) {
         setActiveView("chat");
         if (target.conversationId !== currentConversationIdRef.current) {
           handleSelectConversation(target.conversationId);
@@ -4537,12 +4542,8 @@ function ChatPageContent(props: ChatPageProps) {
           }
         : undefined,
       resourceHubs: {
-        visible: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
-        onOpen: (resource) => {
-          cacheActiveComposerDraft();
-          setRightDockOpen(false);
-          setActiveView(`${resource}-hub`);
-        },
+        visible: visibleSidebarShortcuts(settings),
+        onOpen: hubNavigation.openResource,
       },
       conversationView:
         activeView === "chat" && hasConversationReply && !workbenchHasMultiplePanes
@@ -4801,14 +4802,10 @@ function ChatPageContent(props: ChatPageProps) {
           sharedConversationCount={sharedHistoryItems.length}
           onShareConversation={handleOpenShareModal}
           onOpenSharedConversations={handleOpenSharedHistoryManager}
-          sidebarShortcuts={settings.customSettings.sidebarShortcuts}
+          sidebarShortcuts={visibleSidebarShortcuts(settings)}
           onOpenSettings={onOpenSettings}
           appUpdate={appUpdate}
-          onOpenResourceHub={(resource) => {
-            cacheActiveComposerDraft();
-            setRightDockOpen(false);
-            setActiveView(`${resource}-hub`);
-          }}
+          onOpenResourceHub={hubNavigation.openResource}
         />
 
         <WorkspacePanelGroup
@@ -4906,6 +4903,7 @@ function ChatPageContent(props: ChatPageProps) {
                 }
                 chat={{ content: chatContent }}
                 onOpenView={setActiveView}
+                onStartConversationWithRole={hubNavigation.startWithRole}
                 workspaceOverlays={
                   <WorkspaceOverlayHost
                     locale={settings.locale}

@@ -106,7 +106,7 @@ const STATIC_ENTRIES: readonly SettingsSearchEntry[] = [
     section: "system",
     anchor: "sidebar-shortcuts",
     labelKey: "settings.sidebarShortcuts",
-    keywords: ["sidebar", "skills", "mcp", "cron", "planning"],
+    keywords: ["sidebar", "roles", "skills", "mcp", "cron", "planning"],
   },
   {
     section: "system",

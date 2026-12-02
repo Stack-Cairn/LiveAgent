@@ -22,6 +22,7 @@ registerTranslations({
     "roles.section.delete": "删除",
     "roles.section.currentModel": "用会话当前的模型",
     "roles.section.limit": "最多 {count} 个职位",
+    "roles.section.openPage": "在职位页里查看",
     "roles.delete.title": "删除职位“{name}”？",
     "roles.delete.body": "已经用这个职位开的会话不受影响，仍保留它的名字、头像和提示词。",
     "roles.delete.confirm": "删除",
@@ -112,6 +113,7 @@ registerTranslations({
     "roles.section.delete": "Delete",
     "roles.section.currentModel": "Session's current model",
     "roles.section.limit": "At most {count} roles",
+    "roles.section.openPage": "Open the roles page",
     "roles.delete.title": "Delete the role “{name}”?",
     "roles.delete.body":
       "Sessions already started with this role are not affected and keep its name, avatar and prompt.",
