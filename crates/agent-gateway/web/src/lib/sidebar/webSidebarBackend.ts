@@ -1,3 +1,4 @@
+import { readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import { listPinnedSidebarConversations } from "@liveagent/ui/lib/sidebar/pinnedHistory";
 // Web-only SidebarBackend adapter over the gateway WebSocket client. NOT
 // byte-mirrored: everything gateway-specific (snake_case summaries, epoch
@@ -74,6 +75,19 @@ export function normalizeGatewayConversationSummary(
     isShared: summary.is_shared === true,
     ...(summary.is_archived === true ? { isArchived: true } : {}),
     ...normalizeGatewayChildRelation(summary),
+    ...normalizeGatewayChildReports(summary),
+  };
+}
+
+// Pending child reports and their hold: only present when set, so other rows keep their shape.
+// v2 history sync upserts are authoritative and replace the row, which clears both.
+function normalizeGatewayChildReports(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "pendingChildReports" | "childReportsHeld"> {
+  const pendingChildReports = readChildReportRefs(summary.pending_child_reports);
+  return {
+    ...(pendingChildReports ? { pendingChildReports } : {}),
+    ...(summary.child_reports_held === true ? { childReportsHeld: true } : {}),
   };
 }
 

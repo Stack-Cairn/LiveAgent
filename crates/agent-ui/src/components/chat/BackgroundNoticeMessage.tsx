@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useLocale } from "../../i18n/index";
+import type { ChildReportRef } from "../../lib/chat/childReports";
 import { cn } from "../../lib/shared/utils";
 import { Activity, ChevronRight, Goal } from "../IconSet";
+import { ChildReportsNotice } from "./ChildReportsNotice";
 
 const REMINDER_WRAPPER = /^<system-reminder>\n?([\s\S]*?)\n?<\/system-reminder>$/;
 const GOAL_ROUND_HEADER = /^\[goal ([1-9]\d*)\/([1-9]\d*)\] /;
@@ -43,11 +45,24 @@ export function parseGoalRoundNotice(
  * system line with its output folded, not as a user bubble with edit actions. It
  * spans the row and starts at the left edge, where agent output starts, even though
  * it travels in a user message. A goal continuation round is labelled with its round
- * and shows the goal text.
+ * and shows the goal text. A message carrying K-brain's child_reports refs shows the reports.
  */
-export function BackgroundNoticeMessage(props: { text: string; className?: string }) {
+export function BackgroundNoticeMessage(props: {
+  text: string;
+  className?: string;
+  childReports?: readonly ChildReportRef[];
+}) {
   const { t } = useLocale();
   const [expanded, setExpanded] = useState(false);
+  if (props.childReports?.length) {
+    return (
+      <ChildReportsNotice
+        text={props.text}
+        reports={props.childReports}
+        className={props.className}
+      />
+    );
+  }
   const goalRound = parseGoalRoundNotice(props.text);
   const { headline, detail } = splitBackgroundNotice(goalRound ? goalRound.goal : props.text);
   const label = goalRound

@@ -1,4 +1,5 @@
 import type { AssistantMessage, Context, Message } from "@liveagent/app/lib/agentTypes";
+import { type ChildReportRef, readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import type { HistoryMessageRef } from "@liveagent/ui/lib/chat/historyMessageRef";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
@@ -128,6 +129,8 @@ export type RenderUserMessage = {
   backgroundNotice?: boolean;
   /** The task a parent conversation handed to this child session. */
   delegatedTask?: boolean;
+  /** The child sessions a background notice reports on (K-brain child_reports). */
+  childReports?: ChildReportRef[];
 };
 
 export type RenderAssistantGroup = {
@@ -653,6 +656,16 @@ function isDelegatedTaskMessage(message: Message | undefined): boolean {
   );
 }
 
+/** Child report refs the K-brain history adapter put on a background notice. */
+function backgroundNoticeChildReports(message: Message | undefined) {
+  const refs = isBackgroundNoticeMessage(message)
+    ? readChildReportRefs(
+        (message as { liveAgentChildReports?: unknown } | undefined)?.liveAgentChildReports,
+      )
+    : undefined;
+  return refs ? { childReports: refs } : {};
+}
+
 function readInjectedHistoryMessageRef(message: Message | undefined) {
   if (!message) return undefined;
   const candidate = (message as Message & { liveAgentHistoryRef?: unknown }).liveAgentHistoryRef;
@@ -748,6 +761,7 @@ function getTimelineGroupItems(
         isFromCompactedSegment: isCompacted,
         ...(isBackgroundNoticeMessage(source) ? { backgroundNotice: true } : {}),
         ...(isDelegatedTaskMessage(source) ? { delegatedTask: true } : {}),
+        ...backgroundNoticeChildReports(source),
       });
       continue;
     }

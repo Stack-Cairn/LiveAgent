@@ -8,6 +8,7 @@ import { ChatFileLinkContextMenuHost } from "@liveagent/ui/components/chat/ChatF
 import { ContextCheckpointCard } from "@liveagent/ui/components/chat/ContextCheckpointCard";
 import { DelegatedTaskMessage } from "@liveagent/ui/components/chat/DelegatedTaskMessage";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
+import { PendingChildReports } from "@liveagent/ui/components/chat/PendingChildReports";
 import { ProcessDisclosureProvider } from "@liveagent/ui/components/chat/processDisclosure";
 import { RetryDetailsBlock } from "@liveagent/ui/components/chat/RetryDetailsBlock";
 import {
@@ -290,7 +291,7 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
   const editTitle = missingStableRef ? t("chat.gatewayHistory.editUnavailable") : t("chat.edit");
 
   if (row.backgroundNotice) {
-    return <BackgroundNoticeMessage text={row.text} />;
+    return <BackgroundNoticeMessage text={row.text} childReports={row.childReports} />;
   }
   if (row.delegatedTask) {
     return <DelegatedTaskMessage text={row.text} conversationId={conversationId} />;
@@ -1218,6 +1219,9 @@ export function GatewayTranscript({
             redactToolContent={redactToolContent}
           />
         </ProcessDisclosureProvider>
+        {conversationId && !readOnly ? (
+          <PendingChildReports conversationId={conversationId} />
+        ) : null}
         {shouldShowInlineError ? (
           <div
             className={cn(

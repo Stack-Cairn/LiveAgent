@@ -1,6 +1,8 @@
 // Sidebar 状态层的端无关结构。平台差异只能进入各端 backend adapter。
 // 时间戳统一为 epoch milliseconds；Web adapter 会先归一化网关的秒级字段。
 
+import type { ChildReportRef } from "../chat/childReports";
+
 export type SidebarConversation = {
   id: string;
   title: string;
@@ -33,10 +35,15 @@ export type SidebarConversation = {
    */
   activeRun?: { clientRequestId: string; awaitingUser?: boolean };
   /**
-   * K-brain's `delegation.state` of a model-started child (desktop sync only); any value other
-   * than running/finished reads as "interrupted": not running and not a normal completion.
+   * K-brain's `delegation.state` of a model-started child (desktop sync only). "reported": the
+   * task finished and its report went to the parent. Any other value reads as "interrupted":
+   * not running and not a normal completion.
    */
-  delegationState?: "running" | "finished" | "interrupted";
+  delegationState?: "running" | "finished" | "reported" | "interrupted";
+  /** Child session reports the model has not seen yet (K-brain child_reports). */
+  pendingChildReports?: ChildReportRef[];
+  /** The reports wait for the user's next message instead of starting a run by themselves. */
+  childReportsHeld?: boolean;
   // Local-only draft/persisting row; survives authoritative reconciles until
   // the backend confirms (an upsert event clears it) or it is removed locally.
   isPending?: boolean;

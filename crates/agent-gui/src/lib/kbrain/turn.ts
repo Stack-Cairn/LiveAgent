@@ -45,6 +45,7 @@ import {
 import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
+import { kbrainParentRunOf } from "./childReports";
 import { kbrainChildSessionParams, verifyKBrainChildSession } from "./childSessions";
 import { createKBrainClient } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
@@ -333,6 +334,8 @@ export type KBrainTurnParams = {
   /** Wait limit for a run K-brain started outside a goal (a child session's task); no goal checks. */
   attachTimeoutMs?: number;
   onGoalUpdate?: (state: KBrainGoalState) => void;
+  /** This run's end started a parent run to take its report (terminal `parent_run`). */
+  onParentRun?: (ref: { sessionId: string; clientRequestId: string }) => void;
 };
 
 const api = "kbrain.agent.v1" as AssistantMessage["api"];
@@ -865,6 +868,8 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       reconnecting = false;
       params.onStatus?.(lastStatus);
     }
+    const parentRun = params.onParentRun && kbrainParentRunOf(event);
+    if (parentRun) params.onParentRun?.(parentRun);
     switch (event.type) {
       case "run.progress": {
         const next = parseRunProgress(eventPayload<unknown>(event));

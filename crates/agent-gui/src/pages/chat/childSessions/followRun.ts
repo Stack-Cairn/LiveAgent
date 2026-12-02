@@ -1,5 +1,6 @@
 // Following a K-brain run the desktop did not start: a child session's task (started by the
-// parent's StartSession call) or a turn still running after the desktop restarted. The run is
+// parent's StartSession call), the parent's run that takes a child's report, or a turn still
+// running after the desktop restarted. The run is
 // shown through the normal send pipeline in follow mode, so approvals, the running mark,
 // notifications and the Gateway mirror behave as for a turn sent here.
 
@@ -85,6 +86,15 @@ export async function followKBrainRun(
   } finally {
     following.delete(key);
   }
+}
+
+/**
+ * Follows the run a child's run end started in its parent to take its report (terminal event
+ * `parent_run`). The sidebar's active_run and the restart re-attach reach the same run; the
+ * shared key makes whichever comes second a duplicate.
+ */
+export function followParentRun(ref: { sessionId: string; clientRequestId: string }) {
+  void followKBrainRun({ kbrainSessionId: ref.sessionId, clientRequestId: ref.clientRequestId });
 }
 
 /** Follows the child session a StartSession result started; other results are ignored. */

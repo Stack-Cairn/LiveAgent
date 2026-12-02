@@ -28,6 +28,12 @@ export function conversationSummaryPayload(conversation: ConversationSummary): J
     parent_id: conversation.parentId,
     origin: conversation.origin,
     depth: conversation.depth,
+    pending_child_reports: conversation.pendingChildReports.map((report) => ({
+      session_id: report.sessionId,
+      title: report.title,
+      state: report.state,
+    })),
+    child_reports_held: conversation.childReportsHeld,
   };
 }
 

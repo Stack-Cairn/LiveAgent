@@ -8,6 +8,7 @@ import { createUuid } from "@liveagent/ui/lib/shared/id";
 export { hashText } from "@liveagent/ui/lib/shared/hash";
 
 import type { ToolCall, ToolResultMessage, Usage } from "@liveagent/ui/lib/chat/agentTypes";
+import { type ChildReportRef, readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import {
   type HostedSearchBlock,
   normalizeHostedSearchBlock,
@@ -54,6 +55,8 @@ type SharedGatewayChatEntry = SharedChatEntry<
     backgroundNotice?: boolean;
     /** The task a parent conversation handed to this child session. */
     delegatedTask?: boolean;
+    /** The child sessions a background notice reports on (K-brain child_reports). */
+    childReports?: ChildReportRef[];
   },
   {
     timestamp?: number;
@@ -103,7 +106,15 @@ type StoredMessage = {
   liveAgentHistoryRef?: unknown;
   liveAgentBackgroundNotice?: unknown;
   liveAgentDelegatedTask?: unknown;
+  liveAgentChildReports?: unknown;
 };
+
+// Child report refs count only on a background notice, and only in their validated shape.
+function historyChildReports(message: StoredMessage): { childReports?: ChildReportRef[] } {
+  if (message.liveAgentBackgroundNotice !== true) return {};
+  const refs = readChildReportRefs(message.liveAgentChildReports);
+  return refs ? { childReports: refs } : {};
+}
 
 function readMessageTimestamp(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -808,6 +819,7 @@ export function parseHistoryMessagesJson(raw: string): ChatEntry[] {
           timestamp: readMessageTimestamp(message.timestamp),
           ...(message.liveAgentBackgroundNotice === true ? { backgroundNotice: true } : {}),
           ...(message.liveAgentDelegatedTask === true ? { delegatedTask: true } : {}),
+          ...historyChildReports(message),
         });
       }
       continue;

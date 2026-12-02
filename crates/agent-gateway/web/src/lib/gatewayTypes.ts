@@ -235,6 +235,9 @@ export type ConversationSummary = {
   parent_id?: string;
   origin?: string;
   depth?: number;
+  /** Child reports the model has not seen yet (K-brain child_reports); child backend ids. */
+  pending_child_reports?: Array<{ session_id: string; title: string; state: string }>;
+  child_reports_held?: boolean;
 };
 
 export type HistoryList = {

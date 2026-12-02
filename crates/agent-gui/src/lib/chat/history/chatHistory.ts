@@ -71,6 +71,9 @@ export type ChatHistorySummary = {
   activeRun?: SidebarConversation["activeRun"];
   /** K-brain's delegation state of a model-started child; desktop only. */
   delegationState?: SidebarConversation["delegationState"];
+  /** Child reports the model has not seen yet; synced to the Gateway as well. */
+  pendingChildReports?: SidebarConversation["pendingChildReports"];
+  childReportsHeld?: boolean;
 };
 
 export type ChatHistoryShareStatus = {

@@ -1,5 +1,6 @@
 import { ChatEmptyState } from "@liveagent/ui/components/chat/ChatEmptyState";
 import { ChatFileLinkContextMenuHost } from "@liveagent/ui/components/chat/ChatFileLinkContextMenu";
+import { PendingChildReports } from "@liveagent/ui/components/chat/PendingChildReports";
 import { TranscriptCommentProvider } from "@liveagent/ui/components/chat/TranscriptCommentContext";
 import { TranscriptFindBar } from "@liveagent/ui/components/chat/TranscriptFindBar";
 import { TranscriptQuoteSelection } from "@liveagent/ui/components/chat/TranscriptQuoteSelection";
@@ -365,6 +366,9 @@ export const ChatTranscript = memo(function ChatTranscript(props: ChatTranscript
                 />
               </RowInteractionProvider>
             </TurnErrorSettingsProvider>
+            {conversationId ? (
+              <PendingChildReports conversationId={conversationId} className="mt-4" />
+            ) : null}
           </div>
 
           <div style={{ height: transcriptBottomReservePx }} />

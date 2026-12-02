@@ -1,10 +1,14 @@
 // What the transcript needs to know about child sessions: the StartSession card shows its
-// child's state and opens it, and a delegated task links back to its parent. Each host's
+// child's state and opens it, a delegated task links back to its parent, and a parent lists the
+// child reports its model has not seen yet. Each host's
 // sidebar publishes its rows and run state here; the cards read it. The store is module-level
 // because the transcript components have no route to the sidebar's props.
 
 import { useEffect, useSyncExternalStore } from "react";
 import type { SidebarConversation } from "../sidebar/types";
+import type { ChildReportRef } from "./childReports";
+
+const NO_REPORTS: readonly ChildReportRef[] = [];
 
 type ChildSessionActivity = {
   /** Conversation shown in the main pane. */
@@ -41,7 +45,7 @@ function subscribe(listener: () => void) {
 
 const getActivity = () => activity;
 
-export type ChildSessionStatus = "running" | "awaiting" | "interrupted" | "finished";
+export type ChildSessionStatus = "running" | "awaiting" | "interrupted" | "finished" | "reported";
 
 type ChildSessionCardState = {
   conversationId?: string;
@@ -52,7 +56,8 @@ type ChildSessionCardState = {
 
 /**
  * The most active of what this host knows (its running set, approvals and questions) and what
- * K-brain's summary says (active_run, delegation.state; desktop sync only).
+ * K-brain's summary says (active_run, delegation.state; desktop sync only). "reported": the
+ * delegated task ended and K-brain queued or delivered its report to the parent.
  */
 function childSessionStatus(
   value: ChildSessionActivity,
@@ -68,6 +73,7 @@ function childSessionStatus(
   ) {
     return "running";
   }
+  if (row?.delegationState === "reported") return "reported";
   return row?.delegationState === "interrupted" ? "interrupted" : "finished";
 }
 
@@ -108,6 +114,16 @@ export function useParentConversation(
     ...(title ? { title } : {}),
     ...(open ? { open: () => open(parentId) } : {}),
   };
+}
+
+/** The reports a conversation's model has not seen yet, from its summary (K-brain child_reports). */
+export function usePendingChildReports(conversationId: string): {
+  reports: readonly ChildReportRef[];
+  held: boolean;
+} {
+  const value = useSyncExternalStore(subscribe, getActivity, getActivity);
+  const row = value.byId.get(conversationId.trim());
+  return { reports: row?.pendingChildReports ?? NO_REPORTS, held: row?.childReportsHeld === true };
 }
 
 /** Publishes a sidebar's rows and run state for the cards; the last mounted sidebar wins. */

@@ -1,3 +1,4 @@
+import type { ChildReportRef } from "@liveagent/ui/lib/chat/childReports";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import type { RetryAttemptRecord } from "@liveagent/ui/lib/chat/retryAttempts";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
@@ -80,6 +81,7 @@ export type TranscriptRow =
       timestamp?: number;
       backgroundNotice?: boolean;
       delegatedTask?: boolean;
+      childReports?: ChildReportRef[];
     }
   | {
       key: string;

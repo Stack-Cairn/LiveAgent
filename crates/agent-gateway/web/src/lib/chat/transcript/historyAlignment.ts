@@ -1,3 +1,4 @@
+import { sameChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import { type ChatEntry, safeStringify } from "@/lib/chatUi";
 
 import { rebuildTurnFromSnapshot } from "./turnReducer";
@@ -720,7 +721,8 @@ function alignEnrich(params: {
         previous?.id !== entry.id ||
         (entry.kind === "user" &&
           previous?.kind === "user" &&
-          entry.backgroundNotice !== previous.backgroundNotice)
+          (entry.backgroundNotice !== previous.backgroundNotice ||
+            !sameChildReportRefs(entry.childReports, previous.childReports)))
       );
     });
 

@@ -300,7 +300,8 @@ func sessionSummary(id string, session Session) *gatewayv2.ConversationSummary {
 	return &gatewayv2.ConversationSummary{Id: id, Title: title, CreatedAt: created, UpdatedAt: updated, MessageCount: count,
 		ProviderId: session.Model.Provider, Model: session.Model.Model, SessionId: session.ID, Cwd: session.CWD,
 		IsPinned: session.Pinned, IsShared: session.Shared, SelectedModelJson: string(model),
-		ParentId: strings.TrimSpace(session.ParentSessionID), Origin: strings.TrimSpace(session.Origin), Depth: session.Depth}
+		ParentId: strings.TrimSpace(session.ParentSessionID), Origin: strings.TrimSpace(session.Origin), Depth: session.Depth,
+		PendingChildReports: childReportRefsProto(session.PendingChildReports), ChildReportsHeld: session.ChildReportsHeld}
 }
 
 // historySummaryLocked is sessionSummary with parent_id moved into the browser's
@@ -397,6 +398,10 @@ func historyMessagesJSON(messages []Message, firstOffset int32) (string, error) 
 		}
 		if message.Role == "user" && isBackgroundNotice(message) {
 			entry["liveAgentBackgroundNotice"] = true
+			// Only K-brain's own child_reports field marks a report, never the text.
+			if refs := childReportsJSON(message.ChildReports); refs != nil && message.Origin == OriginBackground {
+				entry["liveAgentChildReports"] = refs
+			}
 		}
 		if message.Role == "user" && message.Origin == OriginDelegated {
 			entry["liveAgentDelegatedTask"] = true

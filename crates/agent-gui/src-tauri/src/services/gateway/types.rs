@@ -190,6 +190,23 @@ pub struct GatewayHistorySyncConversation {
     pub origin: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<i32>,
+    /// Child reports the model has not seen yet (K-brain child_reports) and
+    /// whether they wait for the user's next message; older frontends omit both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_child_reports: Option<Vec<GatewayChildReportRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_reports_held: Option<bool>,
+}
+
+/// One child-session report: the child's backend session id, title and state.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayChildReportRef {
+    pub session_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -17,12 +17,24 @@ type KBrainActiveRun = {
 type KBrainDelegation = {
   initiation: "instructed" | "suggested";
   reason?: string;
-  /** "interrupted" and any future value: not running and not a normal completion. */
-  state: "running" | "finished" | "interrupted" | (string & {});
+  /**
+   * "reported" (capability child_reports): finished and its report queued for the parent.
+   * "interrupted" and any future value: not running and not a normal completion.
+   */
+  state: "running" | "finished" | "reported" | "interrupted" | (string & {});
   parent_run_id: string;
   parent_tool_call_id?: string;
   client_request_id: string;
 };
+
+/**
+ * One child session report (capability child_reports): the child, its title and how its run
+ * ended ("completed" | "failed" | "cancelled"; later backends may add values).
+ */
+type KBrainChildReportRef = { session_id: string; title: string; state: string };
+
+/** A terminal run event's `parent_run`: the parent run this run's end started (child_reports). */
+export type KBrainParentRunRef = { session_id: string; client_request_id: string };
 
 export type KBrainModelRef = {
   provider: string;
@@ -122,6 +134,8 @@ export type KBrainMessage = {
   origin?: string;
   /** Persisted user authorship, exposed by newer backends for history display. */
   authored?: boolean;
+  /** The child sessions a background message reports on (capability child_reports). */
+  child_reports?: KBrainChildReportRef[];
 };
 
 /** 调用如何运行（仅展示用，均可缺省）：命令类工具的退出码、是否超时，工具自身耗时。 */
@@ -278,6 +292,10 @@ export type KBrainSession = {
   active_run?: KBrainActiveRun;
   /** The task the model handed to this child session; only model-started children have it. */
   delegation?: KBrainDelegation;
+  /** Child reports the model has not seen yet, without their text (capability child_reports). */
+  pending_child_reports?: KBrainChildReportRef[];
+  /** Set while the reports wait for the user's next run instead of starting one. */
+  child_reports_held?: boolean;
   messages?: KBrainMessage[];
   active_messages?: KBrainMessage[];
   tasks?: KBrainSubagent[];

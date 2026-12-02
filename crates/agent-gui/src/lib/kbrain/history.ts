@@ -33,6 +33,7 @@ import type {
   ConversationPersistenceCursor,
 } from "../chat/history/chatHistory";
 import { linkKBrainSubagentToolCalls } from "../subagents/kbrainSubagentStore";
+import { kbrainMessageChildReports, kbrainSessionChildReports } from "./childReports";
 import { childConversationRelation, clearChildConversation } from "./childSessionRelations";
 import { createKBrainClient } from "./client";
 import { historyErrorStatus, recoverLegacyHistory } from "./historyMigration";
@@ -206,12 +207,15 @@ function toMessage(
     // 后端自己送来的通知（wait 结果、进程退出、后台任务报告）不是用户写的，
     // 标出来让对话按系统通知显示，而不是用户气泡。
     if (isBackgroundNotice(message, rawText)) {
+      // Child session reports: only K-brain's child_reports field marks one, never the text.
+      const childReports = kbrainMessageChildReports(message);
       return {
         role: "user",
         content,
         timestamp,
         ...(message.id ? { id: message.id } : {}),
         liveAgentBackgroundNotice: true,
+        ...(childReports ? { liveAgentChildReports: childReports } : {}),
       } as Message;
     }
     if (message.origin === KBRAIN_ORIGIN_DELEGATED) {
@@ -451,6 +455,7 @@ export function summaryForSession(
     externalRun: externalRunOf(session),
     activeRun: activeRunOf(session),
     delegationState: delegationStateOf(session),
+    ...kbrainSessionChildReports(session),
   };
 }
 
@@ -460,8 +465,8 @@ function delegationStateOf(
 ): SidebarConversation["delegationState"] {
   const state = session.delegation?.state;
   if (state === undefined) return undefined;
-  if (state === "running") return "running";
-  return state === "finished" ? "finished" : "interrupted";
+  const known = ["running", "finished", "reported"] as const;
+  return known.find((value) => value === state) ?? "interrupted";
 }
 
 /** The turn K-brain runs in the session itself (capability model_child_sessions). */

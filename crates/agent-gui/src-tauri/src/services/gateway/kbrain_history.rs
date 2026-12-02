@@ -31,6 +31,25 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         parent_id: text("parentId"),
         origin: text("origin"),
         depth: number("depth").clamp(0, i32::MAX as i64) as i32,
+        // Child reports keep the child's backend session id; the WebUI finds it by session_id.
+        pending_child_reports: value["pendingChildReports"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        let field = |key: &str| item[key].as_str().unwrap_or_default().trim();
+                        (!field("sessionId").is_empty()).then(|| proto::ChildReportRef {
+                            session_id: field("sessionId").to_string(),
+                            title: field("title").to_string(),
+                            state: field("state").to_string(),
+                        })
+                    })
+                    .take(256)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        child_reports_held: value["childReportsHeld"].as_bool().unwrap_or(false),
     }
 }
 

@@ -1,6 +1,7 @@
 // Child sessions: starting one, folding a family, the hint on a child whose parent is not
 // listed, deleting a parent that has children, and the child sessions the model starts (its
-// suggestion card, the card of its call, the task message and the limit setting). The modules
+// suggestion card, the card of its call, the task message and the limit setting), and the
+// reports children send back to their parent. The modules
 // that render these messages import this file, which registers both locales before they render.
 import { registerTranslations } from "../hostTranslations";
 
@@ -49,7 +50,20 @@ registerTranslations({
     "chat.childSessions.card.finished": "已结束",
     "chat.childSessions.card.interrupted": "已中断",
     "chat.childSessions.card.notStarted": "没有开启",
+    "chat.childSessions.card.reported": "已回报",
     "chat.childSessions.card.open": "打开",
+    "chat.childSessions.reports.heading": "子会话回报",
+    "chat.childSessions.reports.pendingHeading": "还没交给模型的子会话回报",
+    "chat.childSessions.reports.state.completed": "已完成",
+    "chat.childSessions.reports.state.failed": "失败",
+    "chat.childSessions.reports.state.cancelled": "已停止",
+    "chat.childSessions.reports.state.ended": "已结束",
+    "chat.childSessions.reports.untitled": "未命名的子会话",
+    "chat.childSessions.reports.missing": "子会话不在列表中",
+    "chat.childSessions.reports.nextMessage": "下次发消息时模型会看到这些回报。",
+    "chat.childSessions.reports.held": "已暂停自动处理回报，发一条消息后恢复。",
+    "chat.childSessions.reports.showText": "展开回报全文",
+    "chat.childSessions.reports.hideText": "收起回报全文",
     "chat.childSessions.delegated.heading": "父会话交办的任务",
     "chat.childSessions.delegated.from": "来自“{title}”",
     "chat.childSessions.delegated.openParent": "打开父会话",
@@ -106,7 +120,22 @@ registerTranslations({
     "chat.childSessions.card.finished": "Finished",
     "chat.childSessions.card.interrupted": "Interrupted",
     "chat.childSessions.card.notStarted": "Not started",
+    "chat.childSessions.card.reported": "Reported",
     "chat.childSessions.card.open": "Open",
+    "chat.childSessions.reports.heading": "Child session reports",
+    "chat.childSessions.reports.pendingHeading": "Child session reports the model has not seen",
+    "chat.childSessions.reports.state.completed": "Completed",
+    "chat.childSessions.reports.state.failed": "Failed",
+    "chat.childSessions.reports.state.cancelled": "Stopped",
+    "chat.childSessions.reports.state.ended": "Ended",
+    "chat.childSessions.reports.untitled": "Untitled child session",
+    "chat.childSessions.reports.missing": "Child session not in the list",
+    "chat.childSessions.reports.nextMessage":
+      "The model sees these reports with your next message.",
+    "chat.childSessions.reports.held":
+      "Automatic handling of reports is paused. Send a message to resume it.",
+    "chat.childSessions.reports.showText": "Show the full reports",
+    "chat.childSessions.reports.hideText": "Hide the full reports",
     "chat.childSessions.delegated.heading": "Task from the parent conversation",
     "chat.childSessions.delegated.from": 'From "{title}"',
     "chat.childSessions.delegated.openParent": "Open parent",

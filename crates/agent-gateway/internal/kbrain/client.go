@@ -60,6 +60,18 @@ type Session struct {
 	ParentSessionID string `json:"parent_session_id,omitempty"`
 	Origin          string `json:"origin,omitempty"`
 	Depth           int32  `json:"depth,omitempty"`
+	// Child reports the model has not seen yet and whether they wait for the
+	// user's next run (K-brain child_reports capability).
+	PendingChildReports []ChildReportRef `json:"pending_child_reports,omitempty"`
+	ChildReportsHeld    bool             `json:"child_reports_held,omitempty"`
+}
+
+// ChildReportRef names one child-session report: the child's session id, its
+// title and how its run ended ("completed", "failed", "cancelled").
+type ChildReportRef struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
 }
 
 type SessionPage struct {
@@ -142,6 +154,8 @@ type Message struct {
 	// (a wait result, a process exit, a background task report).
 	Origin   string `json:"origin,omitempty"`
 	Authored bool   `json:"authored,omitempty"`
+	// ChildReports names the child sessions a background message reports on.
+	ChildReports []ChildReportRef `json:"child_reports,omitempty"`
 }
 
 // ErrorDetail classifies a failed run: kind is a stable code (invalid_api_key,

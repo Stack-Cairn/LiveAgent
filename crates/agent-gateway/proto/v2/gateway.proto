@@ -925,6 +925,20 @@ message ConversationSummary {
   string parent_id = 14;
   string origin = 15;
   int32 depth = 16;
+  // Child-session reports the parent's model has not seen yet (K-brain
+  // child_reports), without their text. child_reports_held: the reports wait
+  // for the user's next message instead of starting a run by themselves.
+  repeated ChildReportRef pending_child_reports = 17;
+  bool child_reports_held = 18;
+}
+
+// One child-session report: session_id is the child's backend (K-brain)
+// session id; state is "completed", "failed" or "cancelled" (later backends
+// may add values).
+message ChildReportRef {
+  string session_id = 1;
+  string title = 2;
+  string state = 3;
 }
 
 message HistoryGetRequest {

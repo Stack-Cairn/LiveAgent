@@ -1,5 +1,6 @@
 import type { ToolCall, ToolResultMessage } from "@liveagent/ui/lib/chat/agentTypes";
 import { isStoppedReply, turnErrorOf } from "@liveagent/ui/lib/chat/assistantStatus";
+import { readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import {
   assembleContinuousReply,
   type ReplyStitchClass,
@@ -296,6 +297,10 @@ function buildRawRowsFromEntries(
     if (entry.kind === "user" || entry.kind === "checkpoint" || entry.kind === "error") {
       flushAssistantGroup();
       if (entry.kind === "user") {
+        // Snapshot entries arrive unparsed: report refs count only in their validated shape.
+        const childReports = entry.backgroundNotice
+          ? readChildReportRefs(entry.childReports)
+          : undefined;
         rows.push({
           key: entry.id,
           origin,
@@ -307,6 +312,7 @@ function buildRawRowsFromEntries(
           timestamp: entry.timestamp,
           ...(entry.backgroundNotice ? { backgroundNotice: true } : {}),
           ...(entry.delegatedTask ? { delegatedTask: true } : {}),
+          ...(childReports ? { childReports } : {}),
         });
       } else if (entry.kind === "checkpoint") {
         rows.push({

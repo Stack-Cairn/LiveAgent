@@ -46,7 +46,13 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
   const compactedClass = item.isFromCompactedSegment ? "opacity-70" : "";
 
   if (item.backgroundNotice) {
-    return <BackgroundNoticeMessage text={item.text} className={compactedClass} />;
+    return (
+      <BackgroundNoticeMessage
+        text={item.text}
+        className={compactedClass}
+        childReports={item.childReports}
+      />
+    );
   }
   if (item.delegatedTask) {
     return (

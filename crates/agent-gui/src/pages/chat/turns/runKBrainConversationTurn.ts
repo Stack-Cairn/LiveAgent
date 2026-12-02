@@ -83,7 +83,7 @@ import {
 import { recordPermissionAutoResolved } from "../../../lib/tools/permissionAutoResolved";
 import { projectBackendPlan } from "../../../lib/tools/planModeTools";
 import { hasPendingToolApproval, requestToolApproval } from "../../../lib/tools/toolApproval";
-import { followStartedChildSession } from "../childSessions/followRun";
+import { followParentRun, followStartedChildSession } from "../childSessions/followRun";
 import {
   buildGatewayToolCallPreviewArguments,
   withoutApprovalSyntheticArgs,
@@ -422,6 +422,8 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
         ...turnCommandParams(command, attachClientRequestId),
         // A child's task is accepted before the parent's tool result arrives; 10 s is ample.
         ...(follow ? { attachTimeoutMs: FOLLOW_ATTACH_TIMEOUT_MS } : {}),
+        // A child's run end may start its parent's run to take the report; show that one too.
+        onParentRun: followParentRun,
         onGoalUpdate: (state) => {
           latestGoalState = state;
           if (state.status === "active" || state.status === "continuing") goalInvolved = true;

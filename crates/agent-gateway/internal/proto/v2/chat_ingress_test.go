@@ -24,6 +24,9 @@ func TestChatIngressWireFieldNumbers(t *testing.T) {
 		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "origin", 15},
 		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "depth", 16},
 		{(&ChatRequest{}).ProtoReflect().Descriptor(), "parent_conversation_id", 18},
+		// Child reports: the parent's pending reports and their hold.
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "pending_child_reports", 17},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "child_reports_held", 18},
 	}
 
 	for _, test := range tests {
