@@ -110,3 +110,18 @@ test("the bridge prepares the child before sending and refuses through failClaim
   assert.match(refusal, /failClaimedRequest\(\s*requestId,\s*resolvedConversationId,/);
   assert.match(refusal, /GATEWAY_CHILD_SESSIONS_UNSUPPORTED,/);
 });
+
+test("roles a WebUI request names go into the draft of both send paths, checked at the run", () => {
+  for (const file of ["gateway/useGatewayBridgeListeners.ts", "queue/useChatTurnQueue.ts"]) {
+    const source = readFileSync(new URL(`../../src/pages/chat/${file}`, import.meta.url), "utf8");
+    assert.match(
+      source,
+      /createTextComposerDraft\([\s\S]{0,260}?\),\s*payload\.referencedRoles,\s*\)/,
+      file,
+    );
+  }
+  // The draft only carries IDs; the run keeps enabled roles of the desktop's own table.
+  const { createTextComposerDraft } = loader.loadModule("@liveagent/ui/lib/chat/composerDraft.ts");
+  const draft = createTextComposerDraft("@Ideas go", [], [{ id: "idea" }, { id: "x y" }]);
+  assert.deepEqual(draft.roleMentions, [{ id: "idea", name: "idea" }]);
+});

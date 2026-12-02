@@ -115,6 +115,39 @@ test("a new conversation's first message carries its role (role_id)", () => {
   assert.equal(plainFrame.payload.value.request.roleId, "");
 });
 
+test("roles named with @ travel as referenced_roles: IDs only, each once, at most eight", () => {
+  const named = [
+    { id: "backend", name: "Backend" },
+    { id: "backend", name: "again" },
+    { id: "bad id", name: "x" },
+    ...Array.from({ length: 10 }, (_, index) => ({ id: `r${index}`, name: `R${index}` })),
+  ];
+  const command = socketShared.buildChatCommandPayload({
+    type: "chat.submit",
+    message: "ask [role: Backend](role:backend)",
+    referencedRoles: named,
+  });
+  assert.deepEqual(command.payload.referenced_roles.slice(0, 2), [{ id: "backend" }, { id: "r0" }]);
+  assert.equal(command.payload.referenced_roles.length, 8);
+  const frame = decodeClientFrame(encodeRequestFrame("req-roles", "chat.command", command, "agent-a"));
+  assert.deepEqual(
+    frame.payload.value.request.referencedRoles.map((role) => role.id),
+    ["backend", "r0", "r1", "r2", "r3", "r4", "r5", "r6"],
+  );
+  // The conversation references still travel next to them.
+  const plain = socketShared.buildChatCommandPayload({
+    type: "chat.submit",
+    message: "hi",
+    referencedConversations: [{ id: "c-1", title: "Earlier" }],
+  });
+  assert.deepEqual(plain.payload.referenced_roles, []);
+  const plainFrame = decodeClientFrame(
+    encodeRequestFrame("req-plain-roles", "chat.command", plain, "agent-a"),
+  );
+  assert.deepEqual(plainFrame.payload.value.request.referencedRoles, []);
+  assert.equal(plainFrame.payload.value.request.referencedConversations[0].id, "c-1");
+});
+
 test("conversation summaries carry the role snapshot as role_json", () => {
   const role = JSON.stringify({ id: "role-1", name: "Reviewer", access: "readonly" });
   const decoded = decodeServerFrame(

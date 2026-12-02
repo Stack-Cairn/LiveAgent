@@ -10,7 +10,6 @@ import {
   type ComposerTurnCommand,
 } from "@liveagent/ui/lib/chat/composerCommands";
 import { normalizeLogicalLineEndings } from "@liveagent/ui/lib/chat/composerText";
-import { normalizeConversationMentionReferences } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
   createUserMessageWithUploads,
   mergePendingUploadedFiles,
@@ -141,6 +140,7 @@ import {
 } from "./chatRunFinalization";
 import { buildPreparedContext as buildPreparedConversationContext } from "./conversationContextBuilders";
 import { startConversationTitleJob } from "./conversationTitleJob";
+import { draftMentionReferences } from "./draftMentions";
 import {
   ChatModelSelectionError,
   type EffectiveChatModelSelection,
@@ -607,10 +607,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       return false;
     }
 
-    // 粘贴等路径可能让草稿携带超限/重复/自引用的会话引用；发送边界统一
-    // 归一化（带当前会话 ID 过滤自引用），与 gateway 队列路径语义一致。
-    const referencedConversations = normalizeConversationMentionReferences(
-      composerDraft?.conversationMentions ?? [],
+    // 发送边界统一归一化会话引用与点名的职位（见 draftMentions）。
+    const { referencedConversations, referencedRoles } = draftMentionReferences(
+      composerDraft,
       conversationId,
     );
     const userMessage = following
@@ -1563,6 +1562,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
             taskStateStore,
             conversationId,
             referencedConversations,
+            referencedRoles,
             checkpointTurnId: pendingUserMessage.id,
             conversationCwd,
             fallbackTitle,

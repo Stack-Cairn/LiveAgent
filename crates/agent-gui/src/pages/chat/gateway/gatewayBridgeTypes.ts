@@ -37,6 +37,8 @@ export type GatewayChatRequestEvent = {
   commandSafetyMode?: string;
   uploadedFiles?: PendingUploadedFile[];
   referencedConversations?: ConversationMentionReference[];
+  /** Roles the WebUI user picked with @; the desktop checks them again against its table. */
+  referencedRoles?: { id: string }[];
   queuePolicy?: "auto" | "append" | "interrupt" | string;
   /** WebUI 输入框“/”指令：set/resume 经 K-brain goal 接口开始本轮（Gateway 已校验）。 */
   goalAction?: string;

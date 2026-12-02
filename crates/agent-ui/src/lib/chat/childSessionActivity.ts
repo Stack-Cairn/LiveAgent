@@ -50,9 +50,14 @@ export type ChildSessionStatus = "running" | "awaiting" | "interrupted" | "finis
 type ChildSessionCardState = {
   conversationId?: string;
   title?: string;
+  /** The child's role from its summary (K-brain session_roles). */
+  role?: SidebarConversation["role"];
   status: ChildSessionStatus;
   open?: () => void;
 };
+
+/** Deepest level whose model gets StartSession; a third-level session (depth 2) has none. */
+const MAX_STARTING_DEPTH = 1;
 
 /**
  * The most active of what this host knows (its running set, approvals and questions) and what
@@ -90,6 +95,7 @@ function childSessionCardState(
   return {
     conversationId,
     ...(row?.title ? { title: row.title } : {}),
+    ...(row?.role ? { role: row.role } : {}),
     status,
     ...(open ? { open: () => open(conversationId) } : {}),
   };
@@ -140,6 +146,17 @@ export function usePendingChildReports(conversationId: string): {
 export function useConversationRole(conversationId: string): SidebarConversation["role"] {
   const value = useSyncExternalStore(subscribe, getActivity, getActivity);
   return value.byId.get(conversationId.trim())?.role;
+}
+
+/**
+ * Whether a conversation's model can open child sessions (StartSession): not in a read-only
+ * role's session and not in a third-level one. A conversation the list does not know (a draft)
+ * can.
+ */
+export function useConversationCanStartSessions(conversationId: string): boolean {
+  const value = useSyncExternalStore(subscribe, getActivity, getActivity);
+  const row = value.byId.get(conversationId.trim());
+  return row?.role?.access !== "readonly" && (row?.depth ?? 0) <= MAX_STARTING_DEPTH;
 }
 
 /** Publishes a sidebar's rows and run state for the cards; the last mounted sidebar wins. */

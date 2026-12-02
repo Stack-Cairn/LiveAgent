@@ -71,6 +71,7 @@ func NormalizeRequestBody(body *handler.ChatRequestBody) error {
 		body.ReferencedConversations,
 		body.ConversationID,
 	)
+	body.ReferencedRoles = handler.NormalizeChatRoleReferences(body.ReferencedRoles)
 	body.RuntimeControls = handler.NormalizeChatRuntimeControls(body.RuntimeControls)
 	body.ParentConversationID = strings.TrimSpace(body.ParentConversationID)
 	if body.ParentConversationID == body.ConversationID {
@@ -386,6 +387,7 @@ func buildProtoRequest(body handler.ChatRequestBody) *gatewayv2.ChatRequest {
 		McpServers:              protoMCPServerSelection(body.MCPServers),
 		ParentConversationId:    body.ParentConversationID,
 		RoleId:                  body.RoleID,
+		ReferencedRoles:         handler.ToProtoChatRoleReferences(body.ReferencedRoles),
 	}
 }
 
@@ -435,6 +437,9 @@ func RequestBodyFromProto(req *gatewayv2.ChatRequest) handler.ChatRequestBody {
 	}
 	if selection := req.GetMcpServers(); selection != nil {
 		body.MCPServers = &handler.ChatMCPServerSelectionBody{ServerIDs: append([]string{}, selection.GetServerIds()...)}
+	}
+	for _, role := range req.GetReferencedRoles() {
+		body.ReferencedRoles = append(body.ReferencedRoles, handler.ChatRoleReferenceBody{ID: role.GetId()})
 	}
 	for _, reference := range req.GetReferencedConversations() {
 		body.ReferencedConversations = append(

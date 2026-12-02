@@ -614,6 +614,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
               payload.referencedConversations,
               resolvedConversationId,
             ),
+            payload.referencedRoles,
           ),
           uploadedFilesOverride: uploadedFiles,
           conversationIdOverride: resolvedConversationId,

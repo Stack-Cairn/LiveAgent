@@ -525,6 +525,13 @@ export type KBrainRunOptions = {
   child_sessions?: boolean;
   /** Running child sessions above which StartSession always asks; omitted or 0 means 5. */
   child_session_limit?: number;
+  /**
+   * The client shows the role on StartSession suggestion cards (capability agent_roles): K-brain
+   * then offers StartSession's role and reads referenced_roles. Sent only when advertised.
+   */
+  agent_roles?: boolean;
+  /** Roles the user named in this message with @; each entry has only its ID. */
+  referenced_roles?: { id: string }[];
 };
 
 /** `capabilities.run_sandbox` in /v1/health; every field may be absent on older backends. */

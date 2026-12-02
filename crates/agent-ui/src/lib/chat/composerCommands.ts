@@ -435,8 +435,12 @@ function draftHasStructuredContext(draft: MentionComposerDraft | undefined) {
   return (
     draft.largePastes.length > 0 ||
     (draft.conversationMentions?.length ?? 0) > 0 ||
+    (draft.roleMentions?.length ?? 0) > 0 ||
     draft.segments.some(
-      (segment) => segment.type === "largePaste" || segment.type === "conversationMention",
+      (segment) =>
+        segment.type === "largePaste" ||
+        segment.type === "conversationMention" ||
+        segment.type === "roleMention",
     )
   );
 }

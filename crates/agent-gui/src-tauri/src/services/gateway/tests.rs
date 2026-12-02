@@ -141,6 +141,7 @@ fn gateway_chat_request(
         plan_command: false,
         parent_conversation_id: String::new(),
         role_id: String::new(),
+        referenced_roles: Vec::new(),
     }
 }
 
@@ -226,6 +227,56 @@ fn gateway_chat_command_mapping_preserves_rebase_signal() {
     assert_eq!(
         event.referenced_conversations[0].updated_at,
         1_772_000_000_000
+    );
+}
+
+#[test]
+fn gateway_chat_command_mapping_keeps_valid_unique_role_ids_up_to_eight() {
+    let role = |id: &str| proto::ChatRoleReference { id: id.to_string() };
+    let mut referenced_roles = vec![
+        role(" backend-lead "),
+        role("backend-lead"),
+        role("bad id"),
+        role(""),
+        role(&"x".repeat(65)),
+    ];
+    referenced_roles.extend((0..10).map(|index| role(&format!("role_{index}"))));
+    let request = proto::ChatRequest {
+        conversation_id: "conversation-roles".to_string(),
+        message: "@roles".to_string(),
+        referenced_roles,
+        ..Default::default()
+    };
+
+    let event = GatewayController::build_gateway_chat_request_event(
+        "run-roles".to_string(),
+        request,
+        false,
+        None,
+    );
+
+    let ids: Vec<&str> = event
+        .referenced_roles
+        .iter()
+        .map(|role| role.id.as_str())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "backend-lead",
+            "role_0",
+            "role_1",
+            "role_2",
+            "role_3",
+            "role_4",
+            "role_5",
+            "role_6"
+        ]
+    );
+    let payload = serde_json::to_value(&event).expect("serialize event");
+    assert_eq!(
+        payload["referencedRoles"][0],
+        serde_json::json!({ "id": "backend-lead" })
     );
 }
 

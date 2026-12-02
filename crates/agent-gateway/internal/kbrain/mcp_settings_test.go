@@ -66,6 +66,10 @@ func TestRelayMCPSettingsReadSaveClearAndFailure(t *testing.T) {
 	if !strings.Contains(get.GetSettingsJson(), `"browserLocalSettings":["locale","theme","system","customSettings"]`) {
 		t.Fatalf("relay snapshot does not declare browser-local fields: %s", get.GetSettingsJson())
 	}
+	// The relay opens no child sessions, so its snapshot says @ cannot name roles.
+	if !strings.Contains(get.GetSettingsJson(), `"roleDispatch":false`) {
+		t.Fatalf("relay snapshot without roleDispatch:false: %s", get.GetSettingsJson())
+	}
 	if !strings.Contains(get.GetSettingsJson(), `"roles":[]`) || !strings.Contains(get.GetSettingsJson(), `"rolesRevision":null`) {
 		t.Fatalf("relay snapshot does not say the backend has no roles: %s", get.GetSettingsJson())
 	}

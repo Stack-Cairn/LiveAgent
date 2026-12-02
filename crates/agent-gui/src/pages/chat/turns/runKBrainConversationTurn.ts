@@ -52,6 +52,7 @@ import { getKBrainHistoryWindow } from "../../../lib/kbrain/history";
 import { mergeUnacceptedKBrainInputs, protectKBrainInput } from "../../../lib/kbrain/historySync";
 import { getKBrainSessionId } from "../../../lib/kbrain/mapping";
 import { kbrainRunMcpServerIds } from "../../../lib/kbrain/mcp";
+import { kbrainReferencedRoles } from "../../../lib/kbrain/roleReferences";
 import { isKBrainHtmlPreviewsPreferred } from "../../../lib/kbrain/sandboxedUiPreferences";
 import { kbrainPromptText } from "../../../lib/kbrain/sessionTitle";
 import { canonicalKBrainToolPolicies } from "../../../lib/kbrain/toolPolicies";
@@ -123,6 +124,11 @@ export function canonicalRunOptions(params: Params, uploadsRoot?: string): KBrai
   const referencedConversations = agentMode
     ? kbrainReferencedConversations(params.referencedConversations, params.conversationId)
     : [];
+  // Plan mode opens no child sessions, so it names no roles; the tokens stay in the text.
+  const referencedRoles =
+    agentMode && params.planModeEnabled !== true
+      ? kbrainReferencedRoles(params.referencedRoles)
+      : [];
   return {
     mode: agentMode ? "agent" : "chat",
     ...(reasoning ? { reasoning } : {}),
@@ -142,13 +148,16 @@ export function canonicalRunOptions(params: Params, uploadsRoot?: string): KBrai
     ...(agentMode && params.planModeEnabled !== undefined
       ? { plan_mode_enabled: params.planModeEnabled }
       : {}),
-    // The client drops both unless the backend advertises model_child_sessions.
+    // The client drops both unless the backend advertises model_child_sessions. agent_roles
+    // says the cards show roles; it and referenced_roles go only with capability agent_roles.
     ...(agentMode
       ? {
           child_sessions: true,
           child_session_limit: normalizeChildSessionLimit(params.childSessionLimit),
+          agent_roles: true,
         }
       : {}),
+    ...(referencedRoles.length ? { referenced_roles: referencedRoles } : {}),
   };
 }
 

@@ -30,6 +30,9 @@ func TestChatIngressWireFieldNumbers(t *testing.T) {
 		// Session roles: the summary's role snapshot and the WebUI's first-turn role.
 		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "role_json", 19},
 		{(&ChatRequest{}).ProtoReflect().Descriptor(), "role_id", 19},
+		// Role dispatch: the roles a WebUI message names with @.
+		{(&ChatRequest{}).ProtoReflect().Descriptor(), "referenced_roles", 20},
+		{(&ChatRoleReference{}).ProtoReflect().Descriptor(), "id", 1},
 	}
 
 	for _, test := range tests {

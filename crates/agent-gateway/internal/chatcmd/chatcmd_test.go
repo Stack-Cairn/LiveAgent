@@ -3,6 +3,7 @@ package chatcmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -58,6 +59,31 @@ func TestRoleIDSurvivesGatewayCommandRoundTrip(t *testing.T) {
 	envelope := buildCommandEnvelope("run-role", "chat.submit", body, nil)
 	if got := envelope.GetChatCommand().GetRequest().GetRoleId(); got != "role-1" {
 		t.Fatalf("forwarded role_id = %q", got)
+	}
+}
+
+func TestReferencedRolesAreNormalizedAndForwarded(t *testing.T) {
+	roles := []*gatewayv2.ChatRoleReference{{Id: " backend "}, {Id: "backend"}, {Id: "bad id"}, {Id: ""}}
+	for index := 0; index < 10; index++ {
+		roles = append(roles, &gatewayv2.ChatRoleReference{Id: fmt.Sprintf("r%d", index)})
+	}
+	body := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-roles", ReferencedRoles: roles})
+	if err := NormalizeRequestBody(&body); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if len(body.ReferencedRoles) != handler.MaxChatRoleReferences || body.ReferencedRoles[0].ID != "backend" || body.ReferencedRoles[1].ID != "r0" {
+		t.Fatalf("ReferencedRoles = %+v", body.ReferencedRoles)
+	}
+	forwarded := buildCommandEnvelope("run-roles", "chat.submit", body, nil).GetChatCommand().GetRequest().GetReferencedRoles()
+	if len(forwarded) != handler.MaxChatRoleReferences || forwarded[0].GetId() != "backend" || forwarded[7].GetId() != "r6" {
+		t.Fatalf("forwarded roles = %+v", forwarded)
+	}
+	none := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-none"})
+	if err := NormalizeRequestBody(&none); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if got := buildCommandEnvelope("run-none", "chat.submit", none, nil).GetChatCommand().GetRequest().GetReferencedRoles(); len(got) != 0 {
+		t.Fatalf("forwarded roles without any = %+v", got)
 	}
 }
 

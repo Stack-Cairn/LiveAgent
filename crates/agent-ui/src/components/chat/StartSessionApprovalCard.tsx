@@ -5,6 +5,7 @@
 
 import "@liveagent/ui/i18n/namespaces/childSessions";
 import { GitBranch, Loader2 } from "@liveagent/ui/components/IconSet";
+import { StartSessionRoleLine } from "@liveagent/ui/components/roles/StartSessionRoleLine";
 import { Button } from "@liveagent/ui/components/ui/button";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -153,6 +154,7 @@ export function StartSessionApprovalCard(props: {
         >
           {detail.title}
         </p>
+        {detail.role ? <StartSessionRoleLine role={detail.role} /> : null}
         {detail.reason ? (
           <p
             data-start-session-reason=""

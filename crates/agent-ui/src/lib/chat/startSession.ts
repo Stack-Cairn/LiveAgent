@@ -3,6 +3,8 @@
 // result names the child session it started. Field names stay in this file so a protocol
 // rename touches one place.
 
+import { readSessionRole, type SessionRole } from "../settings/roles";
+
 export const START_SESSION_TOOL_NAME = "StartSession";
 
 /** K-brain /v1/health capability: run option child_sessions, summaries with active_run. */
@@ -20,6 +22,11 @@ export type StartSessionApprovalDetail = {
   title: string;
   brief: string;
   reason?: string;
+  /**
+   * The role the child would work in (capability agent_roles): K-brain's snapshot from before
+   * it asked, which is also what an approval starts the child with.
+   */
+  role?: SessionRole;
 };
 
 function text(value: unknown): string {
@@ -34,11 +41,13 @@ export function readStartSessionApprovalDetail(
   const record = value as Record<string, unknown>;
   if (record.kind !== "start_session") return undefined;
   const reason = text(record.reason);
+  const role = readSessionRole(record.role);
   return {
     kind: "start_session",
     title: text(record.title),
     brief: text(record.brief),
     ...(reason ? { reason } : {}),
+    ...(role ? { role } : {}),
   };
 }
 
@@ -50,6 +59,8 @@ type StartSessionResult = {
   /** The child's first turn, to attach to. */
   clientRequestId: string;
   runId: string;
+  /** The role the child was started with (capability agent_roles). */
+  role?: SessionRole;
 };
 
 /**
@@ -70,5 +81,12 @@ export function parseStartSessionResult(output: string): StartSessionResult | nu
   const sessionId = text(record.session_id);
   const clientRequestId = text(record.client_request_id);
   if (record.status !== "started" || !sessionId || !clientRequestId) return null;
-  return { sessionId, title: text(record.title), clientRequestId, runId: text(record.run_id) };
+  const role = readSessionRole(record.role);
+  return {
+    sessionId,
+    title: text(record.title),
+    clientRequestId,
+    runId: text(record.run_id),
+    ...(role ? { role } : {}),
+  };
 }

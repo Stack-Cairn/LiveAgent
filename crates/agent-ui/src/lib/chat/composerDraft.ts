@@ -17,8 +17,10 @@ import {
   formatConversationMentionToken,
   formatFileMentionToken,
   formatMarkdownReferenceDestination,
+  formatRoleMentionToken,
   MARKDOWN_REFERENCE_PATTERN,
   normalizeConversationMentionReferences,
+  normalizeRoleMentionReferences,
   parseMarkdownConversationMentionReference,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import { buildComposerQuoteInsertion } from "@liveagent/ui/lib/chat/transcriptQuote";
@@ -72,6 +74,7 @@ function formatComposerDraftSegment(
     return formatConversationMentionToken(segment.conversation);
   }
   if (segment.type === "codeMention") return formatCodeMentionToken(segment.reference);
+  if (segment.type === "roleMention") return formatRoleMentionToken(segment.role);
   const file = pastedFileById?.get(segment.paste.id);
   return file ? `[${segment.paste.label}: ${file.relativePath}]` : segment.paste.text;
 }
@@ -123,9 +126,16 @@ export function validateImportedPastedTextFiles(
   return mapImportedPastedTextFiles(pastes, importedFiles);
 }
 
+/**
+ * A draft for text sent without the composer (WebUI requests, queued WebUI turns, edit and
+ * resend). Conversation tokens become mentions only when listed in `referencedConversations`.
+ * `referencedRoles` are the roles the request names (the WebUI's own @ picks); role tokens in
+ * the text never name a role, so an edited message names none.
+ */
 export function createTextComposerDraft(
   text: string,
   referencedConversations?: readonly ConversationMentionReference[],
+  referencedRoles?: unknown,
 ): MentionComposerDraft {
   const normalizedText = normalizeLogicalLineEndings(text);
   const allowed = new Map(
@@ -169,6 +179,7 @@ export function createTextComposerDraft(
     gitFileMentions: [],
     conversationMentions,
     codeMentions: [],
+    roleMentions: normalizeRoleMentionReferences(referencedRoles),
     isEmpty: normalizedText.trim().length === 0,
   };
 }

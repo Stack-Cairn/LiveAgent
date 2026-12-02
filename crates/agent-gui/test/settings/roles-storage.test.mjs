@@ -57,6 +57,7 @@ test("roles load from K-brain with their revision when the backend has session_r
     async (requests) => {
       const loaded = await roleStorage.loadKBrainRoleSettings();
       assert.equal(loaded.rolesRevision, 3);
+      assert.equal(loaded.roleDispatch, false, "no agent_roles: @ cannot name roles");
       assert.deepEqual(
         loaded.roles.map((role) => role.id),
         ["r1"],
@@ -69,6 +70,20 @@ test("roles load from K-brain with their revision when the backend has session_r
   );
 });
 
+test("a backend with agent_roles lets @ name roles", async () => {
+  await withBackend(
+    (path) =>
+      path === "/v1/health"
+        ? health({ session_roles: 1, agent_roles: 1 })
+        : Response.json({ version: "kbrain.agent.v1", revision: 4, roles: [wireRole("r1")] }),
+    async () => {
+      const loaded = await roleStorage.loadKBrainRoleSettings();
+      assert.equal(loaded.roleDispatch, true);
+      assert.equal(settingsModule.normalizeSettings(loaded).roleDispatch, true);
+    },
+  );
+});
+
 test("a backend without session_roles is never asked for roles", async () => {
   await withBackend(
     (path) => {
@@ -77,7 +92,7 @@ test("a backend without session_roles is never asked for roles", async () => {
     },
     async (requests) => {
       const loaded = await roleStorage.loadKBrainRoleSettings();
-      assert.deepEqual(loaded, { roles: [] });
+      assert.deepEqual(loaded, { roles: [], roleDispatch: false });
       assert.equal(requests.length, 1);
     },
   );
@@ -90,7 +105,7 @@ test("a failed role read leaves roles hidden instead of failing the settings loa
         ? health({ session_roles: 1 })
         : new Response("broken", { status: 500 }),
     async () => {
-      assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), { roles: [] });
+      assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), { roles: [], roleDispatch: false });
     },
   );
 });

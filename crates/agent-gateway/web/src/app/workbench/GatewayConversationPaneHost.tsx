@@ -31,7 +31,10 @@ import {
 } from "@liveagent/ui/lib/chat/checkpointRewind";
 import type { ComposerCommandHost } from "@liveagent/ui/lib/chat/composerCommands";
 import { deriveContextUsageTokens } from "@liveagent/ui/lib/chat/contextUsage";
-import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
+import type {
+  ConversationMentionReference,
+  RoleMentionReference,
+} from "@liveagent/ui/lib/chat/mentionReferences";
 import { selectLatestTaskProgress } from "@liveagent/ui/lib/chat/taskProgress";
 import {
   pendingToolApprovalFromToolCall,
@@ -160,7 +163,7 @@ export type GatewayConversationPaneHostContext = {
   sendChat: SendChatFn;
   cancelChat: (conversationId: string) => Promise<void> | void;
   materializeComposerDraftForSend: (
-    draft: MentionComposerDraft,
+    draft: MentionComposerDraft | null,
     files: PendingUploadedFile[],
     workdir: string,
     targetConversationId?: string,
@@ -168,6 +171,7 @@ export type GatewayConversationPaneHostContext = {
     text: string;
     uploadedFiles: PendingUploadedFile[];
     referencedConversations: ConversationMentionReference[];
+    referencedRoles: RoleMentionReference[];
   }>;
   /** 在途导入归属的会话 id:上传禁用/动画只作用在目标会话的 Pane 上。 */
   uploadingConversationId: string | null;
@@ -622,27 +626,21 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
     void (async () => {
       try {
         const files = context.getPendingUploads(conversationId).slice();
-        let text: string;
-        let uploadedFiles: PendingUploadedFile[];
-        let referencedConversations = draft?.conversationMentions ?? [];
+        let materialized: Awaited<ReturnType<typeof context.materializeComposerDraftForSend>>;
         try {
-          const materialized = draft
-            ? await context.materializeComposerDraftForSend(
-                draft,
-                files,
-                workdirRef.current,
-                conversationId,
-              )
-            : { text: "", uploadedFiles: files, referencedConversations: [] };
-          text = materialized.text;
-          uploadedFiles = materialized.uploadedFiles;
-          referencedConversations = materialized.referencedConversations;
+          materialized = await context.materializeComposerDraftForSend(
+            draft,
+            files,
+            workdirRef.current,
+            conversationId,
+          );
         } catch (error) {
           context.notifyError(
             error instanceof Error ? error.message : t("chat.largePasteImportFailed"),
           );
           return;
         }
+        const { text, uploadedFiles, referencedConversations, referencedRoles } = materialized;
         if (!text && uploadedFiles.length === 0) return;
         composerRef.current?.clear();
         context.updatePendingUploads(conversationId, () => []);
@@ -660,6 +658,7 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
             conversationId,
             uploadedFiles,
             referencedConversations,
+            referencedRoles,
             runtimeControls: paneRuntimeControls,
             ...(busy ? { queuePolicy: "append" as const, optimisticEcho: false } : {}),
           });

@@ -94,6 +94,14 @@ pub struct GatewayChatRequestEvent {
     pub parent_conversation_id: String,
     /// Role of a new conversation started from the WebUI (K-brain session_roles); empty otherwise.
     pub role_id: String,
+    /// Roles the WebUI user named with @ (K-brain agent_roles); empty otherwise.
+    pub referenced_roles: Vec<GatewayRoleReferenceEvent>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayRoleReferenceEvent {
+    pub id: String,
 }
 
 pub(crate) fn is_complete_user_chat_message_ref(ref_value: &proto::ChatMessageRef) -> bool {

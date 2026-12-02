@@ -974,7 +974,38 @@ func startSessionDetail(detail map[string]any) map[string]any {
 			out[field] = clampText(strings.TrimSpace(value), approvalPreviewMax)
 		}
 	}
+	if role := startSessionRole(detail["role"]); role != nil {
+		out["role"] = role
+	}
 	return out
+}
+
+// startSessionRole is the role on a suggestion card (agent_roles): only the
+// fields the card shows; the WebUI cleans the text again when it reads it.
+func startSessionRole(value any) map[string]any {
+	source, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	id, _ := source["id"].(string)
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	role := map[string]any{"id": strings.TrimSpace(id)}
+	if name, ok := source["name"].(string); ok {
+		role["name"] = clampText(strings.TrimSpace(name), 80)
+	}
+	if avatar, ok := source["avatar"].(map[string]any); ok {
+		glyph, _ := avatar["glyph"].(string)
+		color, _ := avatar["color"].(string)
+		if glyph != "" && color != "" {
+			role["avatar"] = map[string]any{"glyph": clampText(glyph, 16), "color": color}
+		}
+	}
+	if access, ok := source["access"].(string); ok && access != "" {
+		role["access"] = access
+	}
+	return role
 }
 
 // clampRules keeps whole rules within max characters in all.

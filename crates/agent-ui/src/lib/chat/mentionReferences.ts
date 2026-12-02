@@ -171,6 +171,68 @@ export function parseMarkdownConversationMentionReference(
   return createConversationMentionReference({ id, title: titleMatch[1] });
 }
 
+/** A role the user named with the @ menu (K-brain run option referenced_roles). */
+export type RoleMentionReference = { id: string; name: string };
+
+/** K-brain refuses a message that names more roles than this. */
+export const MAX_ROLE_MENTIONS = 8;
+
+/** K-brain /v1/health capability: StartSession's role, run options agent_roles/referenced_roles. */
+export const KBRAIN_AGENT_ROLES_CAPABILITY = "agent_roles";
+
+const ROLE_MENTION_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function roleMentionName(value: string) {
+  const name = collapseUnicodeWhitespace(value.replace(/\p{Cf}/gu, "").replace(/\p{Cc}+/gu, " "));
+  return truncateUnicodeScalars(name, 40);
+}
+
+/** A role mention with a valid role ID; the name is cleaned and falls back to the ID. */
+export function createRoleMentionReference(input: {
+  id?: unknown;
+  name?: unknown;
+}): RoleMentionReference | null {
+  const id = typeof input.id === "string" ? input.id.trim() : "";
+  if (!ROLE_MENTION_ID.test(id)) return null;
+  const name = typeof input.name === "string" ? roleMentionName(input.name) : "";
+  return { id, name: name || id };
+}
+
+/** Valid role mentions, first of each ID kept, at most MAX_ROLE_MENTIONS. */
+export function normalizeRoleMentionReferences(input: unknown): RoleMentionReference[] {
+  const normalized: RoleMentionReference[] = [];
+  const seen = new Set<string>();
+  for (const item of Array.isArray(input) ? input : []) {
+    const reference =
+      item && typeof item === "object"
+        ? createRoleMentionReference(item as { id?: unknown; name?: unknown })
+        : null;
+    if (!reference || seen.has(reference.id)) continue;
+    seen.add(reference.id);
+    normalized.push(reference);
+    if (normalized.length >= MAX_ROLE_MENTIONS) break;
+  }
+  return normalized;
+}
+
+/** `[role: Name](role:<id>)`: what the model reads in the message text. */
+export function formatRoleMentionToken(reference: RoleMentionReference) {
+  const normalized = createRoleMentionReference(reference);
+  if (!normalized) return `@${reference.name}`;
+  return `[${escapeMarkdownReferenceLabel(`role: ${normalized.name}`)}](role:${normalized.id})`;
+}
+
+export function parseMarkdownRoleMentionReference(
+  label: string,
+  rawDestination: string,
+): RoleMentionReference | null {
+  const destination = normalizeMarkdownReferenceDestination(rawDestination);
+  if (!destination.toLowerCase().startsWith("role:")) return null;
+  const nameMatch = /^role:\s*(.+)$/i.exec(unescapeMarkdownReferenceLabel(label.trim()));
+  if (!nameMatch?.[1]) return null;
+  return createRoleMentionReference({ id: destination.slice("role:".length), name: nameMatch[1] });
+}
+
 export type AppMentionReference = {
   name: string;
   /** macOS bundle id；其他平台可能缺失，此时以 path 兜底标识。 */

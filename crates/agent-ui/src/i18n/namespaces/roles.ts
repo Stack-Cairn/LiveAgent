@@ -1,5 +1,6 @@
 // Session roles: the settings section and its form, the role picker in the composer, the role
-// on sidebar rows, and the messages when the role table changed elsewhere. The modules that
+// on sidebar rows, naming roles with @ and the role on StartSession cards, and the messages
+// when the role table changed elsewhere. The modules that
 // render these messages import this file, which registers both locales before they render.
 import { registerTranslations } from "../hostTranslations";
 
@@ -84,6 +85,15 @@ registerTranslations({
       "选的职位现在不可用，消息没有发送。请去掉职位或换一个再发送。原因：{reason}",
     "roles.limitReached":
       "K-brain 拒绝保存：职位数已达上限。上限也计入当前版本不认识、因而没有列出的职位，所以这里显示的数量可能少于上限。K-brain 的原因：{reason}",
+    "roles.mention.category": "职位",
+    "roles.mention.categoryHint": "点名职位，模型可以直接为它开子会话",
+    "roles.mention.limit": "一条消息最多点名 {count} 个职位，已经点满了",
+    "roles.mention.noMatching": "没有匹配的职位",
+    "roles.mention.chipHint":
+      "点名职位“{name}”：处理这条消息时，模型可以直接为它开一个子会话，不用再问你。",
+    "roles.mention.invalid":
+      "职位“{name}”现在不可用（已删除、已停用，或这个会话不能开子会话），这次点名不会生效。",
+    "roles.card.role": "职位",
   },
   "en-US": {
     "roles.sidebar.hint": "Role: {name}",
@@ -173,5 +183,14 @@ registerTranslations({
       "The picked role cannot be used now, so the message was not sent. Remove the role or choose another, then send again. Reason: {reason}",
     "roles.limitReached":
       "K-brain refused to save: the role limit is reached. The limit also counts roles this version does not know and does not list, so fewer roles may be shown here. K-brain's reason: {reason}",
+    "roles.mention.category": "Roles",
+    "roles.mention.categoryHint": "Name a role; the model can open a child session for it",
+    "roles.mention.limit": "A message can name at most {count} roles; this one already does",
+    "roles.mention.noMatching": "No matching roles",
+    "roles.mention.chipHint":
+      "Names the role “{name}”: for this message the model can open a child session for it without asking you.",
+    "roles.mention.invalid":
+      "The role “{name}” is not available now (deleted, disabled, or this session cannot open child sessions), so naming it has no effect.",
+    "roles.card.role": "Role",
   },
 });

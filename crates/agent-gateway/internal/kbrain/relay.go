@@ -232,6 +232,8 @@ func (r *Relay) SettingsGet(ctx context.Context, request *gatewayv2.SettingsGetR
 	}
 	snapshot["projectPrompts"] = projectJSON
 	snapshot["roles"], snapshot["rolesRevision"] = r.settingsRoles(ctx)
+	// The relay starts no child sessions, so @ cannot name roles here.
+	snapshot["roleDispatch"] = json.RawMessage(`false`)
 	projected, err = json.Marshal(snapshot)
 	if err != nil {
 		return nil, err

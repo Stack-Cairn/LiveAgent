@@ -29,7 +29,6 @@ import type {
 import {
   CancelChatRequestSchema,
   ChatCommandRequestSchema,
-  ChatConversationReferenceSchema,
   ChatFileOpenRequestSchema,
   ChatMcpServerSelectionSchema,
   ChatMessageRefSchema,
@@ -129,6 +128,7 @@ import {
   WorkspaceSubscribeRequestSchema,
   WorkspaceUnsubscribeRequestSchema,
 } from "@/lib/proto/gen/proto/v2/gateway_ws_pb";
+import { chatRequestReferences } from "./chatReferences";
 import { type GatewayErrorFrame, localErrorFields } from "./errorDetail";
 import {
   chatQueueEventPayload,
@@ -473,9 +473,6 @@ function buildChatCommand(body: J) {
   const inner = rec(body.payload);
   const selectedModel = rec(inner.selected_model);
   const uploadedFiles = Array.isArray(inner.uploaded_files) ? inner.uploaded_files : [];
-  const referencedConversations = Array.isArray(inner.referenced_conversations)
-    ? inner.referenced_conversations
-    : [];
   return create(ChatCommandRequestSchema, {
     type: str(body.type),
     request: create(ChatRequestSchema, {
@@ -501,15 +498,7 @@ function buildChatCommand(body: J) {
           sizeBytes: toI64(raw.size_bytes),
         });
       }),
-      referencedConversations: referencedConversations.map((reference) => {
-        const raw = rec(reference);
-        return create(ChatConversationReferenceSchema, {
-          id: str(raw.id),
-          title: str(raw.title),
-          cwd: str(raw.cwd),
-          updatedAt: toI64(raw.updated_at),
-        });
-      }),
+      ...chatRequestReferences(inner),
       clientRequestId: str(inner.client_request_id),
       runtimeControls: buildRuntimeControls(inner.runtime_controls),
       queuePolicy: str(inner.queue_policy),

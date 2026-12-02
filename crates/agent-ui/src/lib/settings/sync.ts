@@ -79,6 +79,8 @@ export type GatewaySettingsSyncPayload = {
    */
   roles?: RoleWire[];
   rolesRevision?: number | null;
+  /** Desktop → WebUI: the backend opens child sessions with a role (agent_roles). */
+  roleDispatch?: boolean;
   /** WebUI → receiver: the tab that made a role edit; its own earlier writes move the base. */
   rolesWriter?: string;
   projectPrompts?: Record<string, { prompt: string; strategy: "append" | "replace" }>;
@@ -252,6 +254,7 @@ export function redactSettingsForWebStorage(settings: AppSettings): AppSettings 
     // Roles come from the backend's snapshot; a stored copy would outlive its capability.
     roles: [],
     rolesRevision: undefined,
+    roleDispatch: undefined,
   });
 }
 
@@ -1246,6 +1249,7 @@ export function buildGatewaySettingsSyncPayload(
     agents: settings.agents,
     roles: rolesToWire(settings.roles),
     rolesRevision: settings.rolesRevision ?? null,
+    roleDispatch: settings.roleDispatch === true,
     ssh: redactSshSettingsForGateway(settings.ssh),
     remote: {
       enableWebTerminal: settings.remote.enableWebTerminal,
@@ -1411,6 +1415,10 @@ export function applyGatewaySettingsSyncPayload(
     rolesRevision: Object.hasOwn(source, "rolesRevision")
       ? ((source.rolesRevision as number | null) ?? undefined)
       : current.rolesRevision,
+    // Only the desktop's snapshot says; an update without it (or a relay snapshot) keeps it.
+    roleDispatch: Object.hasOwn(source, "roleDispatch")
+      ? source.roleDispatch === true
+      : current.roleDispatch,
     ssh: Object.hasOwn(source, "ssh")
       ? mergeSyncedSshSettings(current.ssh, source.ssh, sshSecretUpdates)
       : Object.hasOwn(source, "sshPatch")

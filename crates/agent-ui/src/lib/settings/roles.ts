@@ -192,16 +192,20 @@ export function rolesToWire(roles: readonly Role[]): RoleWire[] {
   return roles.map(roleToWire);
 }
 
-/** The settings' role fields: the table, and its revision only when the backend has roles. */
+/**
+ * The settings' role fields: the table, its revision only when the backend has roles, and
+ * roleDispatch only when it can also open child sessions with a role.
+ */
 export function normalizeRoleSettings(
   input: Partial<AppSettings>,
-): Pick<AppSettings, "roles" | "rolesRevision"> {
+): Pick<AppSettings, "roles" | "rolesRevision" | "roleDispatch"> {
   const revision = input.rolesRevision;
+  const hasRevision =
+    typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0;
   return {
     roles: readRoles(input.roles, false),
-    ...(typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
-      ? { rolesRevision: revision }
-      : {}),
+    ...(hasRevision ? { rolesRevision: revision } : {}),
+    ...(hasRevision && input.roleDispatch === true ? { roleDispatch: true } : {}),
   };
 }
 

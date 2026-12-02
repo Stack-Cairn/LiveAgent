@@ -825,6 +825,8 @@ export type AppSettings = {
   roles: Role[];
   /** K-brain's role table revision; absent when the backend has no roles (session_roles). */
   rolesRevision?: number;
+  /** The backend can open a child session with a role (agent_roles): @ can name roles. */
+  roleDispatch?: boolean;
   ssh: SshSettings;
   remote: RemoteSettings;
   stt: SttSettings;

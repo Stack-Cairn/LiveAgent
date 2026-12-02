@@ -1,7 +1,8 @@
 // What the composer's role picker needs: the host's role table, whether the backend has roles
 // (K-brain session_roles), which conversations can still take one, and the role picked in a
-// new conversation before its first message ("pending"). Each host publishes its part here;
-// every pane's composer reads it for its own conversation. The pending choice lives in memory
+// new conversation before its first message ("pending"); also whether @ can name roles. Each
+// host publishes its part here; every pane's composer reads it for its own conversation.
+// The pending choice lives in memory
 // only: the first message carries it into the create request, and after that the session
 // summary's own role is what the composer shows.
 
@@ -14,6 +15,8 @@ type ComposerRolesHost = {
   roles: readonly Role[];
   /** Whether the conversation has no backend session yet, so its role can still be chosen. */
   canChoose: (conversationId: string) => boolean;
+  /** The backend opens child sessions with a role (agent_roles), so @ can name roles. */
+  mentionable?: boolean;
 };
 
 const NO_HOST: ComposerRolesHost = { supported: false, roles: [], canChoose: () => false };
@@ -37,7 +40,8 @@ export function publishComposerRoles(next: ComposerRolesHost): void {
   if (
     host.supported === next.supported &&
     host.roles === next.roles &&
-    host.canChoose === next.canChoose
+    host.canChoose === next.canChoose &&
+    host.mentionable === next.mentionable
   ) {
     return;
   }

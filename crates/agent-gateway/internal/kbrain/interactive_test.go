@@ -253,6 +253,21 @@ func TestStartSessionDetailOnlyMarksTheSuggestion(t *testing.T) {
 	if detail["kind"] != "start_session" || detail["title"] != "T" || detail["brief"] != "B" || detail["reason"] != "R" {
 		t.Fatalf("suggestion detail = %+v", events[0].args())
 	}
+	if detail["role"] != nil {
+		t.Fatalf("a detail without a role gained one: %+v", detail)
+	}
+
+	// agent_roles: the card's role is K-brain's snapshot, reduced to what the card shows.
+	f.send("tool.call", `{"tool_call":{"id":"call-r","name":"StartSession","arguments":{"title":"T","brief":"B","role":"fake"}}}`)
+	f.take()
+	f.send("permission.requested", `{"permission_id":"perm-r","tool":"StartSession","tool_call_id":"call-r","options":[{"id":"allow_once"},{"id":"do_here"},{"id":"reject"}],"detail":{"kind":"start_session","title":"T","brief":"B","role":{"id":"backend","name":"Backend","avatar":{"glyph":"B","color":"teal"},"access":"readonly","prompt":"secret"}}}`)
+	events = f.take()
+	roleDetail, _ := events[0].args()[argApprovalStartSession].(map[string]any)
+	role, _ := roleDetail["role"].(map[string]any)
+	avatar, _ := role["avatar"].(map[string]any)
+	if role["id"] != "backend" || role["name"] != "Backend" || role["access"] != "readonly" || avatar["color"] != "teal" || role["prompt"] != nil {
+		t.Fatalf("suggestion role = %+v", roleDetail)
+	}
 
 	// K-brain's generic StartSession gate has no detail: no suggestion mark, even when the
 	// model wrote the key into its own arguments.

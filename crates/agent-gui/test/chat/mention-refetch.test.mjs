@@ -87,7 +87,7 @@ test("bare @ opens the reference root before file indexing", () => {
   const composer = source(sourceRoots[0]);
   assert.match(
     composer,
-    /type MentionMenuMode = "root" \| "apps" \| "files" \| "conversations"/,
+    /type MentionMenuMode =\s*\|?\s*"root"\s*\|\s*"roles"\s*\|\s*"apps"\s*\|\s*"files"\s*\|\s*"conversations"/,
   );
   assert.match(composer, /\{ type: "category", category: "apps" \}/);
   assert.match(composer, /\{ type: "category", category: "files" \}/);

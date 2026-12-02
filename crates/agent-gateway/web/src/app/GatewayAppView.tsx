@@ -51,7 +51,6 @@ import {
 import type { ComposerCommentInput } from "@liveagent/ui/lib/chat/composerComments";
 import { rememberSshHostNames } from "@liveagent/ui/lib/chat/sshManagerDisplay";
 import { nextThinkingLevel } from "@liveagent/ui/lib/chat/thinkingLevels";
-import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { mergePendingUploadedFiles } from "@liveagent/ui/lib/chat/uploadedFiles";
 import {
   activateRightDockTab,
@@ -700,21 +699,14 @@ export function GatewayAppView({
     void (async () => {
       try {
         const draft = composerRef.current?.getDraft() ?? null;
-        let text: string;
-        let files: PendingUploadedFile[];
-        let referencedConversations = draft?.conversationMentions ?? [];
+        let materialized: Awaited<ReturnType<typeof materializeComposerDraftForSend>>;
         try {
-          const materialized = draft
-            ? await materializeComposerDraftForSend(
-                draft,
-                pendingUploadedFiles,
-                displayedConversationWorkdir,
-                sendConversationId,
-              )
-            : { text: "", uploadedFiles: pendingUploadedFiles, referencedConversations: [] };
-          text = materialized.text;
-          files = materialized.uploadedFiles;
-          referencedConversations = materialized.referencedConversations;
+          materialized = await materializeComposerDraftForSend(
+            draft,
+            pendingUploadedFiles,
+            displayedConversationWorkdir,
+            sendConversationId,
+          );
         } catch (error) {
           addNotify(
             "error",
@@ -722,6 +714,12 @@ export function GatewayAppView({
           );
           return;
         }
+        const {
+          text,
+          uploadedFiles: files,
+          referencedConversations,
+          referencedRoles,
+        } = materialized;
         if (!text && files.length === 0) return;
         if (getDisplayedConversationId() === sendConversationId) {
           composerRef.current?.clear();
@@ -738,6 +736,7 @@ export function GatewayAppView({
           conversationId: sendConversationId,
           uploadedFiles: files,
           referencedConversations,
+          referencedRoles,
           runtimeControls: chatRuntimeControlsForCurrentProvider,
         }).then((outcome) => {
           if (!outcome || outcome.kind === "failed") restoreDraft();
@@ -2139,27 +2138,16 @@ export function GatewayAppView({
                                         // not reroute the message or clear the composer of
                                         // the newly displayed conversation.
                                         const sendConversationId = getDisplayedConversationId();
-                                        let text: string;
-                                        let files: PendingUploadedFile[];
-                                        let referencedConversations =
-                                          draft?.conversationMentions ?? [];
+                                        let materialized: Awaited<
+                                          ReturnType<typeof materializeComposerDraftForSend>
+                                        >;
                                         try {
-                                          const materialized = draft
-                                            ? await materializeComposerDraftForSend(
-                                                draft,
-                                                pendingUploadedFiles,
-                                                displayedConversationWorkdir,
-                                                sendConversationId,
-                                              )
-                                            : {
-                                                text: "",
-                                                uploadedFiles: pendingUploadedFiles,
-                                                referencedConversations: [],
-                                              };
-                                          text = materialized.text;
-                                          files = materialized.uploadedFiles;
-                                          referencedConversations =
-                                            materialized.referencedConversations;
+                                          materialized = await materializeComposerDraftForSend(
+                                            draft,
+                                            pendingUploadedFiles,
+                                            displayedConversationWorkdir,
+                                            sendConversationId,
+                                          );
                                         } catch (error) {
                                           addNotify(
                                             "error",
@@ -2173,7 +2161,7 @@ export function GatewayAppView({
                                           );
                                           return;
                                         }
-
+                                        const { text, uploadedFiles: files } = materialized;
                                         if (!text && files.length === 0) {
                                           return;
                                         }
@@ -2184,7 +2172,9 @@ export function GatewayAppView({
                                         void sendChat(text, {
                                           conversationId: sendConversationId,
                                           uploadedFiles: files,
-                                          referencedConversations,
+                                          referencedConversations:
+                                            materialized.referencedConversations,
+                                          referencedRoles: materialized.referencedRoles,
                                           runtimeControls: chatRuntimeControlsForCurrentProvider,
                                         }).catch(() => {
                                           updatePendingUploadsForConversation(

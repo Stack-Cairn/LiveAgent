@@ -6,6 +6,7 @@
 // window, WebUI tab or app changed the table) reads the table again and reports the conflict,
 // so no edit silently overwrites another.
 
+import { KBRAIN_AGENT_ROLES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
 import { hasFrozenCapability } from "@liveagent/ui/lib/kbrain/health";
 import { createKBrainClient } from "../kbrain/client";
 import { getKBrainRoles, replaceKBrainRoles } from "../kbrain/roles";
@@ -13,7 +14,7 @@ import { subscribeKBrainRuntimeConnection } from "../kbrain/runtimeConnection";
 import { KBRAIN_SESSION_ROLES_CAPABILITY } from "../kbrain/types";
 import type { AppSettings } from "./index";
 
-type RoleSettings = Pick<AppSettings, "roles" | "rolesRevision">;
+type RoleSettings = Pick<AppSettings, "roles" | "rolesRevision" | "roleDispatch">;
 
 /** The writer of edits made in this window. */
 const LOCAL_WRITER = "local";
@@ -50,19 +51,29 @@ function recordOwnWrite(writer: string | null, base: number | undefined, revisio
   ownWrites.set(writer, chain);
 }
 
-/** The role table, or no roles (and no revision) when the backend lacks the capability. */
+/**
+ * The role table, or no roles (and no revision) when the backend lacks the capability, and
+ * whether @ can name roles (agent_roles). roleDispatch is always set, so a load replaces a
+ * stored value.
+ */
 export async function loadKBrainRoleSettings(): Promise<RoleSettings> {
   try {
     const health = await createKBrainClient().getHealth();
     lastLoadFailed = false;
-    if (!hasFrozenCapability(health, KBRAIN_SESSION_ROLES_CAPABILITY)) return { roles: [] };
+    if (!hasFrozenCapability(health, KBRAIN_SESSION_ROLES_CAPABILITY)) {
+      return { roles: [], roleDispatch: false };
+    }
     const table = await getKBrainRoles();
-    return { roles: table.roles, rolesRevision: table.revision };
+    return {
+      roles: table.roles,
+      rolesRevision: table.revision,
+      roleDispatch: hasFrozenCapability(health, KBRAIN_AGENT_ROLES_CAPABILITY),
+    };
   } catch (error) {
     // Roles stay hidden until a retry succeeds; the rest of the settings still load.
     lastLoadFailed = true;
     console.warn("Failed to load K-brain roles", error);
-    return { roles: [] };
+    return { roles: [], roleDispatch: false };
   }
 }
 

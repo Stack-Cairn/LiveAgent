@@ -183,6 +183,7 @@ impl GatewayController {
             mcp_servers: _,
             parent_conversation_id,
             role_id,
+            referenced_roles,
         } = request;
         let selected_model = selected_model.map(|selected_model| GatewaySelectedModelEvent {
             custom_provider_id: selected_model.custom_provider_id,
@@ -234,6 +235,21 @@ impl GatewayController {
             })
             .take(3)
             .collect();
+        // Role IDs only (K-brain's shape), each once, at most 8; the page checks them again
+        // against the role table before a run carries them.
+        let mut seen_roles = std::collections::HashSet::new();
+        let referenced_roles = referenced_roles
+            .into_iter()
+            .filter_map(|role| {
+                let id = role.id.trim().to_string();
+                let valid = (1..=64).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+                (valid && seen_roles.insert(id.clone())).then_some(GatewayRoleReferenceEvent { id })
+            })
+            .take(8)
+            .collect();
         let parent_conversation_id = parent_conversation_id.trim();
         let parent_conversation_id = if parent_conversation_id == current_conversation_id {
             String::new()
@@ -270,6 +286,7 @@ impl GatewayController {
             plan_command,
             parent_conversation_id,
             role_id: role_id.trim().to_string(),
+            referenced_roles,
         }
     }
 

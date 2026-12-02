@@ -73,6 +73,33 @@ test("applying takes the roles and the revision; null clears them, a missing key
   assert.equal(stale.rolesRevision, 4);
 });
 
+test("roleDispatch (agent_roles) rides the snapshot; an update without it keeps it", () => {
+  const desktop = settings.normalizeSettings({ roles: [role], rolesRevision: 3, roleDispatch: true });
+  assert.equal(sync.buildGatewaySettingsSyncPayload(desktop).roleDispatch, true);
+  assert.equal(
+    sync.buildGatewaySettingsSyncPayload(settings.normalizeSettings({})).roleDispatch,
+    false,
+  );
+  const empty = settings.normalizeSettings({});
+  const web = sync.applyGatewaySettingsSyncPayload(empty, { rolesRevision: 3, roleDispatch: true });
+  assert.equal(web.roleDispatch, true);
+  // A WebUI role edit on the desktop does not carry it: the desktop keeps its own value.
+  assert.equal(
+    sync.applyGatewaySettingsSyncPayload(desktop, { roles: [], rolesRevision: 3 }).roleDispatch,
+    true,
+  );
+  // The relay says false; a backend without roles has no role dispatch either.
+  assert.equal(
+    "roleDispatch" in sync.applyGatewaySettingsSyncPayload(web, { rolesRevision: 3, roleDispatch: false }),
+    false,
+  );
+  assert.equal(
+    "roleDispatch" in sync.applyGatewaySettingsSyncPayload(web, { roles: [], rolesRevision: null }),
+    false,
+  );
+  assert.equal("roleDispatch" in sync.redactSettingsForWebStorage(desktop), false);
+});
+
 test("the browser's stored copy has no roles and no revision", () => {
   const redacted = sync.redactSettingsForWebStorage(
     settings.normalizeSettings({ roles: [role], rolesRevision: 7 }),

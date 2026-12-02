@@ -167,7 +167,7 @@ test("a failed role read is retried; nothing is read again after a good one", as
   const backend = fakeKBrain();
   try {
     backend.failRead = true;
-    assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), { roles: [] });
+    assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), { roles: [], roleDispatch: false });
     assert.equal(await roleStorage.retryKBrainRoleSettings(), undefined, "still failing");
     backend.failRead = false;
     const retried = await roleStorage.retryKBrainRoleSettings();

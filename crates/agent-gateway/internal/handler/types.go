@@ -65,6 +65,9 @@ type ChatRequestBody struct {
 	// RoleID is the role of a new conversation (K-brain session_roles); the
 	// first turn creates the session with it.
 	RoleID string `json:"role_id,omitempty"`
+	// ReferencedRoles are the roles the user named with the @ menu (K-brain
+	// agent_roles); see NormalizeChatRoleReferences.
+	ReferencedRoles []ChatRoleReferenceBody `json:"referenced_roles,omitempty"`
 }
 
 type ChatMCPServerSelectionBody struct {

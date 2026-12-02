@@ -8,7 +8,10 @@ import {
   type McpElicitationContent,
   type McpElicitationSubmitOutcome,
 } from "@liveagent/ui/lib/chat/mcpElicitation";
-import { KBRAIN_CONVERSATION_REFERENCES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
+import {
+  KBRAIN_AGENT_ROLES_CAPABILITY,
+  KBRAIN_CONVERSATION_REFERENCES_CAPABILITY,
+} from "@liveagent/ui/lib/chat/mentionReferences";
 import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "@liveagent/ui/lib/chat/startSession";
 import {
   hasFrozenCapability,
@@ -759,8 +762,9 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
    * Run options with review_scope "per_run" when the backend reviews per permission mode, and
    * without mcp_elicitation when the backend cannot relay form elicitations, without
    * html_previews when it cannot save previews, and without referenced_conversations when it
-   * cannot read referenced conversations, and without child_sessions/child_session_limit and the
-   * StartSession tool policy when it cannot start child sessions itself.
+   * cannot read referenced conversations, without child_sessions/child_session_limit and the
+   * StartSession tool policy when it cannot start child sessions itself, and without
+   * agent_roles/referenced_roles when it cannot open child sessions with a role.
    */
   async function scopedRunOptions<T extends KBrainRunOptions | undefined>(
     options: T,
@@ -796,6 +800,11 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
     if (!(health && hasFrozenCapability(health, KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY))) {
       const { child_sessions: _off, child_session_limit: _limit, ...rest } = scoped;
       scoped = withoutStartSessionPolicy(rest);
+    }
+    // Older backends refuse both fields (400): without agent_roles the message names no role.
+    if (!(health && hasFrozenCapability(health, KBRAIN_AGENT_ROLES_CAPABILITY))) {
+      const { agent_roles: _declared, referenced_roles: _named, ...rest } = scoped;
+      scoped = rest;
     }
     return scoped as T;
   }

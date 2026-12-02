@@ -2,6 +2,8 @@ import { buildHistoryMessageRefPayload } from "@liveagent/ui/lib/chat/historyMes
 import {
   type ConversationMentionReference,
   normalizeConversationMentionReferences,
+  normalizeRoleMentionReferences,
+  type RoleMentionReference,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import type { GatewaySettingsSyncPayload } from "@liveagent/ui/lib/settings/sync";
@@ -109,6 +111,8 @@ export type GatewayChatCommandInput = {
   parentConversationId?: string;
   /** First turn of a new conversation: the role it is created with (session_roles). */
   roleId?: string;
+  /** Roles picked with @ for this message (agent_roles); only their IDs are sent. */
+  referencedRoles?: readonly RoleMentionReference[];
 };
 
 export type SkillListResponse = {
@@ -580,6 +584,9 @@ export function buildChatCommandPayload(input: GatewayChatCommandInput) {
         : undefined,
       parent_conversation_id: input.parentConversationId?.trim() || "",
       role_id: input.roleId?.trim() || "",
+      referenced_roles: normalizeRoleMentionReferences(input.referencedRoles).map(({ id }) => ({
+        id,
+      })),
       runtime_controls: input.runtimeControls
         ? {
             thinking_enabled: input.runtimeControls.thinkingEnabled,

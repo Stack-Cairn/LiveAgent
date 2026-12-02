@@ -767,6 +767,11 @@ message ChatRequest {
   // meaningful on the first turn; the session keeps the role it was created
   // with, so later turns and existing conversations ignore it.
   string role_id = 19;
+  // Roles the user named with the WebUI @ menu (K-brain agent_roles): only the
+  // structured picks, never role tokens in the text. The desktop checks them
+  // again against its role table; a desktop that does not know the field
+  // ignores it and the message names no role. At most 8, each ID once.
+  repeated ChatRoleReference referenced_roles = 20;
 }
 
 message ChatMcpServerSelection {
@@ -1816,6 +1821,11 @@ message ChatConversationReference {
   string title = 2;
   string cwd = 3;
   int64 updated_at = 4;
+}
+
+// A role named in a chat request: its K-brain role ID (1-64 of [A-Za-z0-9_-]).
+message ChatRoleReference {
+  string id = 1;
 }
 
 // Planning payloads use the validated Rust/TypeScript domain contract.

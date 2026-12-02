@@ -612,14 +612,16 @@ export function useGatewaySettingsSync(params: {
   ]);
 
   // The WebUI cannot read K-brain's capabilities; the settings snapshot says whether the
-  // target has roles (rolesRevision is null without them, absent from older desktops).
+  // target has roles (rolesRevision is null without them, absent from older desktops) and
+  // whether @ can name them (roleDispatch: the desktop's agent_roles; false on the relay).
   useEffect(() => {
     publishComposerRoles({
       supported: settings.rolesRevision !== undefined,
       roles: settings.roles,
       canChoose: canChooseWebSessionRole,
+      mentionable: settings.roleDispatch === true,
     });
-  }, [settings.roles, settings.rolesRevision]);
+  }, [settings.roles, settings.rolesRevision, settings.roleDispatch]);
 
   return {
     settings,

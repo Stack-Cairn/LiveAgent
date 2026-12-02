@@ -553,14 +553,16 @@ export default function App() {
   }, [settings.retryErrorSettings]);
 
   // Every pane's composer picks roles from this table; a conversation takes one until its
-  // K-brain session exists. rolesRevision is set only when K-brain has session_roles.
+  // K-brain session exists. rolesRevision is set only when K-brain has session_roles, and
+  // roleDispatch when it also has agent_roles (@ names roles).
   useEffect(() => {
     publishComposerRoles({
       supported: settings.rolesRevision !== undefined,
       roles: settings.roles,
       canChoose: canChooseSessionRole,
+      mentionable: settings.roleDispatch === true,
     });
-  }, [settings.roles, settings.rolesRevision]);
+  }, [settings.roles, settings.rolesRevision, settings.roleDispatch]);
 
   // A WebUI update's seq is acknowledged by the snapshot published from the same
   // ordered chains, so an ack never overtakes an earlier update's snapshot: once the

@@ -2,10 +2,12 @@ import { openUrl } from "@liveagent/app/shims/tauriOpener";
 import { getFileTypeIcon } from "@liveagent/ui/components/chat/fileTypeIcons";
 import { mentionChipClassName } from "@liveagent/ui/components/chat/mentionChipStyles";
 import { AppWindow, SkillIcon, Terminal } from "@liveagent/ui/components/IconSet";
+import { RoleAvatar } from "@liveagent/ui/components/roles/RoleAvatar";
 import { floatingSurfaceClassName } from "@liveagent/ui/components/ui/menu-surface";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { useAppMentionIcon } from "@liveagent/ui/lib/chat/appMentionIcons";
 import { COMPOSER_ACTION_COMMAND_NAMES } from "@liveagent/ui/lib/chat/composerCommands";
+import { useComposerRoles } from "@liveagent/ui/lib/chat/composerRoles";
 import { normalizeLogicalLineEndings } from "@liveagent/ui/lib/chat/composerText";
 import {
   type CodeMentionReference,
@@ -16,6 +18,7 @@ import {
   type FileMentionReference,
   fileMentionDisplayName,
   fileMentionTitle,
+  type RoleMentionReference,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import type {
   PastedTextDisplayReference,
@@ -342,6 +345,21 @@ function ConversationMentionChip({ reference }: { reference: ConversationMention
   );
 }
 
+/** A role the message names: the avatar comes from the current role table when it is there. */
+function RoleMentionChip({ reference }: { reference: RoleMentionReference }) {
+  const avatar = useComposerRoles().roles.find((role) => role.id === reference.id)?.avatar;
+  return (
+    <span
+      title={reference.name}
+      data-role-mention={reference.id}
+      className={`${mentionChipClassName("role")} max-w-[calc(100%-0.25rem)] items-center`}
+    >
+      <RoleAvatar name={reference.name} avatar={avatar} size="sm" title="" className="size-3.5" />
+      <span className="min-w-0 truncate">{`@${reference.name}`}</span>
+    </span>
+  );
+}
+
 function userMessageSegmentKey(part: UserMessageSegment, index: number) {
   if (part.type === "text") return `text:${index}:${part.value}`;
   if (part.type === "mention") {
@@ -362,6 +380,7 @@ function userMessageSegmentKey(part: UserMessageSegment, index: number) {
   if (part.type === "conversation") {
     return `conversation:${index}:${part.reference.id}`;
   }
+  if (part.type === "role") return `role:${index}:${part.reference.id}`;
   return `pasted-text:${index}:${part.file.relativePath}:${part.reference.raw}`;
 }
 
@@ -628,6 +647,7 @@ export const UserMessageContent = memo(function UserMessageContent({
       part.type === "gitFile" ||
       part.type === "codeRef" ||
       part.type === "conversation" ||
+      part.type === "role" ||
       part.type === "pastedText",
   );
   const trailingNewlineAnchor = normalizedText.endsWith("\n") ? (
@@ -675,6 +695,9 @@ export const UserMessageContent = memo(function UserMessageContent({
         }
         if (part.type === "conversation") {
           return <ConversationMentionChip key={key} reference={part.reference} />;
+        }
+        if (part.type === "role") {
+          return <RoleMentionChip key={key} reference={part.reference} />;
         }
         if (part.type === "pastedText") {
           return <PastedTextChip key={key} reference={part.reference} file={part.file} />;

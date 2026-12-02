@@ -8,6 +8,7 @@ import { normalizeConversationMentionReferences } from "@liveagent/ui/lib/chat/m
 import { queuedChatTurnHasContent } from "@liveagent/ui/lib/chat/queuedChatTurn";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { mergePendingUploadedFiles } from "@liveagent/ui/lib/chat/uploadedFiles";
+import { usableRoleMentions } from "@liveagent/ui/lib/chat/useRoleMentions";
 import type { ScrollFollowHandle } from "@liveagent/ui/lib/chat-scroll/useScrollFollow";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -256,6 +257,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           systemSettings: buildGatewaySystemSettings(settings, effectiveWorkdir),
           uploadedFiles,
           referencedConversations: sendOptions?.referencedConversations,
+          referencedRoles: sendOptions?.referencedRoles,
           clientRequestId,
           runtimeControls,
           baseMessageRef: sendOptions?.editMessageRef,
@@ -321,12 +323,15 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
   };
 
   const materializeComposerDraftForSend = async (
-    draft: MentionComposerDraft,
+    draft: MentionComposerDraft | null,
     files: PendingUploadedFile[],
     workdir: string,
     // 大段粘贴导入期间的"上传中"状态归属会话:多 Pane 下只禁用目标 Pane。
     targetConversationId?: string,
   ) => {
+    if (!draft) {
+      return { text: "", uploadedFiles: files, referencedConversations: [], referencedRoles: [] };
+    }
     let text = normalizeLogicalLineEndings(
       isAgentMode && draft.largePastes.length > 0
         ? draft.textWithoutLargePastes
@@ -359,6 +364,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       text,
       uploadedFiles,
       referencedConversations: normalizeConversationMentionReferences(draft.conversationMentions),
+      // Only the picks of roles this host's table still has enabled (chips show the others).
+      referencedRoles: usableRoleMentions(draft.roleMentions),
     };
   };
 
@@ -421,6 +428,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           systemSettings: buildGatewaySystemSettings(settings, workdir),
           uploadedFiles: materialized.uploadedFiles,
           referencedConversations: materialized.referencedConversations,
+          referencedRoles: materialized.referencedRoles,
           clientRequestId: createUuid(),
           runtimeControls: chatRuntimeControlsForCurrentProvider,
           queuePolicy,
@@ -432,6 +440,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
         conversationId: targetConversationId,
         uploadedFiles: materialized.uploadedFiles,
         referencedConversations: materialized.referencedConversations,
+        referencedRoles: materialized.referencedRoles,
         runtimeControls: chatRuntimeControlsForCurrentProvider,
         workdir,
         queuePolicy,

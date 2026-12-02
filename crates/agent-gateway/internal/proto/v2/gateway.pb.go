@@ -7389,9 +7389,14 @@ type ChatRequest struct {
 	// Role of a new conversation (K-brain session_roles), from /v1/roles. Only
 	// meaningful on the first turn; the session keeps the role it was created
 	// with, so later turns and existing conversations ignore it.
-	RoleId        string `protobuf:"bytes,19,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RoleId string `protobuf:"bytes,19,opt,name=role_id,json=roleId,proto3" json:"role_id,omitempty"`
+	// Roles the user named with the WebUI @ menu (K-brain agent_roles): only the
+	// structured picks, never role tokens in the text. The desktop checks them
+	// again against its role table; a desktop that does not know the field
+	// ignores it and the message names no role. At most 8, each ID once.
+	ReferencedRoles []*ChatRoleReference `protobuf:"bytes,20,rep,name=referenced_roles,json=referencedRoles,proto3" json:"referenced_roles,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ChatRequest) Reset() {
@@ -7548,6 +7553,13 @@ func (x *ChatRequest) GetRoleId() string {
 		return x.RoleId
 	}
 	return ""
+}
+
+func (x *ChatRequest) GetReferencedRoles() []*ChatRoleReference {
+	if x != nil {
+		return x.ReferencedRoles
+	}
+	return nil
 }
 
 type ChatMcpServerSelection struct {
@@ -16837,6 +16849,51 @@ func (x *ChatConversationReference) GetUpdatedAt() int64 {
 	return 0
 }
 
+// A role named in a chat request: its K-brain role ID (1-64 of [A-Za-z0-9_-]).
+type ChatRoleReference struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChatRoleReference) Reset() {
+	*x = ChatRoleReference{}
+	mi := &file_proto_v2_gateway_proto_msgTypes[201]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChatRoleReference) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChatRoleReference) ProtoMessage() {}
+
+func (x *ChatRoleReference) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_v2_gateway_proto_msgTypes[201]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChatRoleReference.ProtoReflect.Descriptor instead.
+func (*ChatRoleReference) Descriptor() ([]byte, []int) {
+	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{201}
+}
+
+func (x *ChatRoleReference) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
 // Planning payloads use the validated Rust/TypeScript domain contract.
 type PlanningRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -16848,7 +16905,7 @@ type PlanningRequest struct {
 
 func (x *PlanningRequest) Reset() {
 	*x = PlanningRequest{}
-	mi := &file_proto_v2_gateway_proto_msgTypes[201]
+	mi := &file_proto_v2_gateway_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16860,7 +16917,7 @@ func (x *PlanningRequest) String() string {
 func (*PlanningRequest) ProtoMessage() {}
 
 func (x *PlanningRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_gateway_proto_msgTypes[201]
+	mi := &file_proto_v2_gateway_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16873,7 +16930,7 @@ func (x *PlanningRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanningRequest.ProtoReflect.Descriptor instead.
 func (*PlanningRequest) Descriptor() ([]byte, []int) {
-	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{201}
+	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *PlanningRequest) GetAction() string {
@@ -16899,7 +16956,7 @@ type PlanningResponse struct {
 
 func (x *PlanningResponse) Reset() {
 	*x = PlanningResponse{}
-	mi := &file_proto_v2_gateway_proto_msgTypes[202]
+	mi := &file_proto_v2_gateway_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16911,7 +16968,7 @@ func (x *PlanningResponse) String() string {
 func (*PlanningResponse) ProtoMessage() {}
 
 func (x *PlanningResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_gateway_proto_msgTypes[202]
+	mi := &file_proto_v2_gateway_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16924,7 +16981,7 @@ func (x *PlanningResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanningResponse.ProtoReflect.Descriptor instead.
 func (*PlanningResponse) Descriptor() ([]byte, []int) {
-	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{202}
+	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *PlanningResponse) GetResultJson() string {
@@ -16943,7 +17000,7 @@ type PlanningChanged struct {
 
 func (x *PlanningChanged) Reset() {
 	*x = PlanningChanged{}
-	mi := &file_proto_v2_gateway_proto_msgTypes[203]
+	mi := &file_proto_v2_gateway_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16955,7 +17012,7 @@ func (x *PlanningChanged) String() string {
 func (*PlanningChanged) ProtoMessage() {}
 
 func (x *PlanningChanged) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_v2_gateway_proto_msgTypes[203]
+	mi := &file_proto_v2_gateway_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16968,7 +17025,7 @@ func (x *PlanningChanged) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanningChanged.ProtoReflect.Descriptor instead.
 func (*PlanningChanged) Descriptor() ([]byte, []int) {
-	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{203}
+	return file_proto_v2_gateway_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *PlanningChanged) GetSeq() uint64 {
@@ -17618,7 +17675,7 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\vGitResponse\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1f\n" +
 	"\vresult_json\x18\x02 \x01(\tR\n" +
-	"resultJson\"\xb4\a\n" +
+	"resultJson\"\x88\b\n" +
 	"\vChatRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12N\n" +
@@ -17640,7 +17697,8 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\vmcp_servers\x18\x11 \x01(\v2,.liveagent.gateway.v2.ChatMcpServerSelectionR\n" +
 	"mcpServers\x124\n" +
 	"\x16parent_conversation_id\x18\x12 \x01(\tR\x14parentConversationId\x12\x17\n" +
-	"\arole_id\x18\x13 \x01(\tR\x06roleIdJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
+	"\arole_id\x18\x13 \x01(\tR\x06roleId\x12R\n" +
+	"\x10referenced_roles\x18\x14 \x03(\v2'.liveagent.gateway.v2.ChatRoleReferenceR\x0freferencedRolesJ\x04\b\x06\x10\aR\x15selected_system_tools\"7\n" +
 	"\x16ChatMcpServerSelection\x12\x1d\n" +
 	"\n" +
 	"server_ids\x18\x01 \x03(\tR\tserverIds\"\xcf\x01\n" +
@@ -18385,7 +18443,9 @@ const file_proto_v2_gateway_proto_rawDesc = "" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x1d\n" +
 	"\n" +
-	"updated_at\x18\x04 \x01(\x03R\tupdatedAt\"H\n" +
+	"updated_at\x18\x04 \x01(\x03R\tupdatedAt\"#\n" +
+	"\x11ChatRoleReference\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"H\n" +
 	"\x0fPlanningRequest\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1d\n" +
 	"\n" +
@@ -18437,7 +18497,7 @@ func file_proto_v2_gateway_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_v2_gateway_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_proto_v2_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 204)
+var file_proto_v2_gateway_proto_msgTypes = make([]protoimpl.MessageInfo, 205)
 var file_proto_v2_gateway_proto_goTypes = []any{
 	(ImportDirectoryOperation)(0),             // 0: liveagent.gateway.v2.ImportDirectoryOperation
 	(TunnelFrameKind)(0),                      // 1: liveagent.gateway.v2.TunnelFrameKind
@@ -18645,9 +18705,10 @@ var file_proto_v2_gateway_proto_goTypes = []any{
 	(*CheckpointRequest)(nil),                 // 203: liveagent.gateway.v2.CheckpointRequest
 	(*CheckpointResponse)(nil),                // 204: liveagent.gateway.v2.CheckpointResponse
 	(*ChatConversationReference)(nil),         // 205: liveagent.gateway.v2.ChatConversationReference
-	(*PlanningRequest)(nil),                   // 206: liveagent.gateway.v2.PlanningRequest
-	(*PlanningResponse)(nil),                  // 207: liveagent.gateway.v2.PlanningResponse
-	(*PlanningChanged)(nil),                   // 208: liveagent.gateway.v2.PlanningChanged
+	(*ChatRoleReference)(nil),                 // 206: liveagent.gateway.v2.ChatRoleReference
+	(*PlanningRequest)(nil),                   // 207: liveagent.gateway.v2.PlanningRequest
+	(*PlanningResponse)(nil),                  // 208: liveagent.gateway.v2.PlanningResponse
+	(*PlanningChanged)(nil),                   // 209: liveagent.gateway.v2.PlanningChanged
 }
 var file_proto_v2_gateway_proto_depIdxs = []int32{
 	64,  // 0: liveagent.gateway.v2.GatewayEnvelope.chat_command:type_name -> liveagent.gateway.v2.ChatCommandRequest
@@ -18707,7 +18768,7 @@ var file_proto_v2_gateway_proto_depIdxs = []int32{
 	141, // 54: liveagent.gateway.v2.GatewayEnvelope.installed_apps_list:type_name -> liveagent.gateway.v2.InstalledAppsListRequest
 	9,   // 55: liveagent.gateway.v2.GatewayEnvelope.clarify_turn:type_name -> liveagent.gateway.v2.ClarifyTurnRequest
 	144, // 56: liveagent.gateway.v2.GatewayEnvelope.cua_driver:type_name -> liveagent.gateway.v2.CuaDriverRequest
-	206, // 57: liveagent.gateway.v2.GatewayEnvelope.planning:type_name -> liveagent.gateway.v2.PlanningRequest
+	207, // 57: liveagent.gateway.v2.GatewayEnvelope.planning:type_name -> liveagent.gateway.v2.PlanningRequest
 	119, // 58: liveagent.gateway.v2.GatewayEnvelope.prompt_template_list:type_name -> liveagent.gateway.v2.PromptTemplateListRequest
 	122, // 59: liveagent.gateway.v2.GatewayEnvelope.prompt_template_expand:type_name -> liveagent.gateway.v2.PromptTemplateExpandRequest
 	126, // 60: liveagent.gateway.v2.GatewayEnvelope.slash_command_list:type_name -> liveagent.gateway.v2.SlashCommandListRequest
@@ -18788,8 +18849,8 @@ var file_proto_v2_gateway_proto_depIdxs = []int32{
 	10,  // 135: liveagent.gateway.v2.AgentEnvelope.clarify_turn_resp:type_name -> liveagent.gateway.v2.ClarifyTurnResponse
 	145, // 136: liveagent.gateway.v2.AgentEnvelope.cua_driver_resp:type_name -> liveagent.gateway.v2.CuaDriverResponse
 	11,  // 137: liveagent.gateway.v2.AgentEnvelope.clarify_turn_delta:type_name -> liveagent.gateway.v2.ClarifyTurnDelta
-	207, // 138: liveagent.gateway.v2.AgentEnvelope.planning_resp:type_name -> liveagent.gateway.v2.PlanningResponse
-	208, // 139: liveagent.gateway.v2.AgentEnvelope.planning_changed:type_name -> liveagent.gateway.v2.PlanningChanged
+	208, // 138: liveagent.gateway.v2.AgentEnvelope.planning_resp:type_name -> liveagent.gateway.v2.PlanningResponse
+	209, // 139: liveagent.gateway.v2.AgentEnvelope.planning_changed:type_name -> liveagent.gateway.v2.PlanningChanged
 	121, // 140: liveagent.gateway.v2.AgentEnvelope.prompt_template_list_resp:type_name -> liveagent.gateway.v2.PromptTemplateListResponse
 	123, // 141: liveagent.gateway.v2.AgentEnvelope.prompt_template_expand_resp:type_name -> liveagent.gateway.v2.PromptTemplateExpandResponse
 	128, // 142: liveagent.gateway.v2.AgentEnvelope.slash_command_list_resp:type_name -> liveagent.gateway.v2.SlashCommandListResponse
@@ -18840,55 +18901,56 @@ var file_proto_v2_gateway_proto_depIdxs = []int32{
 	8,   // 187: liveagent.gateway.v2.ChatRequest.runtime_controls:type_name -> liveagent.gateway.v2.ChatRuntimeControls
 	205, // 188: liveagent.gateway.v2.ChatRequest.referenced_conversations:type_name -> liveagent.gateway.v2.ChatConversationReference
 	61,  // 189: liveagent.gateway.v2.ChatRequest.mcp_servers:type_name -> liveagent.gateway.v2.ChatMcpServerSelection
-	60,  // 190: liveagent.gateway.v2.ChatCommandRequest.request:type_name -> liveagent.gateway.v2.ChatRequest
-	62,  // 191: liveagent.gateway.v2.ChatCommandRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
-	63,  // 192: liveagent.gateway.v2.ChatCommandRequest.cancel:type_name -> liveagent.gateway.v2.CancelChatRequest
-	3,   // 193: liveagent.gateway.v2.ChatEvent.type:type_name -> liveagent.gateway.v2.ChatEvent.ChatEventType
-	72,  // 194: liveagent.gateway.v2.RuntimeStatusEvent.active_runs:type_name -> liveagent.gateway.v2.ChatRunReport
-	72,  // 195: liveagent.gateway.v2.RuntimeStatusEvent.finished_runs:type_name -> liveagent.gateway.v2.ChatRunReport
-	77,  // 196: liveagent.gateway.v2.HistoryListResponse.conversations:type_name -> liveagent.gateway.v2.ConversationSummary
-	78,  // 197: liveagent.gateway.v2.ConversationSummary.pending_child_reports:type_name -> liveagent.gateway.v2.ChildReportRef
-	77,  // 198: liveagent.gateway.v2.HistoryGetResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	82,  // 199: liveagent.gateway.v2.TrajectoryFetchResponse.sections:type_name -> liveagent.gateway.v2.TrajectorySectionPayload
-	62,  // 200: liveagent.gateway.v2.HistoryPrefixRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
-	77,  // 201: liveagent.gateway.v2.HistoryPrefixResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	77,  // 202: liveagent.gateway.v2.HistoryRenameResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	62,  // 203: liveagent.gateway.v2.HistoryBranchRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
-	77,  // 204: liveagent.gateway.v2.HistoryBranchResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	77,  // 205: liveagent.gateway.v2.HistoryPinResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	92,  // 206: liveagent.gateway.v2.HistoryShareGetResponse.share:type_name -> liveagent.gateway.v2.HistoryShareStatus
-	92,  // 207: liveagent.gateway.v2.HistoryShareSetResponse.share:type_name -> liveagent.gateway.v2.HistoryShareStatus
-	77,  // 208: liveagent.gateway.v2.HistoryShareResolveResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	100, // 209: liveagent.gateway.v2.HistoryWorkdirsResponse.workdirs:type_name -> liveagent.gateway.v2.HistoryWorkdirSummary
-	77,  // 210: liveagent.gateway.v2.HistorySyncEvent.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	77,  // 211: liveagent.gateway.v2.HistorySyncSnapshot.conversations:type_name -> liveagent.gateway.v2.ConversationSummary
-	100, // 212: liveagent.gateway.v2.HistorySyncSnapshot.workdirs:type_name -> liveagent.gateway.v2.HistoryWorkdirSummary
-	120, // 213: liveagent.gateway.v2.PromptTemplateListResponse.templates:type_name -> liveagent.gateway.v2.PromptTemplateSummary
-	127, // 214: liveagent.gateway.v2.SlashCommandListResponse.commands:type_name -> liveagent.gateway.v2.SlashCommandSummary
-	130, // 215: liveagent.gateway.v2.LoopManageResponse.loops:type_name -> liveagent.gateway.v2.LoopSummary
-	139, // 216: liveagent.gateway.v2.FileMentionListResponse.entries:type_name -> liveagent.gateway.v2.FileMentionEntry
-	142, // 217: liveagent.gateway.v2.InstalledAppsListResponse.apps:type_name -> liveagent.gateway.v2.InstalledAppEntry
-	152, // 218: liveagent.gateway.v2.FsRootsResponse.roots:type_name -> liveagent.gateway.v2.FsRoot
-	156, // 219: liveagent.gateway.v2.FsListDirsResponse.entries:type_name -> liveagent.gateway.v2.FsDirEntry
-	161, // 220: liveagent.gateway.v2.FsListResponse.entries:type_name -> liveagent.gateway.v2.FsListEntry
-	180, // 221: liveagent.gateway.v2.ProviderCustomHeaders.headers:type_name -> liveagent.gateway.v2.ProviderCustomHeader
-	181, // 222: liveagent.gateway.v2.ProviderModelsRequest.custom_headers:type_name -> liveagent.gateway.v2.ProviderCustomHeaders
-	187, // 223: liveagent.gateway.v2.ChatIngressBatch.records:type_name -> liveagent.gateway.v2.ChatIngressRecord
-	188, // 224: liveagent.gateway.v2.ChatIngressRecord.delta:type_name -> liveagent.gateway.v2.ChatIngressDelta
-	190, // 225: liveagent.gateway.v2.ChatIngressRecord.checkpoint:type_name -> liveagent.gateway.v2.ChatIngressCheckpoint
-	191, // 226: liveagent.gateway.v2.ChatIngressRecord.terminal:type_name -> liveagent.gateway.v2.ChatIngressTerminal
-	189, // 227: liveagent.gateway.v2.ChatIngressRecord.heartbeat:type_name -> liveagent.gateway.v2.ChatIngressHeartbeat
-	193, // 228: liveagent.gateway.v2.ChatIngressResume.runs:type_name -> liveagent.gateway.v2.ChatIngressRunResume
-	4,   // 229: liveagent.gateway.v2.ChatIngressAck.action:type_name -> liveagent.gateway.v2.ChatIngressAck.Action
-	77,  // 230: liveagent.gateway.v2.HistorySetCwdResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
-	198, // 231: liveagent.gateway.v2.WorkspaceRootGrantsRequest.grants:type_name -> liveagent.gateway.v2.WorkspaceRootGrantDraft
-	199, // 232: liveagent.gateway.v2.WorkspaceRootGrantsResponse.grants:type_name -> liveagent.gateway.v2.WorkspaceRootGrant
-	202, // 233: liveagent.gateway.v2.CheckpointRequest.expected:type_name -> liveagent.gateway.v2.CheckpointExpectedEntry
-	234, // [234:234] is the sub-list for method output_type
-	234, // [234:234] is the sub-list for method input_type
-	234, // [234:234] is the sub-list for extension type_name
-	234, // [234:234] is the sub-list for extension extendee
-	0,   // [0:234] is the sub-list for field type_name
+	206, // 190: liveagent.gateway.v2.ChatRequest.referenced_roles:type_name -> liveagent.gateway.v2.ChatRoleReference
+	60,  // 191: liveagent.gateway.v2.ChatCommandRequest.request:type_name -> liveagent.gateway.v2.ChatRequest
+	62,  // 192: liveagent.gateway.v2.ChatCommandRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
+	63,  // 193: liveagent.gateway.v2.ChatCommandRequest.cancel:type_name -> liveagent.gateway.v2.CancelChatRequest
+	3,   // 194: liveagent.gateway.v2.ChatEvent.type:type_name -> liveagent.gateway.v2.ChatEvent.ChatEventType
+	72,  // 195: liveagent.gateway.v2.RuntimeStatusEvent.active_runs:type_name -> liveagent.gateway.v2.ChatRunReport
+	72,  // 196: liveagent.gateway.v2.RuntimeStatusEvent.finished_runs:type_name -> liveagent.gateway.v2.ChatRunReport
+	77,  // 197: liveagent.gateway.v2.HistoryListResponse.conversations:type_name -> liveagent.gateway.v2.ConversationSummary
+	78,  // 198: liveagent.gateway.v2.ConversationSummary.pending_child_reports:type_name -> liveagent.gateway.v2.ChildReportRef
+	77,  // 199: liveagent.gateway.v2.HistoryGetResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	82,  // 200: liveagent.gateway.v2.TrajectoryFetchResponse.sections:type_name -> liveagent.gateway.v2.TrajectorySectionPayload
+	62,  // 201: liveagent.gateway.v2.HistoryPrefixRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
+	77,  // 202: liveagent.gateway.v2.HistoryPrefixResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	77,  // 203: liveagent.gateway.v2.HistoryRenameResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	62,  // 204: liveagent.gateway.v2.HistoryBranchRequest.base_message_ref:type_name -> liveagent.gateway.v2.ChatMessageRef
+	77,  // 205: liveagent.gateway.v2.HistoryBranchResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	77,  // 206: liveagent.gateway.v2.HistoryPinResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	92,  // 207: liveagent.gateway.v2.HistoryShareGetResponse.share:type_name -> liveagent.gateway.v2.HistoryShareStatus
+	92,  // 208: liveagent.gateway.v2.HistoryShareSetResponse.share:type_name -> liveagent.gateway.v2.HistoryShareStatus
+	77,  // 209: liveagent.gateway.v2.HistoryShareResolveResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	100, // 210: liveagent.gateway.v2.HistoryWorkdirsResponse.workdirs:type_name -> liveagent.gateway.v2.HistoryWorkdirSummary
+	77,  // 211: liveagent.gateway.v2.HistorySyncEvent.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	77,  // 212: liveagent.gateway.v2.HistorySyncSnapshot.conversations:type_name -> liveagent.gateway.v2.ConversationSummary
+	100, // 213: liveagent.gateway.v2.HistorySyncSnapshot.workdirs:type_name -> liveagent.gateway.v2.HistoryWorkdirSummary
+	120, // 214: liveagent.gateway.v2.PromptTemplateListResponse.templates:type_name -> liveagent.gateway.v2.PromptTemplateSummary
+	127, // 215: liveagent.gateway.v2.SlashCommandListResponse.commands:type_name -> liveagent.gateway.v2.SlashCommandSummary
+	130, // 216: liveagent.gateway.v2.LoopManageResponse.loops:type_name -> liveagent.gateway.v2.LoopSummary
+	139, // 217: liveagent.gateway.v2.FileMentionListResponse.entries:type_name -> liveagent.gateway.v2.FileMentionEntry
+	142, // 218: liveagent.gateway.v2.InstalledAppsListResponse.apps:type_name -> liveagent.gateway.v2.InstalledAppEntry
+	152, // 219: liveagent.gateway.v2.FsRootsResponse.roots:type_name -> liveagent.gateway.v2.FsRoot
+	156, // 220: liveagent.gateway.v2.FsListDirsResponse.entries:type_name -> liveagent.gateway.v2.FsDirEntry
+	161, // 221: liveagent.gateway.v2.FsListResponse.entries:type_name -> liveagent.gateway.v2.FsListEntry
+	180, // 222: liveagent.gateway.v2.ProviderCustomHeaders.headers:type_name -> liveagent.gateway.v2.ProviderCustomHeader
+	181, // 223: liveagent.gateway.v2.ProviderModelsRequest.custom_headers:type_name -> liveagent.gateway.v2.ProviderCustomHeaders
+	187, // 224: liveagent.gateway.v2.ChatIngressBatch.records:type_name -> liveagent.gateway.v2.ChatIngressRecord
+	188, // 225: liveagent.gateway.v2.ChatIngressRecord.delta:type_name -> liveagent.gateway.v2.ChatIngressDelta
+	190, // 226: liveagent.gateway.v2.ChatIngressRecord.checkpoint:type_name -> liveagent.gateway.v2.ChatIngressCheckpoint
+	191, // 227: liveagent.gateway.v2.ChatIngressRecord.terminal:type_name -> liveagent.gateway.v2.ChatIngressTerminal
+	189, // 228: liveagent.gateway.v2.ChatIngressRecord.heartbeat:type_name -> liveagent.gateway.v2.ChatIngressHeartbeat
+	193, // 229: liveagent.gateway.v2.ChatIngressResume.runs:type_name -> liveagent.gateway.v2.ChatIngressRunResume
+	4,   // 230: liveagent.gateway.v2.ChatIngressAck.action:type_name -> liveagent.gateway.v2.ChatIngressAck.Action
+	77,  // 231: liveagent.gateway.v2.HistorySetCwdResponse.conversation:type_name -> liveagent.gateway.v2.ConversationSummary
+	198, // 232: liveagent.gateway.v2.WorkspaceRootGrantsRequest.grants:type_name -> liveagent.gateway.v2.WorkspaceRootGrantDraft
+	199, // 233: liveagent.gateway.v2.WorkspaceRootGrantsResponse.grants:type_name -> liveagent.gateway.v2.WorkspaceRootGrant
+	202, // 234: liveagent.gateway.v2.CheckpointRequest.expected:type_name -> liveagent.gateway.v2.CheckpointExpectedEntry
+	235, // [235:235] is the sub-list for method output_type
+	235, // [235:235] is the sub-list for method input_type
+	235, // [235:235] is the sub-list for extension type_name
+	235, // [235:235] is the sub-list for extension extendee
+	0,   // [0:235] is the sub-list for field type_name
 }
 
 func init() { file_proto_v2_gateway_proto_init() }
@@ -19074,7 +19136,7 @@ func file_proto_v2_gateway_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_v2_gateway_proto_rawDesc), len(file_proto_v2_gateway_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   204,
+			NumMessages:   205,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

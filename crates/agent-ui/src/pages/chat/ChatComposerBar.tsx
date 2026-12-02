@@ -76,6 +76,7 @@ import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentio
 import { nextComposerPermissionMode } from "@liveagent/ui/lib/chat/permissionModes";
 import { readSendShortcut } from "@liveagent/ui/lib/chat/sendShortcut";
 import { useConversationMentions } from "@liveagent/ui/lib/chat/useConversationMentions";
+import { useRoleMentions } from "@liveagent/ui/lib/chat/useRoleMentions";
 import {
   clearActiveWorkspacePathDrag,
   getActiveWorkspacePathDrag,
@@ -484,9 +485,9 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
   const uploadDisabled =
     isInputDisabled || stt.active || isUploadingFiles || !isAgentMode || !workdir;
   const conversationMentions = useConversationMentions(props, isAgentMode);
+  const mentionRoles = useRoleMentions(conversationId, isAgentMode);
   const controlsDisabled = isInputDisabled || stt.active;
-  // /model 无参数时打开模型弹层：弹层开关在这里受控，宿主没提供
-  // openModelPicker 时由本组件补上。
+  // /model 无参数时打开模型弹层：开关在这里受控，宿主没提供 openModelPicker 时由本组件补上。
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const pendingUploadCountRef = useRef(pendingUploadedFiles.length);
   pendingUploadCountRef.current = pendingUploadedFiles.length;
@@ -543,16 +544,14 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     openModelPicker: modelPickerAvailable ? () => setModelPickerOpen(true) : undefined,
   });
   const canDropConversationReference = conversationMentions.enabled && !controlsDisabled && !hidden;
-  // "+"菜单不只有上传:plan 开关不依赖 workdir/上传状态,菜单触发键只按
-  // 最宽松的可用项禁用,各菜单项再单独按自身前置条件禁用。
+  // "+"菜单不只有上传:触发键只按最宽松的可用项禁用,各菜单项再按自身前置条件禁用。
   const composerAddMenuDisabled = isAgentMode ? controlsDisabled : uploadDisabled;
   const hasSendableDraft = !composerIsEmpty || pendingUploadedFiles.length > 0;
   const sendBlocked = Boolean(sendBlockedReason);
   const sendDisabled =
     isInputDisabled || sendBlocked || stt.active || isUploadingFiles || !hasSendableDraft;
   const canQueueDraftWhileSending = isSending && !sendDisabled;
-  // Mirrors the editor's send key preference; while a run streams the same
-  // button stops it, and Esc does too (useEscapeToStopRun below).
+  // The editor's send key; while a run streams this button stops it, as Esc does (below).
   const sendShortcutKeys = readSendShortcut() === "ctrlEnter" ? "Mod+Enter" : "Enter";
   const primaryActionTitle = canQueueDraftWhileSending
     ? t("chat.queue.addToQueue")
@@ -1640,6 +1639,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 searchConversations={conversationMentions.search}
                 currentConversationId={conversationId}
                 mentionApps={mentionApps}
+                mentionRoles={mentionRoles}
                 commandHost={effectiveCommandHost}
                 onCycleMode={canCycleMode ? handleCycleMode : undefined}
                 className={cn(

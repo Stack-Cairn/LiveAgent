@@ -1,9 +1,10 @@
 // The card of a StartSession call in the parent conversation: the child session's title,
-// its state, and a button that opens it. When no child was started (the user declined,
+// its role, its state, and a button that opens it. When no child was started (the user declined,
 // wanted it done here, or the call failed) the card shows the text the tool returned.
 
 import "@liveagent/ui/i18n/namespaces/childSessions";
 import { GitBranch } from "@liveagent/ui/components/IconSet";
+import { StartSessionRoleLine } from "@liveagent/ui/components/roles/StartSessionRoleLine";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import {
   type ToolTraceItem,
@@ -35,6 +36,8 @@ export function StartSessionToolCard(props: { item: ToolTraceItem; isRunning: bo
   const argsTitle =
     typeof toolCall.arguments?.title === "string" ? toolCall.arguments.title.trim() : "";
   const title = child.title || started?.title || argsTitle;
+  // Only K-brain's word: the result's role or the child's summary, never the model's argument.
+  const role = started?.role ?? child.role;
   const state = !toolResult
     ? props.isRunning
       ? "starting"
@@ -85,6 +88,7 @@ export function StartSessionToolCard(props: { item: ToolTraceItem; isRunning: bo
           </button>
         ) : null}
       </div>
+      {role ? <StartSessionRoleLine role={role} className="mt-0" /> : null}
       {toolResult && !started && resultText.trim() ? (
         <p
           data-start-session-result=""
