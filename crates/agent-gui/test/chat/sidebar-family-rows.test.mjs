@@ -5,9 +5,20 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDomTestEnv } from "../helpers/dom-test-env.mjs";
 
+let ReactForIcons;
 const env = await createDomTestEnv({
   mocks: {
-    "@liveagent/ui/components/IconSet": new Proxy({}, { get: () => () => null }),
+    // Icons render a real <svg> so marks built from them can be found in the DOM.
+    "@liveagent/ui/components/IconSet": new Proxy(
+      {},
+      {
+        get: () =>
+          function Icon(props) {
+            const { className: _className, ...rest } = props ?? {};
+            return ReactForIcons.createElement("svg", rest);
+          },
+      },
+    ),
     "@liveagent/ui/i18n/index": { useLocale: () => ({ t: (key) => key }) },
     "@liveagent/app/lib/settings": {
       DEFAULT_WORKSPACE_PROJECT_ID: "default",
@@ -16,6 +27,7 @@ const env = await createDomTestEnv({
   },
 });
 const { React, act, createRoot } = env;
+ReactForIcons = React;
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 const { SidebarProvider } = env.loadModule("@liveagent/ui/components/ui/sidebar.tsx");
 const { HistoryRow } = env.loadModule("@liveagent/ui/components/chat/ChatHistorySidebarRows.tsx");
@@ -85,10 +97,11 @@ test("rows indent by family level and the third level adds half a step", async (
     assert.equal(row.row().style.paddingLeft, "", "a top-level row keeps its own padding");
     assert.equal(row.toggle(), null);
     await row.set({ depth: 1 });
-    assert.equal(row.row().style.paddingLeft, "calc(0.25rem + 12px)");
+    // jsdom serializes calc() terms in its own order; accept either.
+    assert.match(row.row().style.paddingLeft, /^calc\((0\.25rem \+ 12px|12px \+ 0\.25rem)\)$/);
     assert.equal(row.row().dataset.familyDepth, "1");
     await row.set({ depth: 2 });
-    assert.equal(row.row().style.paddingLeft, "calc(0.25rem + 18px)");
+    assert.match(row.row().style.paddingLeft, /^calc\((0\.25rem \+ 18px|18px \+ 0\.25rem)\)$/);
     // The title stays a full-width, readable button next to the slot.
     assert.ok(row.container.querySelector('button[title="Conversation"]'));
   } finally {
@@ -147,9 +160,9 @@ test("a child whose parent is not listed carries a mark and an explanation in it
     const mark = row.container.querySelector("[data-sidebar-parent-missing]");
     assert.ok(mark);
     assert.equal(mark.getAttribute("aria-label"), "chat.childSessions.parentMissing");
-    assert.ok(row.container.querySelector(
-      'button[title="Conversation\nchat.childSessions.parentMissingTitle"]',
-    ));
+    // A raw newline is not valid inside a CSS attribute selector; compare the attribute.
+    const titles = [...row.container.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"));
+    assert.ok(titles.includes("Conversation\nchat.childSessions.parentMissingTitle"), titles.join(" | "));
     await row.set({ parentMissing: false });
     assert.equal(row.container.querySelector("[data-sidebar-parent-missing]"), null);
     assert.ok(row.container.querySelector('button[title="Conversation"]'));

@@ -33,6 +33,7 @@ import type {
   ConversationPersistenceCursor,
 } from "../chat/history/chatHistory";
 import { linkKBrainSubagentToolCalls } from "../subagents/kbrainSubagentStore";
+import { childConversationRelation, clearChildConversation } from "./childSessionRelations";
 import { createKBrainClient } from "./client";
 import { historyErrorStatus, recoverLegacyHistory } from "./historyMigration";
 import {
@@ -659,12 +660,7 @@ export async function listKBrainArchivedHistory(
   pageSize: number,
 ): Promise<ChatHistoryListPage> {
   const result = await client().listSessions({ page, pageSize, archived: "only" });
-  const items = result.sessions.map((session) => {
-    const localId = ensureKBrainConversationId(session.id, baseUrl());
-    setKBrainSessionId(localId, session.id, baseUrl());
-    return summaryForSession(session, localId);
-  });
-  return { items, totalCount: result.total_count };
+  return { items: summariesForPage(result.sessions), totalCount: result.total_count };
 }
 
 /**
@@ -695,12 +691,17 @@ export async function listKBrainHistory(
     cwdEmpty: filter?.cwdEmpty,
     shared,
   });
-  const items = result.sessions.map((session) => {
+  return { items: summariesForPage(result.sessions), totalCount: result.total_count };
+}
+
+/** Maps every session of a page first, so a child listed before its parent resolves parentId. */
+function summariesForPage(sessions: readonly KBrainSession[]): ChatHistorySummary[] {
+  const ids = sessions.map((session) => {
     const localId = ensureKBrainConversationId(session.id, baseUrl());
     setKBrainSessionId(localId, session.id, baseUrl());
-    return summaryForSession(session, localId);
+    return localId;
   });
-  return { items, totalCount: result.total_count };
+  return sessions.map((session, index) => summaryForSession(session, ids[index]));
 }
 
 export async function getKBrainHistoryWindow(
@@ -853,6 +854,11 @@ export async function setKBrainHistoryCwd(id: string, cwd: string): Promise<Chat
 export async function deleteKBrainHistory(id: string): Promise<void> {
   const localId = id.trim();
   const backendId = getKBrainSessionId(localId, baseUrl());
+  if (!backendId && childConversationRelation(localId)) {
+    // An unsent child draft has no K-brain session: abandon it locally.
+    clearChildConversation(localId);
+    return;
+  }
   if (!backendId) throw new Error(`K-brain session mapping not found for conversation ${localId}`);
   const result = await client().deleteSession(backendId);
   if (result.ok !== true) throw new Error("K-brain session deletion was not confirmed");
