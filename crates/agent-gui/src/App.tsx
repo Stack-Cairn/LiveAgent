@@ -29,6 +29,7 @@ import {
   buildGatewaySettingsSyncPayload,
   type GatewaySettingsSyncAck,
   type GatewaySettingsSyncPayload,
+  readGatewaySettingsRolesWriter,
   readGatewaySettingsSyncClient,
 } from "@liveagent/ui/lib/settings/sync";
 import { useSettingsOverlay } from "@liveagent/ui/lib/settings/useSettingsOverlay";
@@ -79,7 +80,7 @@ import {
   THEME_OPTIONS,
   type Theme,
 } from "./lib/settings";
-import { mergeBackendOwnedSettings } from "./lib/settings/backendOwnedMerge";
+import { mergeBackendOwnedSettings, mergeEarlierRoleSave } from "./lib/settings/backendOwnedMerge";
 import { getSettingsErrorMessage, SettingsStorageError } from "./lib/settings/errors";
 import {
   clearRejectedLegacyProviders,
@@ -87,6 +88,7 @@ import {
   rejectedLegacyProviders,
   subscribeRejectedLegacyProviders,
 } from "./lib/settings/legacyProviderImport";
+import { retryKBrainRoleSettings } from "./lib/settings/roleStorage";
 import {
   loadPersistedSettingsWithDefaults,
   persistSettings,
@@ -576,6 +578,24 @@ export default function App() {
       });
   }, []);
 
+  // A failed role read hides roles; opening the settings (where they are edited) reads again,
+  // and the WebUI gets the table with the next snapshot.
+  useEffect(() => {
+    if (!settingsOpen) return;
+    let cancelled = false;
+    void retryKBrainRoleSettings().then((loaded) => {
+      if (cancelled || loaded?.rolesRevision === undefined) return;
+      const merged = mergeBackendOwnedSettings(settingsRef.current, loaded, normalizeSettings);
+      if (!merged) return;
+      settingsRef.current = merged;
+      setSettingsState(merged);
+      queueSettingsSyncAck([]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [queueSettingsSyncAck, settingsOpen]);
+
   const queueSettingsSave = useCallback(
     (
       prev: AppSettings,
@@ -583,6 +603,8 @@ export default function App() {
       fallback: string,
       publishSync: boolean,
       syncAcks: GatewaySettingsSyncAck[] = [],
+      // A WebUI tab's role edits (null: writer unknown); this window's own by default.
+      rolesWriter?: string | null,
     ) => {
       const saveSequence = ++saveSequenceRef.current;
       setSettingsSaveState({ status: "saving" });
@@ -595,7 +617,7 @@ export default function App() {
             // The composer reads enabled skills from K-brain; re-read once the switch is saved.
             notifySkillsDiscoveryUpdated();
           }
-          return persistSettings(prev, next);
+          return persistSettings(prev, next, { rolesWriter });
         })
         .then(async (persistResult) => {
           const publishTarget = normalizeSettings({
@@ -610,19 +632,21 @@ export default function App() {
               ? { roles: persistResult.roles, rolesRevision: persistResult.rolesRevision }
               : {}),
           });
-          if (saveSequenceRef.current === saveSequence) {
-            // K-brain rebuilds customProviders on every PATCH (a model pick included).
-            // Only content changes reach React state, so an unchanged write-back keeps
-            // the existing references and does not re-run catalog/model memos.
-            const merged = mergeBackendOwnedSettings(
-              settingsRef.current,
-              persistResult,
-              normalizeSettings,
-            );
-            if (merged) {
-              settingsRef.current = merged;
-              setSettingsState(merged);
-            }
+          // K-brain rebuilds customProviders on every PATCH (a model pick included).
+          // Only content changes reach React state, so an unchanged write-back keeps
+          // the existing references and does not re-run catalog/model memos.
+          const merged =
+            saveSequenceRef.current === saveSequence
+              ? mergeBackendOwnedSettings(settingsRef.current, persistResult, normalizeSettings)
+              : mergeEarlierRoleSave(
+                  settingsRef.current,
+                  persistResult,
+                  next.roles,
+                  normalizeSettings,
+                );
+          if (merged) {
+            settingsRef.current = merged;
+            setSettingsState(merged);
           }
           if (persistResult.conflict) {
             throw new SettingsStorageError(persistResult.conflict);
@@ -974,6 +998,7 @@ export default function App() {
           translate("app.gatewaySettingsSyncFailed", next.locale),
           publicChanged,
           syncAcks,
+          readGatewaySettingsRolesWriter(event.payload),
         );
       },
     );

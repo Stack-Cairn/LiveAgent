@@ -261,8 +261,8 @@ func settingsUpdateForKBrain(raw json.RawMessage, previous ...json.RawMessage) (
 	}
 	for key := range input {
 		switch key {
-		// roles and rolesRevision go to /v1/roles (relay_roles.go), not the settings document.
-		case "selectedModel", "customProviders", "deleteProviders", "providerApiKeyUpdates", "providerUsageQuerySecretUpdates", "computer", "aiApproval", "mcp", "skills", "agents", "projectPrompts", "kbrainMemory", "kbrainMemoryOrganizer", "kbrainWebSearch", "roles", "rolesRevision":
+		// roles, rolesRevision and rolesWriter go to /v1/roles (relay_roles.go), not the settings document.
+		case "selectedModel", "customProviders", "deleteProviders", "providerApiKeyUpdates", "providerUsageQuerySecretUpdates", "computer", "aiApproval", "mcp", "skills", "agents", "projectPrompts", "kbrainMemory", "kbrainMemoryOrganizer", "kbrainWebSearch", "roles", "rolesRevision", "rolesWriter":
 		default:
 			return nil, fmt.Errorf("unsupported Gateway settings field %q: non-provider settings persistence is unavailable", key)
 		}

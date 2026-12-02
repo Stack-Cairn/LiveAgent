@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +147,100 @@ func TestCreateSessionWithRoleChecksTheEcho(t *testing.T) {
 	echo = `"role":{"id":"other","name":"Other"}`
 	if _, err := client.CreateSessionWithRole(ctx, "/w", ModelRef{Model: "m"}, "r1"); err == nil || deleted != 1 {
 		t.Fatalf("a session with the wrong role was kept: err=%v deleted=%d", err, deleted)
+	}
+}
+
+func TestRelayRoleWritesMovePastTheTabsOwnWrites(t *testing.T) {
+	revision := uint64(7)
+	var bases []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/roles" || r.Method != http.MethodPut {
+			_, _ = io.WriteString(w, `{"providers":[],"models":[]}`)
+			return
+		}
+		var body map[string]json.RawMessage
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		bases = append(bases, string(body["baseRevision"]))
+		if string(body["baseRevision"]) != strconv.FormatUint(revision, 10) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":"role revision conflict"}`)
+			return
+		}
+		revision++
+		_, _ = fmt.Fprintf(w, `{"revision":%d,"roles":[]}`, revision)
+	}))
+	defer backend.Close()
+	client, _ := New(backend.URL, "", backend.Client())
+	relay, _ := NewRelay(client, "kb", ModelRef{}, "")
+	defer relay.Close()
+	update := func(raw string) error {
+		_, err := relay.SettingsUpdate(context.Background(), &gatewayv2.SettingsUpdateRequest{SettingsJson: raw})
+		return err
+	}
+	// Two edits of one tab, both made on 7 before it read the table again.
+	for range 2 {
+		if err := update(`{"roles":[],"rolesRevision":7,"rolesWriter":"tab-1"}`); err != nil {
+			t.Fatalf("the tab's own edit was refused: %v (bases %v)", err, bases)
+		}
+	}
+	if revision != 9 || bases[1] != "8" {
+		t.Fatalf("revision=%d bases=%v", revision, bases)
+	}
+	// Another tab, or an edit without a writer, still on 7: changed elsewhere.
+	for _, raw := range []string{`{"roles":[],"rolesRevision":7,"rolesWriter":"tab-2"}`, `{"roles":[],"rolesRevision":7}`} {
+		if err := update(raw); !errors.Is(err, errRolesChanged) {
+			t.Fatalf("%s: err=%v", raw, err)
+		}
+	}
+	if err := update(`{"roles":[],"rolesRevision":7,"rolesWriter":3}`); err == nil {
+		t.Fatal("a non-string writer was accepted")
+	}
+}
+
+func TestRelaySessionWithAPickedRoleNeverDropsIt(t *testing.T) {
+	capabilities := `{"session_roles":1}`
+	created, deleted := 0, 0
+	answer := `{"error":"role \"r1\" is disabled"}`
+	status := http.StatusBadRequest
+	failDelete := false
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/health":
+			_, _ = fmt.Fprintf(w, `{"status":"ok","version":"kbrain.agent.v1","capabilities":%s}`, capabilities)
+		case r.Method == http.MethodDelete:
+			deleted++
+			if failDelete {
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		default:
+			created++
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, answer)
+		}
+	}))
+	defer backend.Close()
+	client, _ := New(backend.URL, "", backend.Client())
+	relay, _ := NewRelay(client, "kb", ModelRef{Model: "m"}, "/w")
+	defer relay.Close()
+	ctx := context.Background()
+	// K-brain refuses the role: the turn fails with the role code.
+	if _, err := relay.session(ctx, "c1", nil, "/w", "r1"); !errors.Is(err, errSessionRoleUnavailable) {
+		t.Fatalf("refused role: %v", err)
+	}
+	// Created without the role and the rollback failed: not mapped, and the error says so.
+	status, answer, failDelete = http.StatusCreated, `{"id":"kb-x"}`, true
+	if _, err := relay.session(ctx, "c2", nil, "/w", "r1"); err == nil || !strings.Contains(err.Error(), "deleting session kb-x failed") {
+		t.Fatalf("orphan: %v", err)
+	}
+	if relay.sessions["c2"] != "" || deleted != 1 {
+		t.Fatalf("mapped=%q deleted=%d", relay.sessions["c2"], deleted)
+	}
+	// The backend has no roles: nothing is created.
+	capabilities = `{"child_sessions":1}`
+	client.handshakeAt = time.Time{}
+	before := created
+	if _, err := relay.session(ctx, "c3", nil, "/w", "r1"); !errors.Is(err, errSessionRoleUnavailable) || created != before {
+		t.Fatalf("no capability: err=%v created=%d", err, created-before)
 	}
 }
 

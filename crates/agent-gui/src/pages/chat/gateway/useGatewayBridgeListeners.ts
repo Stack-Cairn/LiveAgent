@@ -9,6 +9,7 @@ import { isKBrainBackendEnabled, isTauriHost } from "../../../lib/host";
 import { createKBrainClient } from "../../../lib/kbrain/client";
 import { publishGoalState } from "../../../lib/kbrain/goalStore";
 import { getKBrainSessionId } from "../../../lib/kbrain/mapping";
+import { SESSION_ROLE_UNAVAILABLE } from "../../../lib/kbrain/sessionRoles";
 import { type ChatRuntimeControls, normalizeChatRuntimeControls } from "../../../lib/settings";
 import { createTextComposerDraft } from "../composer/composerDraftText";
 import { createClarifyDeltaForwarder } from "./clarifyDeltaForwarder";
@@ -28,6 +29,7 @@ import {
 import {
   GATEWAY_CHILD_SESSIONS_UNSUPPORTED,
   GATEWAY_CHILD_SESSIONS_UNSUPPORTED_MESSAGE,
+  gatewayConversationRoleProblem,
   prepareGatewayChildConversation,
   prepareGatewayConversationRole,
 } from "./gatewayChildConversation";
@@ -583,6 +585,20 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           return;
         }
         prepareGatewayConversationRole(resolvedConversationId, payload.roleId);
+        // A picked role that cannot be used refuses the request unsent (never sent without it).
+        const roleProblem = await gatewayConversationRoleProblem(
+          resolvedConversationId,
+          payload.roleId,
+        );
+        if (roleProblem) {
+          failClaimedRequest(
+            requestId,
+            resolvedConversationId,
+            SESSION_ROLE_UNAVAILABLE,
+            roleProblem,
+          );
+          return;
+        }
         const markRuntimeStarted = async () => {
           await invoke("gateway_chat_mark_started", {
             request_id: requestId,

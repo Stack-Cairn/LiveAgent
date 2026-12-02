@@ -1,5 +1,6 @@
 // The role conflict message lives with the other role texts.
 import "@liveagent/ui/i18n/namespaces/roles";
+import { explainRoleSaveError } from "@liveagent/ui/lib/settings/roles";
 import type { Locale } from "../../i18n/config";
 
 export type SettingsStorageErrorCode =
@@ -39,7 +40,7 @@ export function getSettingsErrorMessage(
     if (error.code === "roles_changed") return translate("roles.conflict", locale);
     const concreteMessage = errorText(error.originalError);
     if (concreteMessage) {
-      return concreteMessage;
+      return explainRoleSaveError(concreteMessage, (key) => translate(key, locale));
     }
     if (error.code === "gateway_sync_failed") {
       return translate("app.gatewaySettingsSyncFailed", locale);

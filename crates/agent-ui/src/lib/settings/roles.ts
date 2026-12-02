@@ -3,6 +3,8 @@
 // (internal/resources/roles.go), so the form rejects what K-brain would reject. Field names of
 // the wire shape live here and in the host's K-brain client only.
 
+// The role limit explanation (explainRoleSaveError) lives with the other role texts.
+import "@liveagent/ui/i18n/namespaces/roles";
 import type { AppSettings, ReasoningLevel, Role, RoleAvatar, RoleAvatarColor } from "./types";
 
 export const ROLE_AVATAR_COLORS: readonly RoleAvatarColor[] = [
@@ -102,6 +104,8 @@ function readRole(value: unknown): Role | undefined {
   if (!ROLE_ID.test(id)) return undefined;
   const avatar = readAvatar(source.avatar);
   const model = readModel(source.model);
+  // An access value this version does not know reads as read-only, as summaries do.
+  const access = readString(source.access).trim();
   return {
     id,
     name: readString(source.name).trim(),
@@ -110,43 +114,82 @@ function readRole(value: unknown): Role | undefined {
     enabled: source.enabled === true,
     ...(avatar ? { avatar } : {}),
     ...(model ? { model } : {}),
-    ...(source.access === "readonly" ? { access: "readonly" as const } : {}),
+    ...(access && access !== "default" ? { access: "readonly" as const } : {}),
   };
 }
 
-/** Roles of either shape, first of each ID kept, at most K-brain's count. */
-export function rolesFromWire(input: unknown): Role[] {
+/**
+ * Each role as K-brain last sent it. A newer K-brain may send values this version does not
+ * know (an access value, a color, a reasoning level, a field); they are shown with fallbacks
+ * and written back unchanged unless the user changed that field.
+ */
+const wireOriginals = new Map<string, Record<string, unknown>>();
+
+function readRoles(input: unknown, fromWire: boolean): Role[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
   const roles: Role[] = [];
   for (const value of input) {
     const role = readRole(value);
-    if (!role || seen.has(role.id) || roles.length >= ROLE_LIMITS.roles) continue;
+    if (!role || seen.has(role.id)) continue;
     seen.add(role.id);
     roles.push(role);
+    const source = value as Record<string, unknown>;
+    const model = source.model as Record<string, unknown> | undefined;
+    // The settings shape names the provider customProviderId; only the wire shape is kept.
+    if (fromWire && !(model && typeof model === "object" && "customProviderId" in model)) {
+      wireOriginals.set(role.id, { ...source });
+    }
   }
   return roles;
 }
 
-export function rolesToWire(roles: readonly Role[]): RoleWire[] {
-  return roles.map((role) => ({
+/**
+ * Roles of either shape, first of each ID kept. Not capped: K-brain enforces its own limit
+ * (which also counts entries this version cannot see).
+ */
+export function rolesFromWire(input: unknown): Role[] {
+  return readRoles(input, true);
+}
+
+/** Flat objects compared by content, key order aside (avatar, model). */
+function sameJson(left: object | undefined, right: object | undefined): boolean {
+  const text = (value: object | undefined) =>
+    value === undefined ? "" : JSON.stringify(value, Object.keys(value).sort());
+  return text(left) === text(right);
+}
+
+function roleToWire(role: Role): RoleWire {
+  const original = wireOriginals.get(role.id);
+  const read = original ? readRole(original) : undefined;
+  // Unknown top-level fields stay; the known ones are set below.
+  const { avatar: _a, model: _m, access: _x, ...rest } = original ?? {};
+  const wire: Record<string, unknown> = {
+    ...rest,
     id: role.id,
     name: role.name,
     description: role.description,
     prompt: role.prompt,
     enabled: role.enabled,
-    ...(role.avatar ? { avatar: { glyph: role.avatar.glyph, color: role.avatar.color } } : {}),
-    ...(role.model
-      ? {
-          model: {
-            provider: role.model.customProviderId,
-            model: role.model.model,
-            ...(role.model.reasoning ? { reasoning: role.model.reasoning } : {}),
-          },
-        }
-      : {}),
-    ...(role.access === "readonly" ? { access: "readonly" } : {}),
-  }));
+  };
+  if (original?.avatar && read && sameJson(read.avatar, role.avatar)) wire.avatar = original.avatar;
+  else if (role.avatar) wire.avatar = { glyph: role.avatar.glyph, color: role.avatar.color };
+  if (original?.model && read && sameJson(read.model, role.model)) wire.model = original.model;
+  else if (role.model) {
+    wire.model = {
+      provider: role.model.customProviderId,
+      model: role.model.model,
+      ...(role.model.reasoning ? { reasoning: role.model.reasoning } : {}),
+    };
+  }
+  const access = typeof original?.access === "string" ? original.access.trim() : "";
+  if (access && access !== "default" && read?.access === role.access) wire.access = access;
+  else if (role.access === "readonly") wire.access = "readonly";
+  return wire as RoleWire;
+}
+
+export function rolesToWire(roles: readonly Role[]): RoleWire[] {
+  return roles.map(roleToWire);
 }
 
 /** The settings' role fields: the table, and its revision only when the backend has roles. */
@@ -155,7 +198,7 @@ export function normalizeRoleSettings(
 ): Pick<AppSettings, "roles" | "rolesRevision"> {
   const revision = input.rolesRevision;
   return {
-    roles: rolesFromWire(input.roles),
+    roles: readRoles(input.roles, false),
     ...(typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
       ? { rolesRevision: revision }
       : {}),
@@ -163,10 +206,21 @@ export function normalizeRoleSettings(
 }
 
 export function updateRoles(prev: AppSettings, roles: readonly Role[]): AppSettings {
-  return { ...prev, roles: rolesFromWire(roles) };
+  return { ...prev, roles: readRoles(roles, false) };
 }
 
-export type RoleFieldProblem = "name" | "description" | "prompt" | "glyph" | "model";
+/**
+ * A refused role save explained when K-brain names its role limit: the limit also counts
+ * entries this version does not show, so the list may hold fewer roles than the limit. Other
+ * errors (and K-brain's own text) pass through unchanged.
+ */
+export function explainRoleSaveError(text: string, translate: (key: string) => string): string {
+  return /at most \d+ roles/i.test(text)
+    ? translate("roles.limitReached").replace("{reason}", text)
+    : text;
+}
+
+type RoleFieldProblem = "name" | "description" | "prompt" | "glyph" | "model";
 
 /** The first field K-brain would reject (validateRole), or null. */
 export function roleFieldProblem(role: Omit<Role, "id" | "enabled">): RoleFieldProblem | null {

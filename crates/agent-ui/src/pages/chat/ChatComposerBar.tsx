@@ -13,7 +13,7 @@ import { CommandSafetyModeSelector } from "@liveagent/ui/components/chat/Command
 import { ComposerModelControls } from "@liveagent/ui/components/chat/ComposerModelControls";
 import {
   ComposerRoleControl,
-  useRoleModelLabel,
+  useComposerRole,
 } from "@liveagent/ui/components/chat/ComposerRoleControl";
 import { ContextUsageRing } from "@liveagent/ui/components/chat/ContextUsageRing";
 import { ClarifyPanel } from "@liveagent/ui/components/chat/clarify/ClarifyPanel";
@@ -325,7 +325,6 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     isSending,
     isUploadingFiles,
     isInputDisabled,
-    sendBlockedReason = null,
     sttProvider = null,
     sttProviderConfigured,
     sttTransport,
@@ -339,7 +338,6 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     commandHost,
     executionMode,
     hasModels,
-    currentModelLabel,
     modelOptions,
     selectedValue,
     chatRuntimeControls,
@@ -395,7 +393,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     contextDisplayMode,
   } = props;
   const { t } = useLocale();
-  const modelLabel = useRoleModelLabel(conversationId, selectedValue, currentModelLabel);
+  const { label: modelLabel, sendBlockedReason } = useComposerRole(props);
   const imageAnnotation = useComposerImageAnnotation({
     workdir,
     composerRef,

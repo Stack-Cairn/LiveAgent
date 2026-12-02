@@ -79,6 +79,8 @@ export type GatewaySettingsSyncPayload = {
    */
   roles?: RoleWire[];
   rolesRevision?: number | null;
+  /** WebUI → receiver: the tab that made a role edit; its own earlier writes move the base. */
+  rolesWriter?: string;
   projectPrompts?: Record<string, { prompt: string; strategy: "append" | "replace" }>;
   ssh: AppSettings["ssh"];
   remote?: Pick<
@@ -128,6 +130,12 @@ export function readGatewaySettingsSyncClient(payload: unknown): GatewaySettings
     return null;
   }
   return { id: marker.id, seq: marker.seq };
+}
+
+/** The WebUI tab a synced role edit came from; null when it does not say. */
+export function readGatewaySettingsRolesWriter(payload: unknown): string | null {
+  const writer = (payload as { rolesWriter?: unknown } | null)?.rolesWriter;
+  return typeof writer === "string" && writer.trim() ? `webui:${writer.trim()}` : null;
 }
 export type GatewaySettingsSyncUpdatePayload = Partial<GatewaySettingsSyncPayload>;
 
@@ -1285,7 +1293,7 @@ export function buildGatewaySettingsSyncPayload(
 export function buildGatewaySettingsSyncUpdatePayload(
   prev: AppSettings,
   next: AppSettings,
-  options: { includeProviderApiKeyUpdates?: boolean } = {},
+  options: { includeProviderApiKeyUpdates?: boolean; rolesWriter?: string } = {},
 ): GatewaySettingsSyncUpdatePayload {
   const previousPayload = buildGatewaySettingsSyncPayload(prev);
   const nextPayload = buildGatewaySettingsSyncPayload(next);
@@ -1305,6 +1313,7 @@ export function buildGatewaySettingsSyncUpdatePayload(
   }
   // The receiver writes the roles against the revision this edit was made on.
   if (update.roles) update.rolesRevision = nextPayload.rolesRevision;
+  if (update.roles && options.rolesWriter) update.rolesWriter = options.rolesWriter;
 
   const providerApiKeyUpdates = options.includeProviderApiKeyUpdates
     ? collectProviderApiKeyUpdates(next.customProviders)

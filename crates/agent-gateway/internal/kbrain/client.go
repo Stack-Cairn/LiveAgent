@@ -514,13 +514,39 @@ func (c *Client) CreateSession(ctx context.Context, cwd string, model ModelRef) 
 	return c.CreateSessionWithRole(ctx, cwd, model, "")
 }
 
+// sessionRoleUnavailableCode is the error code of a turn refused because its
+// picked role cannot be used; the WebUI and the desktop use the same code.
+const sessionRoleUnavailableCode = "session_role_unavailable"
+
+// errSessionRoleUnavailable: the picked role cannot be used (the backend has no
+// roles, or K-brain refused the role). The turn fails; a session is never
+// created without the role the user picked.
+var errSessionRoleUnavailable = errors.New(sessionRoleUnavailableCode)
+
+// requireSessionRoles fails when a role is picked and the backend does not
+// report session_roles.
+func (c *Client) requireSessionRoles(ctx context.Context, roleID string) error {
+	if strings.TrimSpace(roleID) == "" {
+		return nil
+	}
+	health, err := c.verifiedHealth(ctx, handshakeCapabilityMaxAge)
+	if err != nil {
+		return err
+	}
+	if !health.FrozenCapability("session_roles") {
+		return fmt.Errorf("%w: the role %q was picked, but the backend has no session roles; remove the role to send without it", errSessionRoleUnavailable, strings.TrimSpace(roleID))
+	}
+	return nil
+}
+
 // CreateSessionWithRole creates a session with the role from /v1/roles (K-brain
 // session_roles); a role with a model replaces model. The session must carry
 // the role back; one created without it is deleted again.
 func (c *Client) CreateSessionWithRole(ctx context.Context, cwd string, model ModelRef, roleID string) (string, error) {
 	var out struct {
-		ID   string       `json:"id"`
-		Role *SessionRole `json:"role,omitempty"`
+		ID    string       `json:"id"`
+		Role  *SessionRole `json:"role,omitempty"`
+		Error string       `json:"error,omitempty"`
 	}
 	body := map[string]any{"cwd": cwd, "model": model}
 	roleID = strings.TrimSpace(roleID)
@@ -531,6 +557,10 @@ func (c *Client) CreateSessionWithRole(ctx context.Context, cwd string, model Mo
 	if err != nil {
 		return "", err
 	}
+	if resp.StatusCode == http.StatusBadRequest && roleID != "" &&
+		(strings.Contains(out.Error, "role_id") || strings.Contains(out.Error, strconv.Quote(roleID))) {
+		return "", fmt.Errorf("%w: K-brain refused the role %q: %s", errSessionRoleUnavailable, roleID, out.Error)
+	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("kbrain create session: %s", resp.Status)
 	}
@@ -538,7 +568,10 @@ func (c *Client) CreateSessionWithRole(ctx context.Context, cwd string, model Mo
 		return "", errors.New("kbrain create session returned no id")
 	}
 	if roleID != "" && (out.Role == nil || out.Role.ID != roleID) {
-		_ = c.DeleteSession(ctx, out.ID)
+		if err := c.DeleteSession(ctx, out.ID); err != nil {
+			// Never mapped to the conversation; say it is left behind.
+			return "", fmt.Errorf("kbrain did not create the session with role %q, and deleting session %s failed: %v", roleID, out.ID, err)
+		}
 		return "", fmt.Errorf("kbrain did not create the session with role %q", roleID)
 	}
 	return out.ID, nil

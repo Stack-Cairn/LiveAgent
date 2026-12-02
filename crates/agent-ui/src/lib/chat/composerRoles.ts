@@ -45,6 +45,11 @@ export function publishComposerRoles(next: ComposerRolesHost): void {
   notify();
 }
 
+/** The published host state, outside React (send checks). */
+export function peekComposerRoles(): ComposerRolesHost {
+  return host;
+}
+
 export function useComposerRoles(): ComposerRolesHost {
   return useSyncExternalStore(
     subscribe,

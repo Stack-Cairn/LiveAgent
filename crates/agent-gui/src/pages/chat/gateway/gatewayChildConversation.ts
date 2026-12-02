@@ -6,6 +6,7 @@ import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import { recordChildConversation } from "../../../lib/kbrain/childSessionRelations";
 import { readKBrainChildSessionsSupported } from "../../../lib/kbrain/childSessions";
 import { getKBrainSessionId } from "../../../lib/kbrain/mapping";
+import { sessionRoleProblem } from "../../../lib/kbrain/sessionRoles";
 
 /** Error code the WebUI reads to hide its child-session entry for the connection. */
 export const GATEWAY_CHILD_SESSIONS_UNSUPPORTED = "child_sessions_unsupported";
@@ -43,8 +44,8 @@ export async function prepareGatewayChildConversation(
 
 /**
  * A WebUI request may also pick the new conversation's role (ChatRequest.role_id). It waits in
- * the pending table like a role picked here; the first turn creates the session with it (or
- * without it when the backend has no roles). A conversation that has a session keeps its role.
+ * the pending table like a role picked here; the first turn creates the session with it. A
+ * conversation that has a session keeps its role.
  */
 export function prepareGatewayConversationRole(
   conversationId: string,
@@ -56,4 +57,21 @@ export function prepareGatewayConversationRole(
   const role = roleId?.trim() ?? "";
   if (!id || !role || sessionIdFor(id)) return;
   setPendingRole(id, role);
+}
+
+/**
+ * Why the role a WebUI request picked cannot be used (the backend has no roles, or the role is
+ * deleted or disabled), or null. The caller then refuses the request unsent with
+ * SESSION_ROLE_UNAVAILABLE, so the WebUI keeps its draft and its pick; the pick here is dropped.
+ */
+export async function gatewayConversationRoleProblem(
+  conversationId: string,
+  roleId: string | undefined,
+  problem: typeof sessionRoleProblem = sessionRoleProblem,
+): Promise<string | null> {
+  const id = conversationId.trim();
+  if (!id || !roleId?.trim()) return null;
+  const reason = await problem(id, "en-US");
+  if (reason) setPendingRole(id, null);
+  return reason;
 }

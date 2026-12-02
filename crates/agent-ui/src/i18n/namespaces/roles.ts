@@ -71,6 +71,19 @@ registerTranslations({
     "roles.composer.lockedHint": "职位在创建时定下，不能更换。",
     "roles.composer.readonly": "只读",
     "roles.composer.modelFromRole": "由职位决定",
+    "roles.composer.unavailable":
+      "职位“{name}”现在不可用（已删除、已停用，或后端不支持职位），消息没有发送。请去掉职位或换一个再发送。",
+    "roles.composer.unavailableShort": "职位不可用",
+    "roles.composer.model": "模型：{model}",
+    "roles.composer.modelMissing": "模型：{model}（当前不可用）",
+    "roles.composer.currentModel": "输入框当前的模型",
+    "roles.composer.modelUnavailable": "这个职位绑定的模型 {model} 当前不可用，将使用 {current}。",
+    "roles.composer.modelNotUsed":
+      "这个职位绑定的模型是 {model}，当前选的是 {current}，将使用 {current}。",
+    "roles.unavailableRemote":
+      "选的职位现在不可用，消息没有发送。请去掉职位或换一个再发送。原因：{reason}",
+    "roles.limitReached":
+      "K-brain 拒绝保存：职位数已达上限。上限也计入当前版本不认识、因而没有列出的职位，所以这里显示的数量可能少于上限。K-brain 的原因：{reason}",
   },
   "en-US": {
     "roles.sidebar.hint": "Role: {name}",
@@ -146,5 +159,19 @@ registerTranslations({
       "The role is set when the session is created and cannot be changed.",
     "roles.composer.readonly": "Read-only",
     "roles.composer.modelFromRole": "set by role",
+    "roles.composer.unavailable":
+      "The role “{name}” cannot be used now (deleted, disabled, or the backend has no roles), so the message was not sent. Remove the role or choose another, then send again.",
+    "roles.composer.unavailableShort": "Role unavailable",
+    "roles.composer.model": "Model: {model}",
+    "roles.composer.modelMissing": "Model: {model} (not available)",
+    "roles.composer.currentModel": "the composer's current model",
+    "roles.composer.modelUnavailable":
+      "This role's model {model} is not available; the session will use {current}.",
+    "roles.composer.modelNotUsed":
+      "This role's model is {model}, but {current} is selected; the session will use {current}.",
+    "roles.unavailableRemote":
+      "The picked role cannot be used now, so the message was not sent. Remove the role or choose another, then send again. Reason: {reason}",
+    "roles.limitReached":
+      "K-brain refused to save: the role limit is reached. The limit also counts roles this version does not know and does not list, so fewer roles may be shown here. K-brain's reason: {reason}",
   },
 });

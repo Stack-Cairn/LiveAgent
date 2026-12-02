@@ -14,6 +14,7 @@ import {
   recordWebSearchFallbackState,
   webSearchFallbackStateFrom,
 } from "@liveagent/ui/lib/providers/webSearchFallback";
+import { explainRoleSaveError } from "@liveagent/ui/lib/settings/roles";
 import {
   applyGatewaySettingsSyncPayload,
   buildGatewaySettingsSyncUpdatePayload,
@@ -61,7 +62,8 @@ export function getGatewaySettingsErrorMessage(error: unknown, fallback: string,
   }
   const message = asErrorMessage(error, fallback);
   // The K-brain relay refuses a role edit made on a stale revision with this code.
-  return message.includes("roles_changed") ? t("roles.conflict", locale) : message;
+  if (message.includes("roles_changed")) return t("roles.conflict", locale);
+  return explainRoleSaveError(message, (key) => t(key, locale));
 }
 
 /** A WebUI conversation takes a role while it is a local draft (no session, no messages). */
@@ -411,6 +413,8 @@ export function useGatewaySettingsSync(params: {
         syncGateway && api
           ? buildGatewaySettingsSyncUpdatePayload(prev, next, {
               includeProviderApiKeyUpdates: true,
+              // The receiver writes this tab's role edits past its own earlier writes.
+              rolesWriter: syncClientIdRef.current ?? undefined,
             })
           : null;
       if (gatewayUpdate?.system && backendPromptResourcesRef.current) {

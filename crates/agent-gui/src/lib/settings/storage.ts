@@ -887,6 +887,8 @@ async function settleTasks(tasks: Promise<unknown>[]): Promise<void> {
 export async function persistSettings(
   prev: AppSettings,
   next: AppSettings,
+  // Who made a role edit (see roleStorage); omitted for this window's own edits.
+  options: { rolesWriter?: string | null } = {},
 ): Promise<PersistSettingsResult> {
   const tasks: Promise<unknown>[] = [];
   const result: PersistSettingsResult = {};
@@ -974,7 +976,7 @@ export async function persistSettings(
 
   if (isKBrainBackendEnabled() && rolesChanged(prev, next)) {
     tasks.push(
-      saveKBrainRoleSettings(next).then(
+      saveKBrainRoleSettings(next, options.rolesWriter).then(
         // Reported after the reloaded table is merged, like a rejected provider payload.
         ({ roles, rolesRevision, conflict, error }) => {
           Object.assign(result, { roles, rolesRevision });

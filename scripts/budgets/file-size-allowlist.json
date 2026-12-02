@@ -48,7 +48,7 @@
     "crates/agent-ui/src/i18n/translations/zhCNCommon.ts": 1566,
     "crates/agent-ui/src/lib/chat/uiMessages.ts": 1614,
     "crates/agent-ui/src/lib/settings/index.ts": 2725,
-    "crates/agent-ui/src/pages/chat/ChatComposerBar.tsx": 1994,
+    "crates/agent-ui/src/pages/chat/ChatComposerBar.tsx": 1992,
     "crates/agent-ui/src/pages/settings/ProviderModalView.tsx": 2015,
     "crates/agent-ui/src/pages/skills-hub/SkillsHubPage.tsx": 1950,
     "crates/virtual-core/src/index.ts": 2505

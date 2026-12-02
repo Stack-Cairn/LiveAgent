@@ -1,7 +1,8 @@
 // Session roles (capability session_roles) when the first turn creates the K-brain session: the
-// role picked in the new conversation goes with the create request, an older backend gets no
-// role_id, the echo must name the role (else the session is rolled back), a refused role is
-// dropped from the conversation, and summaries carry the session's role snapshot.
+// role picked in the new conversation goes with the create request, a backend without roles
+// fails the turn instead of creating a session without the pick, the echo must name the role
+// (else the session is rolled back), a refused role stays picked for the user to change, and
+// summaries carry the session's role snapshot.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
@@ -55,7 +56,7 @@ test("the first turn creates the session with the picked role and keeps it", asy
   pending.setPendingRole("new-1", null);
 });
 
-test("without a pick, or without session_roles, the request has no role_id", async () => {
+test("without a pick the request has no role_id; a pick without session_roles fails the turn", async () => {
   const client = fakeClient(() => ({ id: "kb-2" }));
   await sessionRoles.createKBrainSessionFor(client, "plain", undefined, input, {
     supported: async () => {
@@ -65,11 +66,68 @@ test("without a pick, or without session_roles, the request has no role_id", asy
   assert.equal("role_id" in client.calls.created[0], false);
 
   pending.setPendingRole("old-backend", "role-1");
-  await sessionRoles.createKBrainSessionFor(client, "old-backend", undefined, input, {
-    supported: async () => false,
-  });
-  assert.equal("role_id" in client.calls.created[1], false);
-  assert.equal(pending.pendingRoleId("old-backend"), undefined, "the pick is dropped");
+  await assert.rejects(
+    sessionRoles.createKBrainSessionFor(client, "old-backend", undefined, input, {
+      supported: async () => false,
+    }),
+    /backend has no session roles/,
+  );
+  assert.equal(client.calls.created.length, 1, "no session without the picked role");
+  assert.equal(pending.pendingRoleId("old-backend"), "role-1", "the pick stays");
+  pending.setPendingRole("old-backend", null);
+});
+
+test("a session whose rollback fails is not attached and the error says it is left behind", async () => {
+  pending.setPendingRole("new-6", "role-1");
+  const client = {
+    createSession: async () => ({ id: "kb-6" }),
+    deleteSession: async () => {
+      throw new Error("K-brain is down");
+    },
+  };
+  await assert.rejects(
+    sessionRoles.createKBrainSessionFor(client, "new-6", undefined, input, {
+      supported: async () => true,
+    }),
+    /deleting it failed: session kb-6 is left in K-brain/,
+  );
+  assert.equal(mapping.getKBrainSessionId("new-6"), undefined);
+  assert.equal(pending.pendingRoleId("new-6"), "role-1");
+  pending.setPendingRole("new-6", null);
+});
+
+test("before the first turn an unusable pick is named; a usable one or none passes", async () => {
+  const roles = [
+    { id: "on", name: "Writer", description: "", prompt: "", enabled: true },
+    { id: "off", name: "Paused", description: "", prompt: "", enabled: false },
+  ];
+  pending.publishComposerRoles({ supported: true, roles, canChoose: () => true });
+  const supported = async () => true;
+  assert.equal(await sessionRoles.sessionRoleProblem("p-none", "zh-CN", { supported }), null);
+  pending.setPendingRole("p-on", "on");
+  assert.equal(await sessionRoles.sessionRoleProblem("p-on", "zh-CN", { supported }), null);
+  pending.setPendingRole("p-off", "off");
+  assert.match(
+    await sessionRoles.sessionRoleProblem("p-off", "zh-CN", { supported }),
+    /职位“Paused”现在不可用/,
+  );
+  pending.setPendingRole("p-gone", "gone");
+  assert.match(await sessionRoles.sessionRoleProblem("p-gone", "en-US", { supported }), /“gone”/);
+  // The backend lost roles since the settings loaded.
+  assert.match(
+    await sessionRoles.sessionRoleProblem("p-on", "en-US", { supported: async () => false }),
+    /cannot be used now/,
+  );
+  // A WebUI request: refused unsent, and the desktop's copy of the pick is dropped.
+  gatewayChild.prepareGatewayConversationRole("web-off", "off", () => undefined);
+  const reason = await gatewayChild.gatewayConversationRoleProblem("web-off", "off", (id, locale) =>
+    sessionRoles.sessionRoleProblem(id, locale, { supported }),
+  );
+  assert.match(reason, /Paused/);
+  assert.equal(pending.pendingRoleId("web-off"), undefined);
+  assert.equal(await gatewayChild.gatewayConversationRoleProblem("web-x", undefined), null);
+  for (const id of ["p-on", "p-off", "p-gone"]) pending.setPendingRole(id, null);
+  pending.publishComposerRoles({ supported: false, roles: [], canChoose: () => false });
 });
 
 test("a session created without the role is deleted and the turn fails", async () => {
@@ -89,7 +147,7 @@ test("a session created without the role is deleted and the turn fails", async (
   pending.setPendingRole("new-3", null);
 });
 
-test("a role K-brain refuses (deleted or disabled) is dropped from the conversation", async () => {
+test("a role K-brain refuses (deleted or disabled) fails the turn and stays picked", async () => {
   pending.setPendingRole("new-4", "role-gone");
   const client = {
     createSession: async () => {
@@ -103,7 +161,9 @@ test("a role K-brain refuses (deleted or disabled) is dropped from the conversat
     }),
     /role role-gone is no longer available/,
   );
-  assert.equal(pending.pendingRoleId("new-4"), undefined);
+  // Not dropped silently: the user removes the role or picks another before sending again.
+  assert.equal(pending.pendingRoleId("new-4"), "role-gone");
+  pending.setPendingRole("new-4", null);
 
   // Other failures leave the pick alone.
   pending.setPendingRole("new-5", "role-1");

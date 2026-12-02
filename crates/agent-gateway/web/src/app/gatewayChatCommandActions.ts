@@ -243,7 +243,9 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       isEditResend: Boolean(sendOptions?.editMessageRef),
       baseMessageRef: sendOptions?.editMessageRef,
       optimistic: sendOptions?.optimisticEcho !== false,
-      waitForStart: sendOptions?.waitForStart,
+      // A role pick waits for the run to start: a refused role fails the send, so the draft,
+      // its text and its pick come back for the user to change.
+      waitForStart: sendOptions?.waitForStart || Boolean(roleId),
       submit: async () => {
         await prepareChatRuntime("send", api, CHAT_RUNTIME_PREPARE_TIMEOUT_MS);
         return api.chatCommand({
@@ -291,6 +293,14 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       }
     } else if (outcome.kind === "failed") {
       draftClientRequestsRef.current.delete(clientRequestId);
+      // The pick stays on the draft; say why the send was refused.
+      if (roleId) setChatError(outcome.message);
+    } else if (roleId) {
+      // The run started: the pick follows the conversation until its summary shows the role.
+      movePendingRole(
+        activeConversationId,
+        chatCommandPipeline.resolveConversationId(activeConversationId),
+      );
     }
     return outcome;
   };

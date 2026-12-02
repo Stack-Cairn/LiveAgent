@@ -7,7 +7,7 @@ import { rolesFromWire, rolesToWire } from "@liveagent/ui/lib/settings/roles";
 import type { Role } from "@liveagent/ui/lib/settings/types";
 import { fetchKBrain } from "./transport";
 
-export type KBrainRoleTable = { revision: number; roles: Role[] };
+type KBrainRoleTable = { revision: number; roles: Role[] };
 
 async function requestRoles(path: string, init: RequestInit = {}): Promise<KBrainRoleTable> {
   const response = await fetchKBrain(path, init);

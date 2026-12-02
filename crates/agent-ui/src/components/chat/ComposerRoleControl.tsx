@@ -1,9 +1,12 @@
 // The composer's role picker (K-brain session_roles). Before a conversation's first message the
 // user can pick one of the enabled roles; the first message creates the session with it. After
-// that the session's own role (its summary's snapshot) is shown read-only, and conversations
-// without one show nothing. Picking a role with a model switches this composer to that model
-// and reasoning level; a later manual model change wins, and the model control then drops the
-// "set by role" note. Every pane renders its own control for its own conversation.
+// that only the session's own role (its summary's snapshot) is shown, read-only, and
+// conversations without one show nothing. A picked role that can no longer be used (deleted,
+// disabled, or the backend lost roles) stays picked and blocks sending until the user removes
+// or changes it: a session is never created without the role the user chose. Picking a role
+// with a model switches this composer to that model and reasoning level for this conversation
+// only; when that model is not available, or another model is selected later, the control says
+// which model the session will use. Every pane renders its own control for its own conversation.
 
 import "@liveagent/ui/i18n/namespaces/roles";
 import { useEffect, useRef } from "react";
@@ -16,7 +19,7 @@ import { toModelValue } from "../../lib/models/modelValue";
 import { roleDisplayText, type SessionRole } from "../../lib/settings/roles";
 import type { ChatRuntimeControls, Role, SelectedModel } from "../../lib/settings/types";
 import { cn } from "../../lib/shared/utils";
-import { Check, ChevronDown, User } from "../IconSet";
+import { AlertTriangle, Check, ChevronDown, User } from "../IconSet";
 import { RoleAvatar } from "../roles/RoleAvatar";
 import { Button } from "../ui/button";
 import {
@@ -27,43 +30,88 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 
+/** A model switch made because a role was picked: it applies to this conversation only. */
+type RoleModelSelectOptions = { fromRole: true };
+
 type ComposerRoleControlProps = {
   conversationId: string;
   isSending: boolean;
   disabled?: boolean;
   modelOptions: readonly SharedModelOption<string>[];
   selectedValue?: string;
-  onSelectModel: (selection: SelectedModel) => void;
+  onSelectModel: (selection: SelectedModel, options?: RoleModelSelectOptions) => void;
   onChatRuntimeControlsChange: (patch: Partial<ChatRuntimeControls>) => void;
 };
+
+type Translate = (key: string) => string;
 
 function roleModelValue(role: Role | undefined): string | undefined {
   return role?.model ? toModelValue(role.model.customProviderId, role.model.model) : undefined;
 }
 
-/** The pending role while the conversation can still take one; undefined otherwise. */
-function useChosenRole(conversationId: string): Role | undefined {
+function modelLabelOf(
+  options: readonly SharedModelOption<string>[],
+  value: string | undefined,
+): string | undefined {
+  return value ? options.find((option) => option.value === value)?.label : undefined;
+}
+
+/** The pending pick of a conversation that can still take a role, usable or not. */
+function usePendingPick(conversationId: string) {
   const host = useComposerRoles();
   const pendingId = usePendingRoleId(conversationId);
-  if (!host.supported || !pendingId) return undefined;
-  return host.roles.find((role) => role.id === pendingId && role.enabled);
+  const draft = host.canChoose(conversationId);
+  const role = pendingId ? host.roles.find((item) => item.id === pendingId) : undefined;
+  const usable = host.supported && role?.enabled ? role : undefined;
+  return { host, pendingId, draft, role, usable };
+}
+
+/** Why a picked role cannot be used, or null. */
+function unavailableText(t: Translate, pendingId: string, role: Role | undefined): string {
+  return t("roles.composer.unavailable").replace(
+    "{name}",
+    role ? roleDisplayText(role.name) || pendingId : pendingId,
+  );
 }
 
 /**
- * The model control's label: notes "set by role" while the picked role's model is the one the
- * composer will send.
+ * The composer's model label and send block: the label notes "set by role" while the picked
+ * role's model is the one the composer will send; sending is blocked while the picked role
+ * cannot be used (the host's own `sendBlockedReason` comes first).
  */
-export function useRoleModelLabel(
-  conversationId: string,
-  selectedValue: string | undefined,
-  label: string,
-): string {
+export function useComposerRole(props: {
+  conversationId: string;
+  selectedValue?: string;
+  currentModelLabel: string;
+  sendBlockedReason?: string | null;
+}): { label: string; sendBlockedReason: string | null } {
+  const { conversationId, selectedValue, currentModelLabel: label } = props;
   const { t } = useLocale();
-  const chosen = useChosenRole(conversationId);
-  const value = roleModelValue(chosen);
-  return value && value === selectedValue
-    ? `${label} · ${t("roles.composer.modelFromRole")}`
-    : label;
+  const { pendingId, draft, role, usable } = usePendingPick(conversationId);
+  const value = draft ? roleModelValue(usable) : undefined;
+  return {
+    label:
+      value && value === selectedValue ? `${label} · ${t("roles.composer.modelFromRole")}` : label,
+    sendBlockedReason:
+      props.sendBlockedReason ||
+      (draft && pendingId && !usable ? unavailableText(t, pendingId, role) : null),
+  };
+}
+
+/** Which model the session uses when it is not the role's own; null when it is. */
+function roleModelNote(
+  t: Translate,
+  role: Role,
+  options: readonly SharedModelOption<string>[],
+  selectedValue: string | undefined,
+): string | null {
+  const value = roleModelValue(role);
+  if (!value || value === selectedValue) return null;
+  const current = modelLabelOf(options, selectedValue) ?? t("roles.composer.currentModel");
+  const own = modelLabelOf(options, value);
+  return (own ? t("roles.composer.modelNotUsed") : t("roles.composer.modelUnavailable"))
+    .replace("{model}", own ?? role.model?.model ?? "")
+    .replaceAll("{current}", current);
 }
 
 function LockedRole(props: { role: Pick<SessionRole, "name" | "avatar"> & { access?: string } }) {
@@ -103,25 +151,23 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
     onChatRuntimeControlsChange,
   } = props;
   const { t } = useLocale();
-  const host = useComposerRoles();
-  const pendingId = usePendingRoleId(conversationId);
+  const { host, pendingId, draft, role: pendingRole, usable } = usePendingPick(conversationId);
   const sessionRole = useConversationRole(conversationId);
-  const canChoose = host.supported && !isSending && host.canChoose(conversationId);
-  const enabledRoles = host.roles.filter((role) => role.enabled);
-  const chosen = pendingId ? enabledRoles.find((role) => role.id === pendingId) : undefined;
+  const enabledRoles = host.supported ? host.roles.filter((role) => role.enabled) : [];
+  const chosen = usable;
   const reasoningRef = useRef<{
     value: string;
     reasoning: NonNullable<SelectedModel["reasoning"]>;
   }>(null);
+  // A role's model switch asked of a pane that only took focus (an unfocused pane's model
+  // control focuses it instead of switching): asked again, a few times, until it lands.
+  const switchRef = useRef<{ value: string; selection: SelectedModel; tries: number } | null>(null);
 
-  // A pick whose role was deleted or disabled, or whose backend lost roles, is dropped while
-  // the conversation can still choose; once the session carries its role the pick is done.
+  // Once the conversation has a session, only its summary's role is shown; a pick left over
+  // (the session was created without it) is dropped. A draft keeps its pick, usable or not.
   useEffect(() => {
-    if (!pendingId) return;
-    if (sessionRole || (canChoose && !chosen) || !host.supported) {
-      setPendingRole(conversationId, null);
-    }
-  }, [canChoose, chosen, conversationId, host.supported, pendingId, sessionRole]);
+    if (pendingId && (sessionRole || (!draft && !isSending))) setPendingRole(conversationId, null);
+  }, [conversationId, draft, isSending, pendingId, sessionRole]);
 
   // The backend does not apply a role's reasoning level; the composer sets it once the role's
   // model is selected.
@@ -136,34 +182,62 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
     );
   }, [onChatRuntimeControlsChange, selectedValue]);
 
+  useEffect(() => {
+    const pending = switchRef.current;
+    if (!pending) return;
+    if (pending.value === selectedValue || pending.tries >= 3) {
+      switchRef.current = null;
+      return;
+    }
+    pending.tries += 1;
+    onSelectModel(pending.selection, { fromRole: true });
+  }, [onSelectModel, selectedValue]);
+
   if (sessionRole) return <LockedRole role={sessionRole} />;
-  // Sending the first message, or sent and the summary with the role has not arrived yet.
-  if (!canChoose) return chosen ? <LockedRole role={chosen} /> : null;
-  if (enabledRoles.length === 0) return null;
+  // Sending the first message, or a session without a role: no picker.
+  if (!draft || isSending) return isSending && chosen ? <LockedRole role={chosen} /> : null;
+  if (!pendingId && enabledRoles.length === 0) return null;
 
   const choose = (role: Role | null) => {
+    reasoningRef.current = null;
+    switchRef.current = null;
     setPendingRole(conversationId, role?.id ?? null);
     const value = roleModelValue(role ?? undefined);
     if (!role?.model || !value || !modelOptions.some((option) => option.value === value)) return;
     const { customProviderId, model, reasoning } = role.model;
     reasoningRef.current = reasoning ? { value, reasoning } : null;
-    if (value !== selectedValue) onSelectModel({ customProviderId, model });
-    else if (reasoning) {
+    if (value !== selectedValue) {
+      switchRef.current = { value, selection: { customProviderId, model }, tries: 0 };
+      onSelectModel({ customProviderId, model }, { fromRole: true });
+    } else if (reasoning) {
       reasoningRef.current = null;
       onChatRuntimeControlsChange(
         reasoning === "off" ? { thinkingEnabled: false } : { thinkingEnabled: true, reasoning },
       );
     }
   };
-  const modelLabel = (role: Role) => {
+  const modelLine = (role: Role) => {
     const value = roleModelValue(role);
     if (!value) return null;
-    return modelOptions.find((option) => option.value === value)?.label ?? role.model?.model;
+    return modelLabelOf(modelOptions, value) ?? role.model?.model ?? null;
   };
+  const unavailable = pendingId && !chosen ? unavailableText(t, pendingId, pendingRole) : null;
+  const note = chosen ? roleModelNote(t, chosen, modelOptions, selectedValue) : null;
   const chosenName = chosen ? roleDisplayText(chosen.name) : "";
-  const triggerTitle = chosen
-    ? [chosenName, t("roles.composer.chosenHint")].join("\n")
-    : t("roles.composer.choose");
+  const chosenModel = chosen ? modelLine(chosen) : null;
+  const triggerTitle = unavailable
+    ? unavailable
+    : chosen
+      ? [
+          chosenName,
+          chosenModel ? t("roles.composer.model").replace("{model}", chosenModel) : null,
+          note,
+          t("roles.composer.chosenHint"),
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : t("roles.composer.choose");
+  const state = unavailable ? "unavailable" : chosen ? "chosen" : "choose";
 
   return (
     <DropdownMenu>
@@ -172,21 +246,36 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
           <Button
             variant="ghost"
             disabled={disabled}
-            data-composer-role={chosen ? "chosen" : "choose"}
+            data-composer-role={state}
             title={triggerTitle}
             aria-label={chosen ? `${t("roles.composer.button")}: ${chosenName}` : triggerTitle}
-            className={cn(COMPOSER_CONTROL_TRIGGER_CLASS, "data-popup-open:bg-muted/60")}
+            className={cn(
+              COMPOSER_CONTROL_TRIGGER_CLASS,
+              "data-popup-open:bg-muted/60",
+              unavailable ? "text-destructive" : null,
+            )}
           />
         }
       >
         {chosen ? (
           <RoleAvatar name={chosenName} avatar={chosen.avatar} size="sm" title="" />
+        ) : unavailable ? (
+          <AlertTriangle className="size-4 shrink-0" />
         ) : (
           <User className="size-4 shrink-0" />
         )}
         <span className="min-w-0 truncate @max-[480px]:hidden">
-          {chosen ? chosenName : t("roles.composer.button")}
+          {chosen
+            ? chosenName
+            : unavailable
+              ? t("roles.composer.unavailableShort")
+              : t("roles.composer.button")}
         </span>
+        {note ? (
+          <span data-composer-role-model-note={note} className="shrink-0 text-amber-600">
+            <AlertTriangle className="size-3.5" />
+          </span>
+        ) : null}
         <ChevronDown className="size-3 shrink-0 text-muted-foreground @max-[480px]:hidden" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -195,14 +284,21 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
         variant="soft"
         className="w-80 max-w-[calc(100vw-16px)]"
       >
+        {unavailable ? (
+          <p data-composer-role-unavailable="" className="px-2 py-1.5 text-xs text-destructive">
+            {unavailable}
+          </p>
+        ) : null}
         {enabledRoles.map((role) => {
           const name = roleDisplayText(role.name);
-          const model = modelLabel(role);
+          const model = modelLine(role);
+          const missing = Boolean(model && !modelLabelOf(modelOptions, roleModelValue(role)));
           return (
             <DropdownMenuItem
               key={role.id}
               data-composer-role-option={role.id}
               onSelect={() => choose(role)}
+              title={model ? t("roles.composer.model").replace("{model}", model) : undefined}
               className="items-start gap-2 py-2"
             >
               <RoleAvatar name={name} avatar={role.avatar} size="md" title="" />
@@ -224,17 +320,24 @@ export function ComposerRoleControl(props: ComposerRoleControlProps) {
                   </span>
                 ) : null}
                 {model ? (
-                  <span className="block break-all text-xs text-muted-foreground">{model}</span>
+                  <span
+                    className={cn(
+                      "block break-all text-xs",
+                      missing ? "text-amber-600" : "text-muted-foreground",
+                    )}
+                  >
+                    {missing ? t("roles.composer.modelMissing").replace("{model}", model) : model}
+                  </span>
                 ) : null}
               </span>
               {role.id === chosen?.id ? <Check className="mt-1 size-3.5 shrink-0" /> : null}
             </DropdownMenuItem>
           );
         })}
-        <DropdownMenuSeparator />
+        {enabledRoles.length > 0 ? <DropdownMenuSeparator /> : null}
         <DropdownMenuItem data-composer-role-option="" onSelect={() => choose(null)}>
           <span className="flex-1 text-sm">{t("roles.composer.none")}</span>
-          {chosen ? null : <Check className="size-3.5 shrink-0" />}
+          {pendingId ? null : <Check className="size-3.5 shrink-0" />}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

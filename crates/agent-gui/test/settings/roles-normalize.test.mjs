@@ -44,7 +44,7 @@ test("roles convert between K-brain's wire shape and the settings shape both way
   ]);
 });
 
-test("reading drops bad IDs and duplicates, fixes unknown colors and reasoning, caps the count", () => {
+test("reading drops bad IDs and duplicates, shows unknown colors and reasoning with fallbacks, keeps every role", () => {
   const read = roles.rolesFromWire([
     { id: "bad id", name: "x" },
     { id: "", name: "x" },
@@ -56,8 +56,48 @@ test("reading drops bad IDs and duplicates, fixes unknown colors and reasoning, 
   assert.deepEqual(read[0].avatar, { glyph: "A", color: "gray" });
   assert.deepEqual(read[0].model, { customProviderId: "", model: "m" });
   const many = Array.from({ length: 140 }, (_, index) => ({ id: `r${index}`, name: "n" }));
-  assert.equal(roles.rolesFromWire(many).length, roles.ROLE_LIMITS.roles);
+  // Not cut at K-brain's limit: K-brain enforces it, counting entries this version cannot see.
+  assert.equal(roles.rolesFromWire(many).length, 140);
   assert.deepEqual(roles.rolesFromWire("nope"), []);
+});
+
+test("values and fields a newer K-brain sends go back unchanged unless the user changed them", () => {
+  const [role] = roles.rolesFromWire([
+    {
+      id: "future",
+      name: "Future",
+      description: "",
+      prompt: "",
+      enabled: true,
+      access: "restricted",
+      avatar: { glyph: "F", color: "pink" },
+      model: { provider: "p", model: "m", reasoning: "ultra" },
+      tools: ["read"],
+    },
+  ]);
+  // Shown with fallbacks: unknown access as read-only (as summaries), unknown color as gray.
+  assert.equal(role.access, "readonly");
+  assert.equal(role.avatar.color, "gray");
+  assert.deepEqual(role.model, { customProviderId: "p", model: "m" });
+  const [same] = roles.rolesToWire([{ ...role, enabled: false }]);
+  assert.equal(same.access, "restricted");
+  assert.deepEqual(same.avatar, { glyph: "F", color: "pink" });
+  assert.deepEqual(same.model, { provider: "p", model: "m", reasoning: "ultra" });
+  assert.deepEqual(same.tools, ["read"]);
+  assert.equal(same.enabled, false);
+  // Fields the user changed in the form are written as set.
+  const [changed] = roles.rolesToWire([
+    {
+      ...role,
+      access: undefined,
+      avatar: { glyph: "F", color: "red" },
+      model: { customProviderId: "p", model: "m", reasoning: "low" },
+    },
+  ]);
+  assert.equal("access" in changed, false);
+  assert.deepEqual(changed.avatar, { glyph: "F", color: "red" });
+  assert.deepEqual(changed.model, { provider: "p", model: "m", reasoning: "low" });
+  assert.deepEqual(changed.tools, ["read"]);
 });
 
 test("the form rejects what K-brain's validateRole rejects", () => {
