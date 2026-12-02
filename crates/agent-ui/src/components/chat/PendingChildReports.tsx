@@ -10,9 +10,12 @@ import { cn } from "../../lib/shared/utils";
 import { Activity } from "../IconSet";
 import { ChildReportRows } from "./ChildReportsNotice";
 
+// K-brain keeps up to 256; past this many the panel folds the rest.
+const SHOWN_REPORTS = 5;
+
 export function PendingChildReports(props: { conversationId: string; className?: string }) {
   const { t } = useLocale();
-  const { reports, held } = usePendingChildReports(props.conversationId);
+  const { reports, held, running } = usePendingChildReports(props.conversationId);
   if (!reports.length && !held) return null;
   return (
     <div
@@ -30,8 +33,15 @@ export function PendingChildReports(props: { conversationId: string; className?:
               {t("chat.childSessions.reports.pendingHeading")}
             </span>
           </div>
-          <ChildReportRows reports={reports} />
-          <p className="break-words">{t("chat.childSessions.reports.nextMessage")}</p>
+          <ChildReportRows reports={reports} collapseAfter={SHOWN_REPORTS} />
+          <p className="break-words">
+            {/* A running turn takes them at a tool boundary; otherwise the next message does. */}
+            {t(
+              running
+                ? "chat.childSessions.reports.duringRun"
+                : "chat.childSessions.reports.nextMessage",
+            )}
+          </p>
         </>
       ) : null}
       {held ? (

@@ -55,13 +55,39 @@ function ChildReportRow(props: { report: ChildReportRef }) {
   );
 }
 
-/** One line per reported child session. */
-export function ChildReportRows(props: { reports: readonly ChildReportRef[] }) {
+/** One line per reported child session; past `collapseAfter` the rest fold behind "N more". */
+export function ChildReportRows(props: {
+  reports: readonly ChildReportRef[];
+  collapseAfter?: number;
+}) {
+  const { t } = useLocale();
+  const [expanded, setExpanded] = useState(false);
+  const limit = props.collapseAfter;
+  const folded = limit !== undefined && props.reports.length > limit;
+  const shown = folded && !expanded ? props.reports.slice(0, limit) : props.reports;
   return (
     <ul className="flex min-w-0 flex-col gap-1">
-      {props.reports.map((report) => (
+      {shown.map((report) => (
         <ChildReportRow key={report.sessionId} report={report} />
       ))}
+      {folded ? (
+        <li>
+          <button
+            type="button"
+            data-child-reports-more=""
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+            className="rounded-md px-1 py-0.5 text-xs text-foreground/75 transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {expanded
+              ? t("chat.childSessions.reports.fewer")
+              : t("chat.childSessions.reports.more").replace(
+                  "{count}",
+                  String(props.reports.length - shown.length),
+                )}
+          </button>
+        </li>
+      ) : null}
     </ul>
   );
 }

@@ -585,27 +585,30 @@ function alignEnrich(params: {
 
   // Origin may arrive after the first projection. Correct only exact message
   // identities, including in a suffix window, before counting user turns.
-  const knownNoticeIds = new Set(
-    [
-      ...params.historyEntries,
-      ...params.entries,
-      ...params.turns.flatMap((turn) => [...(turn.user ? [turn.user] : []), ...turn.entries]),
-    ].flatMap((entry) =>
-      entry.kind === "user" && entry.backgroundNotice && stableUserMessageId(entry)
-        ? [stableUserMessageId(entry)]
-        : [],
-    ),
-  );
+  // Known notices by message ID, with the child reports one of them carries (a report notice
+  // keeps its report rows after the correction).
+  const knownNotices = new Map<string, UserChatEntry["childReports"]>();
+  for (const entry of [
+    ...params.historyEntries,
+    ...params.entries,
+    ...params.turns.flatMap((turn) => [...(turn.user ? [turn.user] : []), ...turn.entries]),
+  ]) {
+    const id = entry.kind === "user" && entry.backgroundNotice ? stableUserMessageId(entry) : "";
+    if (id && entry.kind === "user" && !knownNotices.get(id)) {
+      knownNotices.set(id, entry.childReports);
+    }
+  }
   const applyKnownOrigins = (entries: ChatEntry[]) => {
     let changed = false;
     const corrected = entries.map((entry) => {
       if (
         entry.kind === "user" &&
         !entry.backgroundNotice &&
-        knownNoticeIds.has(stableUserMessageId(entry))
+        knownNotices.has(stableUserMessageId(entry))
       ) {
         changed = true;
-        return { ...entry, backgroundNotice: true };
+        const childReports = entry.childReports ?? knownNotices.get(stableUserMessageId(entry));
+        return { ...entry, backgroundNotice: true, ...(childReports ? { childReports } : {}) };
       }
       return entry;
     });

@@ -61,6 +61,9 @@ registerTranslations({
     "chat.childSessions.reports.untitled": "未命名的子会话",
     "chat.childSessions.reports.missing": "子会话不在列表中",
     "chat.childSessions.reports.nextMessage": "下次发消息时模型会看到这些回报。",
+    "chat.childSessions.reports.duringRun": "这一轮还在运行，模型会在工具调用之间收到这些回报。",
+    "chat.childSessions.reports.more": "还有 {count} 条",
+    "chat.childSessions.reports.fewer": "收起",
     "chat.childSessions.reports.held": "已暂停自动处理回报，发一条消息后恢复。",
     "chat.childSessions.reports.showText": "展开回报全文",
     "chat.childSessions.reports.hideText": "收起回报全文",
@@ -132,6 +135,10 @@ registerTranslations({
     "chat.childSessions.reports.missing": "Child session not in the list",
     "chat.childSessions.reports.nextMessage":
       "The model sees these reports with your next message.",
+    "chat.childSessions.reports.duringRun":
+      "This run is still going; the model receives these reports between tool calls.",
+    "chat.childSessions.reports.more": "{count} more",
+    "chat.childSessions.reports.fewer": "Show fewer",
     "chat.childSessions.reports.held":
       "Automatic handling of reports is paused. Send a message to resume it.",
     "chat.childSessions.reports.showText": "Show the full reports",

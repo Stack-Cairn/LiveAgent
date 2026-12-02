@@ -261,3 +261,65 @@ test("a delegated task whose report went out shows Reported; a new run of it sho
     await view.cleanup();
   }
 });
+
+test("past five pending reports the panel folds the rest behind a toggle", async () => {
+  const many = Array.from({ length: 8 }, (_, index) => ({
+    sessionId: `kb-${index}`,
+    title: `Task ${index}`,
+    state: "completed",
+  }));
+  const view = mount({ items: [parentRow({ pendingChildReports: many })] });
+  try {
+    const rows = () => view.pending().querySelectorAll("[data-child-report]").length;
+    const toggle = () => view.pending().querySelector("[data-child-reports-more]");
+    assert.equal(rows(), 5);
+    assert.equal(toggle().getAttribute("aria-expanded"), "false");
+    await act(async () => toggle().click());
+    assert.equal(rows(), 8);
+    assert.equal(toggle().getAttribute("aria-expanded"), "true");
+    // Five or fewer: no toggle.
+    await view.set({ items: [parentRow({ pendingChildReports: many.slice(0, 5) })] });
+    assert.equal(rows(), 5);
+    assert.equal(toggle(), null);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("while the parent's turn runs the line says the run takes the reports, not the next message", async () => {
+  const view = mount({ items: [parentRow({ pendingChildReports: pending }), childRow()], running: new Set(["parent"]) });
+  try {
+    assert.match(view.pending().textContent, /chat\.childSessions\.reports\.duringRun/);
+    assert.doesNotMatch(view.pending().textContent, /reports\.nextMessage/);
+    // K-brain's own active_run counts too (a run another client started).
+    await view.set({
+      running: new Set(),
+      items: [parentRow({ pendingChildReports: pending, activeRun: { clientRequestId: "c" } }), childRow()],
+    });
+    assert.match(view.pending().textContent, /chat\.childSessions\.reports\.duringRun/);
+    await view.set({ items: [parentRow({ pendingChildReports: pending }), childRow()] });
+    assert.match(view.pending().textContent, /chat\.childSessions\.reports\.nextMessage/);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("report titles lose bidi embedding, override and isolate controls", () => {
+  const { readChildReportRefs } = loader.loadModule("@liveagent/ui/lib/chat/childReports.ts");
+  const [ref] = readChildReportRefs([
+    { session_id: "kb-a", title: " \u202Etxt.exe\u202C Docs \u2066x\u2069\u202A\u202B\u202D\u2067\u2068 ", state: "completed" },
+  ]);
+  assert.equal(ref.title, "txt.exe Docs x");
+});
+
+test("a backend summary without reports clears them; a local partial row keeps them", () => {
+  const row = { ...parentRow(), pendingChildReports: pending, childReportsHeld: true };
+  const summary = parentRow({ updatedAt: 2 });
+  const cleared = mergeSidebarConversation(row, summary);
+  assert.equal("pendingChildReports" in cleared, false);
+  assert.equal("childReportsHeld" in cleared, false);
+  // A title job or pending draft (upsertLocal) knows nothing about reports.
+  const kept = mergeSidebarConversation(row, { ...summary, title: "Renamed" }, { partial: true });
+  assert.deepEqual(kept.pendingChildReports, pending);
+  assert.equal(kept.childReportsHeld, true);
+});

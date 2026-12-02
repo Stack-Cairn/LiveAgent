@@ -116,14 +116,24 @@ export function useParentConversation(
   };
 }
 
-/** The reports a conversation's model has not seen yet, from its summary (K-brain child_reports). */
+/**
+ * The reports a conversation's model has not seen yet, from its summary (K-brain child_reports);
+ * `running`: a turn of it is going, which takes them at its next tool boundary.
+ */
 export function usePendingChildReports(conversationId: string): {
   reports: readonly ChildReportRef[];
   held: boolean;
+  running: boolean;
 } {
   const value = useSyncExternalStore(subscribe, getActivity, getActivity);
-  const row = value.byId.get(conversationId.trim());
-  return { reports: row?.pendingChildReports ?? NO_REPORTS, held: row?.childReportsHeld === true };
+  const id = conversationId.trim();
+  const row = value.byId.get(id);
+  const status = childSessionStatus(value, id, row);
+  return {
+    reports: row?.pendingChildReports ?? NO_REPORTS,
+    held: row?.childReportsHeld === true,
+    running: status === "running" || status === "awaiting",
+  };
 }
 
 /** Publishes a sidebar's rows and run state for the cards; the last mounted sidebar wins. */

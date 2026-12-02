@@ -80,7 +80,7 @@ export function normalizeGatewayConversationSummary(
 }
 
 // Pending child reports and their hold: only present when set, so other rows keep their shape.
-// v2 history sync upserts are authoritative and replace the row, which clears both.
+// Any merge of a backend summary clears them when absent (reconcile.ts withSummaryChildReports).
 function normalizeGatewayChildReports(
   summary: ConversationSummary,
 ): Pick<SidebarConversation, "pendingChildReports" | "childReportsHeld"> {

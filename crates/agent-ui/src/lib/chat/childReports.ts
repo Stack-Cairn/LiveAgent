@@ -23,6 +23,10 @@ export function childReportOutcome(state: string): ChildReportOutcome {
   return state === "completed" || state === "failed" || state === "cancelled" ? state : "ended";
 }
 
+// Bidi embedding/override/isolate controls (U+202A–U+202E, U+2066–U+2069) could reorder the
+// rest of a report row; titles come from the model.
+const BIDI_CONTROLS = /[\u202A-\u202E\u2066-\u2069]/g;
+
 function readText(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -41,7 +45,7 @@ export function readChildReportRefs(value: unknown): ChildReportRef[] | undefine
     seen.add(sessionId);
     refs.push({
       sessionId,
-      title: readText(source.title).slice(0, MAX_TITLE_CHARS),
+      title: readText(source.title).replace(BIDI_CONTROLS, "").trim().slice(0, MAX_TITLE_CHARS),
       state: readText(source.state),
     });
   }

@@ -97,3 +97,23 @@ test("the socket summary payload maps the proto fields", () => {
   assert.equal(payload.child_reports_held, true);
   assert.deepEqual(normalizeGatewayConversationSummary(payload).pendingChildReports, refs);
 });
+
+test("a notice whose origin a later history window lacks keeps its child report rows", () => {
+  const { alignHistory } = loader.loadModule("src/lib/chat/transcript/historyAlignment.ts");
+  const wire = (notice) => [
+    { id: "u1", role: "user", content: "prompt" },
+    { id: "a1", role: "assistant", content: [{ type: "text", text: "before" }] },
+    {
+      id: "n1", role: "user", content: "Child session reports",
+      ...(notice ? { liveAgentBackgroundNotice: true, liveAgentChildReports: refs } : {}),
+    },
+    { id: "a2", role: "assistant", content: [{ type: "text", text: "after" }] },
+  ];
+  const shown = parseHistoryMessagesJson(JSON.stringify(wire(true)));
+  // The next window has the message but not yet its notice origin.
+  const incoming = parseHistoryMessagesJson(JSON.stringify(wire(false)));
+  const result = alignHistory({ historyEntries: shown, turns: [], entries: incoming, mode: "enrich" });
+  const corrected = result.historyEntries.find((entry) => entry.kind === "user" && entry.messageId === "n1");
+  assert.equal(corrected?.backgroundNotice, true);
+  assert.deepEqual(corrected?.childReports, refs);
+});

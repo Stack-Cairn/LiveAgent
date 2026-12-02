@@ -16,9 +16,12 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         title: text("title"),
         provider_id: text("providerId"),
         model: text("model"),
-        // WebUI restores session_id as its next conversation target. Keep the
-        // desktop identity; backend session IDs belong to the desktop mapping.
-        session_id: text("id"),
+        // Sidebar rows carry the backend (K-brain) session ID, as the history sync rows do:
+        // child reports, StartSession cards and branch rows look rows up by it. history.get
+        // keeps the desktop ID instead (restore_summary).
+        session_id: Some(text("sessionId"))
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| text("id")),
         cwd: text("cwd"),
         selected_model_json: text("selectedModelJson"),
         created_at: number("createdAt"),
@@ -31,7 +34,7 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         parent_id: text("parentId"),
         origin: text("origin"),
         depth: number("depth").clamp(0, i32::MAX as i64) as i32,
-        // Child reports keep the child's backend session id; the WebUI finds it by session_id.
+        // The child's backend session ID; the WebUI matches it against row session_id.
         pending_child_reports: value["pendingChildReports"]
             .as_array()
             .map(|items| {
@@ -50,6 +53,16 @@ fn summary(value: &Value) -> proto::ConversationSummary {
             })
             .unwrap_or_default(),
         child_reports_held: value["childReportsHeld"].as_bool().unwrap_or(false),
+    }
+}
+
+/// history.get's conversation: the WebUI saves its session_id as the target to reopen after a
+/// reload, so it keeps the desktop identity the sidebar row is keyed by.
+fn restore_summary(value: &Value) -> proto::ConversationSummary {
+    let summary = summary(value);
+    proto::ConversationSummary {
+        session_id: summary.id.clone(),
+        ..summary
     }
 }
 
@@ -385,7 +398,14 @@ impl GatewayController {
                 return Ok(true);
             }
         };
-        let conversation = value.get("conversation").map(summary);
+        let conversation =
+            value
+                .get("conversation")
+                .map(if matches!(action, "get" | "share_resolve") {
+                    restore_summary
+                } else {
+                    summary
+                });
         if matches!(action, "rename" | "pin" | "cwd" | "branch" | "share_set") {
             if let Some(conversation) = conversation.as_ref() {
                 self.publish_history_sync(build_history_sync_upsert_from_proto(conversation))
@@ -530,7 +550,7 @@ mod tests {
         assert_eq!(value["total_count"], 7);
         let first = &value["conversations"][0];
         assert_eq!(first["id"], "desktop-conversation");
-        assert_eq!(first["session_id"], "desktop-conversation");
+        assert_eq!(first["session_id"], "backend-session");
         assert_eq!(first["updated_at"], 20);
         assert_eq!(first["message_count"], 3);
         assert_eq!(first["is_archived"], true);
@@ -539,7 +559,7 @@ mod tests {
 
     #[test]
     fn webui_restore_keeps_desktop_identity_and_windows_workdir() {
-        let value = summary(&json!({
+        let value = restore_summary(&json!({
             "id": "desktop-conversation", "sessionId": "backend-session",
             "cwd": "C:\\Users\\Tester\\workspace", "messageCount": 4,
             "providerId": "backend", "model": "model"
@@ -548,6 +568,20 @@ mod tests {
         assert_eq!(value.session_id, value.id);
         assert_eq!(value.cwd, "C:\\Users\\Tester\\workspace");
         assert_eq!(value.message_count, 4);
+    }
+
+    #[test]
+    fn sidebar_summaries_carry_the_backend_session_id_like_sync_rows() {
+        let child = summary(&json!({
+            "id": "desktop-child", "sessionId": "kb-child", "parentId": "desktop-parent",
+            "origin": "model", "depth": 1
+        }));
+        assert_eq!(child.id, "desktop-child");
+        assert_eq!(child.session_id, "kb-child");
+        assert_eq!(child.parent_id, "desktop-parent");
+        // A row without a backend session yet (first turn pending) keeps its own id.
+        let draft = summary(&json!({"id": "desktop-draft", "sessionId": "  "}));
+        assert_eq!(draft.session_id, "desktop-draft");
     }
 
     #[test]
