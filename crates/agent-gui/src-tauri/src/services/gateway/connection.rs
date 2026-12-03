@@ -61,6 +61,7 @@ struct OutboundLaneSender {
 
 #[derive(Clone)]
 pub(crate) struct GatewayOutboundSender {
+    pub(super) chat_identity: Option<String>,
     lane: Arc<OutboundLaneSender>,
     ingress_lane: Option<Arc<OutboundLaneSender>>,
 }
@@ -82,6 +83,7 @@ impl GatewayOutboundSender {
             Self {
                 lane,
                 ingress_lane: None,
+                chat_identity: None,
             },
             rx,
         )
@@ -450,11 +452,12 @@ impl GatewayController {
 
         let (
             outbound_control_tx,
-            outbound_tx,
+            mut outbound_tx,
             outbound_control_rx,
             outbound_interactive_rx,
             outbound_ingress_rx,
         ) = GatewayOutboundSender::agent_lanes();
+        outbound_tx.chat_identity = Some(Self::chat_identity_for_config(&effective)?);
         self.set_outbound_sender(Some(outbound_tx));
         self.set_outbound_control_sender(Some(outbound_control_tx));
         let (terminal_stop_tx, terminal_stop_rx) = watch::channel(false);
@@ -665,13 +668,6 @@ impl GatewayController {
     ) -> Result<(), String> {
         let sender = self.current_outbound_sender()?;
         send_agent_envelope_to(sender, envelope).await
-    }
-
-    pub(crate) async fn send_agent_ingress_envelope(
-        &self,
-        envelope: proto::AgentEnvelope,
-    ) -> Result<(), String> {
-        self.current_outbound_sender()?.send_ingress(envelope).await
     }
 
     pub(crate) fn current_outbound_sender(&self) -> Result<GatewayOutboundSender, String> {

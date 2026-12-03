@@ -157,6 +157,10 @@ fn remote_chat_record(
         lease_owner: Some("worker-1".to_string()),
         lease_expires_at: Some(now + Duration::from_secs(30)),
         attempt: 1,
+        draft_conversation_id: None,
+        role_post: None,
+        role_draft_gateway_identity: None,
+        pending_refusal: None,
         started,
         last_error: None,
         created_at: now - Duration::from_secs(10),
@@ -420,6 +424,66 @@ fn duplicate_queued_remote_chat_request_keeps_canonical_request_id() {
         &record,
         now + Duration::from_secs(1),
     ));
+}
+
+#[test]
+fn journaled_role_refusal_opts_into_ack_without_binding_a_conversation() {
+    let envelope = super::build_gateway_chat_control_event_envelope(
+        "role-run".into(),
+        String::new(),
+        "role_refusal",
+        "session_role_unavailable".into(),
+        "role disabled".into(),
+    );
+    let Some(proto::agent_envelope::Payload::ChatControl(event)) = envelope.payload else {
+        panic!("missing role refusal");
+    };
+    assert_eq!(event.request_id, "role-run");
+    assert!(event.conversation_id.is_empty());
+    assert_eq!(event.r#type, "failed");
+    assert_eq!(event.state, "role_refusal");
+    assert_eq!(event.error_code, "session_role_unavailable");
+}
+
+#[test]
+fn a_failed_or_stale_role_post_write_never_publishes_an_unjournaled_fence() {
+    let now = Instant::now();
+    let mut record = remote_chat_record(gateway_chat_request("request", "client", "", "hello"), "recording_post", false, now);
+    record.attempt = 3;
+    assert!(GatewayController::finish_role_post_write(&mut record, "worker-1", 3, "body".into(), Err("disk unavailable".into())).is_err());
+    assert!(record.role_post.is_none());
+    assert_eq!(record.state, "claimed");
+    record.state = "recording_post".into();
+    assert!(GatewayController::finish_role_post_write(&mut record, "worker-1", 2, "stale".into(), Ok(Vec::new())).is_err());
+    assert!(record.role_post.is_none());
+    GatewayController::finish_role_post_write(&mut record, "worker-1", 3, "body".into(), Ok(Vec::new())).unwrap();
+    assert_eq!(record.role_post.as_deref(), Some("body"));
+}
+
+#[test]
+fn only_the_owner_renews_an_unbound_picked_role_claim_on_the_gateway() {
+    let now = Instant::now();
+    let request = gateway_chat_request("request", "client", "", "hello");
+    let mut record = remote_chat_record(request, "claimed", false, now);
+    let renew = |record: &mut RemoteChatInboxRecord, worker| {
+        GatewayController::renew_chat_request_lease(record, worker, now)
+    };
+    assert!(!renew(&mut record, "worker-1"));
+    record.request.role_id = "writer".into();
+    record.role_draft_gateway_identity = Some("issuer".into());
+    assert!(GatewayController::role_draft_matches_issuer(&record, Some("issuer")));
+    assert!(!GatewayController::role_draft_matches_issuer(&record, Some("new-gateway")));
+    assert!(!GatewayController::role_draft_matches_issuer(&record, None));
+    let old_expiry = record.lease_expires_at;
+    assert!(!renew(&mut record, "other-worker"));
+    assert_eq!(record.lease_expires_at, old_expiry);
+    assert!(renew(&mut record, "worker-1"));
+    assert!(!record.started);
+    record.request.conversation_id = "bound".into();
+    assert!(!renew(&mut record, "worker-1"));
+    record.request.conversation_id.clear();
+    record.started = true;
+    assert!(!renew(&mut record, "worker-1"));
 }
 
 #[test]

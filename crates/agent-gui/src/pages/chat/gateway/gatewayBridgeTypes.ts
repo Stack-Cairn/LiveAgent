@@ -54,6 +54,8 @@ export type GatewayChatRequestEvent = {
 };
 
 export type GatewayChatClaimedRequest = {
+  rolePost?: string;
+  draftConversationId?: string;
   requestId: string;
   clientRequestId: string;
   conversationId: string;
@@ -69,6 +71,7 @@ export type GatewayChatRequestReadyEvent = {
 };
 
 export type EnsureGatewayBridgeConversationReadyOptions = {
+  draftConversationId?: string;
   rebased?: boolean;
 };
 
@@ -114,6 +117,7 @@ export type ActiveGatewayBridgeRequest = {
   // path and reported back to the Gateway with the failed request, so the
   // remote client sees the real reason instead of a generic rejection.
   rejection?: GatewayBridgeRejection;
+  awaitingRoleReceipt?: boolean;
 };
 
 export type GatewayBridgeRejection = {
@@ -136,6 +140,7 @@ export type SendChatAction = (overrides?: {
   preserveComposerOnStart?: boolean;
   beforeRuntimeStart?: () => Promise<void>;
   afterInitialHistoryPersist?: () => Promise<void>;
+  afterRunAccepted?: () => Promise<void>;
   // Edit-resend atomically replaces this user message and its following
   // history before the model runtime starts, then forwards the same anchor
   // so other connected clients can apply the rebase.

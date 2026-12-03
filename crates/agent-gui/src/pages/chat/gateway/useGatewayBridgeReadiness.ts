@@ -98,7 +98,12 @@ export function useGatewayBridgeReadiness(params: UseGatewayBridgeReadinessParam
     const target = targetConversationId.trim();
     const id = getKBrainConversationId(target) ?? target;
     if (!id) {
-      const nextIdentity = createConversationIdentity();
+      // A replacement renderer must retry in the same local and K-brain session.
+      const draftId = options?.draftConversationId?.trim();
+      if (draftId && conversationRuntimeCacheRef.current.has(draftId)) return draftId;
+      const nextIdentity = draftId
+        ? { conversationId: draftId, sessionId: draftId, createdAt: Date.now() }
+        : createConversationIdentity();
       setConversationRuntimeCacheEntry(
         conversationRuntimeCacheRef.current,
         nextIdentity.conversationId,

@@ -20,7 +20,7 @@ impl GatewayController {
         self: &Arc<Self>,
         input: GatewayChatIngressBatchInput,
     ) -> Result<GatewayChatIngressAcceptResult, String> {
-        let identity = self.chat_ingress_identity()?;
+        let identity = self.chat_identity_for_run(&input.run_id)?;
         let result = self.chat_ingress.accept_batch(identity, input).await?;
         self.spawn_chat_ingress_flush();
         Ok(result)
@@ -30,7 +30,7 @@ impl GatewayController {
         self: &Arc<Self>,
         input: GatewayChatCheckpointInput,
     ) -> Result<GatewayChatCheckpointCommitResult, String> {
-        let identity = self.chat_ingress_identity()?;
+        let identity = self.chat_identity_for_run(&input.run_id)?;
         let result = self.chat_ingress.commit_checkpoint(identity, input).await?;
         self.spawn_chat_ingress_flush();
         Ok(result)
@@ -41,7 +41,7 @@ impl GatewayController {
         _request_id: String,
         ack: proto::ChatIngressAck,
     ) -> Result<(), String> {
-        let identity = self.chat_ingress_identity()?;
+        let identity = self.connected_chat_identity()?;
         let action = proto::chat_ingress_ack::Action::try_from(ack.action)
             .unwrap_or(proto::chat_ingress_ack::Action::Unspecified);
         let should_flush = matches!(
@@ -102,10 +102,11 @@ impl GatewayController {
     }
 
     pub(crate) async fn reconcile_chat_ingress(self: &Arc<Self>) -> Result<(), String> {
-        let identity = self.chat_ingress_identity()?;
+        let sender = self.current_outbound_sender()?;
+        let identity = sender.chat_identity.clone().ok_or("missing gateway chat issuer")?;
         let runs = self.chat_ingress.resume(identity).await?;
         if !runs.is_empty() {
-            self.send_agent_ingress_envelope(proto::AgentEnvelope {
+            sender.send_ingress(proto::AgentEnvelope {
                 request_id: format!("chat-ingress-resume-{}", Uuid::new_v4()),
                 timestamp: now_unix_seconds(),
                 payload: Some(proto::agent_envelope::Payload::ChatIngressResume(
@@ -138,7 +139,8 @@ impl GatewayController {
         if !self.status().online {
             return Ok(());
         }
-        let identity = self.chat_ingress_identity()?;
+        let sender = self.current_outbound_sender()?;
+        let identity = sender.chat_identity.clone().ok_or("missing gateway chat issuer")?;
         let records = self
             .chat_ingress
             .pending_records(
@@ -162,6 +164,7 @@ impl GatewayController {
                     || batch_first_seq + batch_records.len() as u64 != stored.seq);
             if discontinuous || needs_fragment {
                 self.send_chat_ingress_proto_batch(
+                    &sender,
                     &batch_run,
                     &batch_conversation,
                     batch_first_seq,
@@ -170,7 +173,7 @@ impl GatewayController {
                 .await?;
             }
             if needs_fragment {
-                self.send_chat_ingress_fragments(&stored, record).await?;
+                self.send_chat_ingress_fragments(&sender, &stored, record).await?;
                 continue;
             }
             if batch_records.is_empty() {
@@ -190,6 +193,7 @@ impl GatewayController {
                     .pop()
                     .ok_or_else(|| "gateway chat ingress batch lost its last record".to_string())?;
                 self.send_chat_ingress_proto_batch(
+                    &sender,
                     &batch_run,
                     &batch_conversation,
                     batch_first_seq,
@@ -206,13 +210,14 @@ impl GatewayController {
                     std::slice::from_ref(&record),
                 ) > CHAT_INGRESS_HARD_FRAME_BYTES
                 {
-                    self.send_chat_ingress_fragments(&stored, record).await?;
+                    self.send_chat_ingress_fragments(&sender, &stored, record).await?;
                 } else {
                     batch_records.push(record);
                 }
             }
         }
         self.send_chat_ingress_proto_batch(
+            &sender,
             &batch_run,
             &batch_conversation,
             batch_first_seq,
@@ -223,6 +228,7 @@ impl GatewayController {
 
     async fn send_chat_ingress_proto_batch(
         &self,
+        sender: &GatewayOutboundSender,
         run_id: &str,
         conversation_id: &str,
         first_seq: u64,
@@ -244,11 +250,12 @@ impl GatewayController {
             )),
         };
         ensure_chat_ingress_wire_limit("batch", &envelope)?;
-        self.send_agent_ingress_envelope(envelope).await
+        sender.send_ingress(envelope).await
     }
 
     async fn send_chat_ingress_fragments(
         &self,
+        sender: &GatewayOutboundSender,
         stored: &ChatIngressStoredRecord,
         record: proto::ChatIngressRecord,
     ) -> Result<(), String> {
@@ -271,14 +278,21 @@ impl GatewayController {
                 now_unix_seconds(),
             );
             ensure_chat_ingress_wire_limit("fragment", &envelope)?;
-            self.send_agent_ingress_envelope(envelope).await?;
+            sender.send_ingress(envelope).await?;
         }
         Ok(())
     }
 
-    fn chat_ingress_identity(&self) -> Result<String, String> {
-        let config = self.config_tx.borrow().effective_gateway_settings();
-        let agent_id = effective_agent_id(&config)?;
+    pub(super) fn connected_chat_identity(&self) -> Result<String, String> {
+        self.current_outbound_sender()?.chat_identity.ok_or_else(|| "missing gateway chat issuer".into())
+    }
+
+    pub(super) fn chat_ingress_identity(&self) -> Result<String, String> {
+        Self::chat_identity_for_config(&self.config_tx.borrow().effective_gateway_settings())
+    }
+
+    pub(super) fn chat_identity_for_config(config: &RemoteSettingsPayload) -> Result<String, String> {
+        let agent_id = effective_agent_id(config)?;
         if config.gateway_url.trim().is_empty() || config.token.trim().is_empty() {
             return Err("gateway chat ingress requires a configured gateway identity".to_string());
         }

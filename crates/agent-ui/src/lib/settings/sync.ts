@@ -237,9 +237,14 @@ export function redactCustomProvidersForWebStorage(
   }));
 }
 
+/** Role capabilities and edits belong only to the desktop that supplied the table. */
+export function withoutGatewayRoles(settings: AppSettings): AppSettings {
+  return { ...settings, roles: [], rolesRevision: undefined, roleDispatch: undefined };
+}
+
 export function redactSettingsForWebStorage(settings: AppSettings): AppSettings {
   return normalizeSettings({
-    ...settings,
+    ...withoutGatewayRoles(settings),
     system: {
       ...settings.system,
       systemProxy: redactSystemProxyConfig(settings.system.systemProxy),
@@ -251,10 +256,6 @@ export function redactSettingsForWebStorage(settings: AppSettings): AppSettings 
       localGatewayToken: "",
     },
     stt: redactSttSettingsForWebStorage(settings.stt),
-    // Roles come from the backend's snapshot; a stored copy would outlive its capability.
-    roles: [],
-    rolesRevision: undefined,
-    roleDispatch: undefined,
   });
 }
 

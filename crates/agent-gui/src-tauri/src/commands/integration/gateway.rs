@@ -204,12 +204,16 @@ pub async fn gateway_chat_cancel_request(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn gateway_chat_heartbeat(
+pub async fn gateway_chat_heartbeat(
     request_id: String,
     worker_id: String,
+    require_current_lease: Option<bool>,
+    role_post: Option<String>,
     gateway_controller: tauri::State<'_, Arc<GatewayController>>,
 ) -> Result<(), String> {
-    gateway_controller.heartbeat_chat_request(request_id, worker_id)
+    gateway_controller
+        .heartbeat_chat_request(request_id, worker_id, require_current_lease.unwrap_or(false), role_post)
+        .await
 }
 
 #[tauri::command(rename_all = "snake_case")]

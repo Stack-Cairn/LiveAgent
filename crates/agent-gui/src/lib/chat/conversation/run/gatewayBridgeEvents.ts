@@ -3,6 +3,7 @@ import {
   type ConversationMentionReference,
   normalizeConversationMentionReferences,
 } from "@liveagent/ui/lib/chat/mentionReferences";
+import type { PersistRoleDraftPost } from "../../../kbrain/client";
 import type { ConversationViewState, HistoryMessageRef } from "../conversationState";
 import type { RetryAttemptRecord } from "../liveTranscriptStore";
 
@@ -55,9 +56,15 @@ type GatewayBridgeEventControllerParams = {
   // Sees every error the turn reports, including ones the event stream does
   // not forward (reliable ingress drops error events).
   onError?: (message: string) => void;
+  afterRunAccepted?: () => Promise<void>;
+  persistRoleDraftPost?: PersistRoleDraftPost;
+  verifyRunLease?: () => Promise<void>;
 };
 
 export type GatewayBridgeEventController = {
+  onRunAccepted?: () => void;
+  persistRoleDraftPost?: PersistRoleDraftPost;
+  verifyRunLease?: () => Promise<void>;
   queueEvent: (
     event: Record<string, unknown>,
     options?: QueueEventOptions,
@@ -96,9 +103,16 @@ export function createGatewayBridgeEventController(
   let lastToolStatusIsCompaction = false;
   let lastRetryAttemptsKey = "[]";
 
+  // Even a title or tool status can bind a remote draft through reliable ingress.
+  let pendingEvents: Record<string, unknown>[] | null = params.afterRunAccepted ? [] : null;
+  let startNotification: Promise<void> | undefined;
   const queueEvent = (event: Record<string, unknown>, options?: QueueEventOptions) => {
     if (!params.enabled) return;
     if (streamClosed && !options?.allowAfterClose) return;
+    if (pendingEvents) {
+      if (!streamClosed) pendingEvents.push(event);
+      return;
+    }
     return params.sendEvent(params.requestId, event, { workerId: params.workerId });
   };
 
@@ -139,7 +153,25 @@ export function createGatewayBridgeEventController(
     });
   };
 
+  const afterRunAccepted = params.afterRunAccepted;
   return {
+    verifyRunLease: params.verifyRunLease,
+    persistRoleDraftPost: params.persistRoleDraftPost,
+    onRunAccepted: afterRunAccepted
+      ? () => {
+          if (!pendingEvents || streamClosed) return;
+          const events = pendingEvents;
+          pendingEvents = null;
+          startNotification = afterRunAccepted().catch((error) => {
+            console.warn("gateway start notification failed for an accepted run", error);
+          });
+          for (const event of events) {
+            void Promise.resolve(queueEvent(event)).catch((error) =>
+              console.warn("gateway event delivery failed", error),
+            );
+          }
+        }
+      : undefined,
     queueEvent,
     queueUserMessage(message: string, uploadedFiles = [], options?: QueueUserMessageOptions) {
       if (!message.trim() && uploadedFiles.length === 0) return;
@@ -267,8 +299,11 @@ export function createGatewayBridgeEventController(
     },
     close() {
       streamClosed = true;
-      closePromise ??=
-        (params.enabled ? params.flushEvents?.(params.requestId) : undefined) ?? Promise.resolve();
+      if (pendingEvents) pendingEvents.length = 0;
+      closePromise ??= Promise.all([
+        startNotification,
+        params.enabled ? params.flushEvents?.(params.requestId) : undefined,
+      ]).then(() => undefined);
       return closePromise;
     },
     hasForwardedText() {

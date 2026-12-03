@@ -118,6 +118,7 @@ function fakeHost(active = true) {
         running.add(id);
         await new Promise((resolve) => setTimeout(resolve, 5));
         running.delete(id);
+        return true;
       },
       runIsActive: async () => active,
     },

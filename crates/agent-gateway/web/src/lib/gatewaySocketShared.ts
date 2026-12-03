@@ -90,7 +90,7 @@ export type GatewayChatSystemSettings = {
 };
 
 export type GatewayChatCommandInput = {
-  type: "chat.submit" | "chat.edit_resend";
+  type: "chat.submit" | "chat.edit_resend" | "chat.resume";
   message: string;
   conversationId?: string;
   selectedModel?: GatewaySelectedModel;

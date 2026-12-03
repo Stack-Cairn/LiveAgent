@@ -481,25 +481,15 @@ pub async fn handle_history_delete(
 }
 
 pub(crate) async fn kbrain_gateway_settings(app: AppHandle) -> Result<Value, String> {
-    kbrain_gateway_resource(app, "/v1/settings").await
+    let connection = ensure_kbrain_connection(&app).await?;
+    kbrain_gateway_resource(&connection, "/v1/settings").await
 }
 
-pub(crate) async fn kbrain_gateway_mcp_settings(app: AppHandle) -> Result<Value, String> {
-    kbrain_gateway_resource(app, "/v1/mcp").await
-}
-
-async fn kbrain_gateway_resource(app: AppHandle, path: &str) -> Result<Value, String> {
-    let backend = app
-        .try_state::<Arc<KBrainBackendState>>()
-        .ok_or_else(|| "K-brain backend state is unavailable".to_string())?;
-    let connection = tauri::async_runtime::spawn_blocking({
-        let backend = Arc::clone(backend.inner());
-        let app = app.clone();
-        move || backend.ensure_started(&app)
-    })
-    .await
-    .map_err(|error| format!("K-brain backend startup task failed: {error}"))??;
-    kbrain_prompt_request(&connection, reqwest::Method::GET, path, None).await
+pub(crate) async fn kbrain_gateway_resource(
+    connection: &KBrainBackendConnection,
+    path: &str,
+) -> Result<Value, String> {
+    kbrain_prompt_request(connection, reqwest::Method::GET, path, None).await
 }
 
 pub async fn handle_provider_list(app: AppHandle) -> Result<proto::ProviderListResponse, String> {
@@ -835,7 +825,9 @@ async fn kbrain_provider_models(
         .unwrap_or_else(|| Value::Array(Vec::new())))
 }
 
-async fn ensure_kbrain_connection(app: &AppHandle) -> Result<KBrainBackendConnection, String> {
+pub(crate) async fn ensure_kbrain_connection(
+    app: &AppHandle,
+) -> Result<KBrainBackendConnection, String> {
     let backend = app
         .try_state::<Arc<KBrainBackendState>>()
         .ok_or_else(|| "K-brain backend state is unavailable".to_string())?;

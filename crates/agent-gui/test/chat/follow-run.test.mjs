@@ -145,6 +145,35 @@ test("a failed load is reported and the run can be followed on the next sync", a
   assert.equal(calls.followed.length, 1);
 });
 
+test("a refused follow releases the active run for the next sync", async () => {
+  const input = { kbrainSessionId: freshSession(), clientRequestId: "req-refused" };
+  let attempts = 0;
+  const { host } = fakeHost({ follow: async () => ++attempts > 1 });
+  const first = follow.followKBrainRun(input, host);
+  assert.equal(await follow.followKBrainRun(input, host), "duplicate");
+  assert.equal(await first, "failed");
+  assert.equal(await follow.followKBrainRun(input, host), "followed");
+  assert.equal(await follow.followKBrainRun(input, host), "duplicate");
+  assert.equal(attempts, 2);
+});
+
+test("an ended run retries history reconciliation after a failed load", async () => {
+  const input = { kbrainSessionId: freshSession(), clientRequestId: "req-ended" };
+  let loads = 0;
+  const { host, calls } = fakeHost({
+    runIsActive: async () => false,
+    load: async (id) => {
+      if (++loads === 1) throw new Error("history read failed");
+      return id;
+    },
+  });
+  assert.equal(await follow.followKBrainRun(input, host), "failed");
+  assert.equal(await follow.followKBrainRun(input, host), "ended");
+  assert.equal(await follow.followKBrainRun(input, host), "duplicate");
+  assert.equal(loads, 2);
+  assert.deepEqual(calls.followed, []);
+});
+
 test("without a host, or without identities, nothing is followed", async () => {
   follow.setFollowRunHost(null);
   assert.equal(

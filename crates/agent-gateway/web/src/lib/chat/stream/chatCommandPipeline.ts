@@ -1,3 +1,4 @@
+import { isRequestTimeoutError } from "../../gatewaySocketShared";
 import { isGatewayTransportFailure } from "../../gatewayTransportErrors";
 import type { HistoryMessageRef } from "../conversationState";
 import type { TranscriptStore } from "../transcript/transcriptStore";
@@ -32,6 +33,7 @@ export type ChatCommandRequest = {
   optimistic?: boolean;
   waitForStart?: boolean;
   submit: () => Promise<ChatCommandAccepted>;
+  resume?: () => Promise<ChatCommandAccepted>;
 };
 
 export type PendingChatCommand = {
@@ -40,6 +42,7 @@ export type PendingChatCommand = {
   conversationId: string;
   isEditResend: boolean;
   submittedAt: number;
+  receiptPending?: boolean;
   waitForStart?: boolean;
 };
 
@@ -91,17 +94,27 @@ export class ChatCommandPipeline {
   private startWaiters = new WeakMap<PendingChatCommand, (outcome: ChatCommandOutcome) => void>();
   private submissions = new WeakMap<PendingChatCommand, () => Promise<ChatCommandAccepted>>();
 
+  private roleResumes = new WeakMap<PendingChatCommand, () => Promise<ChatCommandAccepted>>();
+
   resumePendingCommands(): void {
     for (const pending of this.pending.values()) {
-      if (!pending.waitForStart) continue;
-      // Re-submit the same request identity to replay its command update/watch.
-      void this.submissions
-        .get(pending)?.()
-        .then((accepted) => {
-          this.registerAcceptance(pending, accepted);
-        })
-        .catch(() => undefined);
+      if (pending.waitForStart) this.resumeCommand(pending);
     }
+  }
+
+  private resumeCommand(pending: PendingChatCommand): void {
+    const resume = this.roleResumes.get(pending);
+    // The initial command may still be preparing locally. A lookup before its delivery
+    // cannot establish that it failed. The RPC reconciles a lost first acknowledgement.
+    if (resume && pending.receiptPending && !pending.runId) return;
+    void (resume ?? this.submissions.get(pending))?.()
+      .then((accepted) => this.registerAcceptance(pending, accepted))
+      .catch((error) => {
+        if (!resume || this.pending.get(pending.conversationId) !== pending) return;
+        if (isGatewayTransportFailure(error) || isRequestTimeoutError(error)) return;
+        const message = error instanceof Error ? error.message : "chat command failed";
+        this.fail(pending, null, message);
+      });
   }
 
   constructor(private readonly hooks: ChatCommandPipelineHooks) {}
@@ -168,8 +181,15 @@ export class ChatCommandPipeline {
         store.restoreEditResendTranscript?.(pending.clientRequestId);
       }
       store.removeOptimisticUserEntry(pending.clientRequestId);
-      this.settledOutcomes.set(pending, { kind: "settled" });
-      this.startWaiters.get(pending)?.({ kind: "settled" });
+      const outcome: ChatCommandOutcome = this.roleResumes.has(pending)
+        ? {
+            kind: "failed",
+            errorCode: "cancelled",
+            message: "The pending role request was interrupted.",
+          }
+        : { kind: "settled" };
+      this.settledOutcomes.set(pending, outcome);
+      this.startWaiters.get(pending)?.(outcome);
       this.startWaiters.delete(pending);
       this.settleBindingWaiters(pending, null);
     }
@@ -201,16 +221,19 @@ export class ChatCommandPipeline {
       conversationId: request.conversationId,
       isEditResend: request.isEditResend === true,
       submittedAt: Date.now(),
+      receiptPending: true,
       waitForStart: request.waitForStart,
     };
     const started = request.waitForStart
       ? new Promise<ChatCommandOutcome>((resolve) => this.startWaiters.set(pending, resolve))
       : null;
     this.submissions.set(pending, request.submit);
+    if (request.resume) this.roleResumes.set(pending, request.resume);
     this.setPending(request.conversationId, pending);
 
     try {
       const accepted = await request.submit();
+      pending.receiptPending = false;
       const settledOutcome = this.settledOutcomes.get(pending);
       if (settledOutcome) {
         return settledOutcome;
@@ -223,11 +246,20 @@ export class ChatCommandPipeline {
       }
       return started ? await started : { kind: "accepted", accepted };
     } catch (error) {
+      pending.receiptPending = false;
       const settledOutcome = this.settledOutcomes.get(pending);
       if (settledOutcome) {
         return settledOutcome;
       }
       const message = error instanceof Error ? error.message : "chat command failed";
+      if (
+        request.resume &&
+        started &&
+        (isGatewayTransportFailure(error) || isRequestTimeoutError(error))
+      ) {
+        this.resumeCommand(pending);
+        return await started;
+      }
       return this.fail(pending, null, message);
     }
   }
@@ -254,6 +286,14 @@ export class ChatCommandPipeline {
       return;
     }
     switch (update.phase) {
+      case "preparing": {
+        if (!this.roleResumes.has(pending) || update.clientRequestId !== pending.clientRequestId)
+          return;
+        const timeout = this.timeouts.get(pending.conversationId);
+        clearTimeout(timeout);
+        this.timeouts.delete(pending.conversationId);
+        return;
+      }
       case "bound": {
         if (update.conversationId && update.conversationId !== pending.conversationId) {
           // Draft conversation materialized: the app re-keys stores and
@@ -372,6 +412,12 @@ export class ChatCommandPipeline {
       setTimeout(() => {
         const current = this.pending.get(pending.conversationId);
         if (current === pending) {
+          // A dropped claim or receipt is ambiguous. Look up the original request before
+          // releasing a role draft; an ordinary command still uses its local deadline.
+          if (this.roleResumes.has(pending)) {
+            this.resumeCommand(pending);
+            return;
+          }
           this.fail(
             pending,
             "startup_timeout",

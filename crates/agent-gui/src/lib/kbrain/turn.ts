@@ -46,7 +46,7 @@ import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
 import { kbrainParentRunOf } from "./childReports";
-import { createKBrainClient } from "./client";
+import { createKBrainClient, type PersistRoleDraftPost } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
 import { getKBrainSessionId, setKBrainSessionId } from "./mapping";
 import {
@@ -283,6 +283,9 @@ export type KBrainTurnParams = {
   /** Every `subagent.*` and `trajectory.child.*` event, from any run of the session. */
   onSubagentEvent?: (event: KBrainEvent) => void;
   onStatus?: (status: string | null) => void;
+  /** A reclaimed Gateway draft may only be submitted by its current renderer. */
+  verifyRunLease?: () => Promise<void>;
+  persistRoleDraftPost?: PersistRoleDraftPost;
   /** Called only after the backend returns a valid accepted run identity. */
   onAccepted?: () => void;
   content?: KBrainContentBlock[];
@@ -650,7 +653,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     baseUrl,
     token: params.token,
     fetch: params.fetch,
-  });
+  }, params.persistRoleDraftPost);
   const model = params.model;
   const promptContent = canonicalPromptContent(params);
   // The prompt being resumed sits under any stop marker a stopped run left.
@@ -675,6 +678,18 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       model,
       messages: history,
     });
+    if (params.verifyRunLease) {
+      try {
+        await params.verifyRunLease();
+      } catch (error) {
+        // Another renderer can now create the session for this request. This one has
+        // never been attached or submitted and must not replace the winning mapping.
+        await client.deleteSession(created.id).catch((cleanupError) => {
+          console.warn("Failed to remove unused K-brain session", created.id, cleanupError);
+        });
+        throw error;
+      }
+    }
     setKBrainSessionId(params.conversationId, created.id, baseUrl);
     return created.id;
   };
@@ -722,6 +737,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       : params.options;
   const startRun = async () => {
     if (params.attachClientRequestId) return attachRun();
+    if (params.verifyRunLease) await params.verifyRunLease();
     const run = {
       client_request_id: clientRequestId,
       ...(params.turnId ? { turn_id: params.turnId } : {}),
@@ -794,7 +810,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   try {
     accepted = await startRunWhenIdle();
   } catch (error) {
-    if ((error as { status?: number }).status !== 404 || !kbrainSessionId) throw error;
+    if (params.persistRoleDraftPost || (error as { status?: number }).status !== 404 || !kbrainSessionId) throw error;
     kbrainSessionId = await createSession();
     accepted = await startRunWhenIdle();
   }

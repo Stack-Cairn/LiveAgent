@@ -22,6 +22,7 @@ import {
   type GatewaySettingsSyncUpdatePayload,
   type GatewaySettingsSyncVersion,
   redactSettingsForWebStorage,
+  withoutGatewayRoles,
 } from "@liveagent/ui/lib/settings/sync";
 import { applyFontFamilies } from "@liveagent/ui/lib/shared/fontFamily";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -156,6 +157,18 @@ export function useGatewaySettingsSync(params: {
     };
   }, [saveScope]);
   const [settings, setSettingsState] = useState<AppSettings>(() => loadWebSettings(loadToken()));
+  const [settingsScope, setSettingsScope] = useState(saveScope);
+  if (settingsScope !== saveScope) {
+    setSettingsScope(saveScope);
+    setSettingsState(withoutGatewayRoles(settings));
+  }
+  const isCurrentScope = useCallback(
+    () =>
+      saveScopeRef.current === saveScope &&
+      (!saveScope.api?.getActiveAgent ||
+        saveScope.api.getActiveAgent() === saveScope.activeAgentId),
+    [saveScope],
+  );
   const [settingsSyncReady, setSettingsSyncReady] = useState(() => token.trim() === "");
   const [settingsSyncError, setSettingsSyncError] = useState<string | null>(null);
   const [settingsSaveState, setSettingsSaveState] = useState<WebSettingsSaveState>({
@@ -420,12 +433,14 @@ export function useGatewaySettingsSync(params: {
   );
 
   const calibrateFromGateway = useCallback(() => {
-    if (!api) return;
+    if (!api || !isCurrentScope()) return;
     void api
       .getSettings()
-      .then((payload) => applyGatewaySettings(payload))
+      .then((payload) => {
+        if (isCurrentScope()) applyGatewaySettings(payload);
+      })
       .catch(() => undefined);
-  }, [api, applyGatewaySettings]);
+  }, [api, applyGatewaySettings, isCurrentScope]);
 
   /**
    * Settles a save whose role edits the desktop writes to K-brain after the Gateway took them:
@@ -454,7 +469,7 @@ export function useGatewaySettingsSync(params: {
       if (!inScope()) return;
       setSettingsSaveState({ status: "unconfirmed" });
       const late = await ack;
-      if (late !== undefined) return;
+      if (late !== undefined || !inScope()) return;
       setSettingsSaveState((prev) => (prev.status === "unconfirmed" ? { status: "saved" } : prev));
     },
     [],
@@ -462,11 +477,6 @@ export function useGatewaySettingsSync(params: {
 
   const queueSettingsSave = useCallback(
     (prev: AppSettings, next: AppSettings, fallback: string, syncGateway: boolean) => {
-      const scope = saveScopeRef.current;
-      const isCurrentScope = () =>
-        scope !== null &&
-        saveScopeRef.current === scope &&
-        (!api?.getActiveAgent || api.getActiveAgent() === scope.activeAgentId);
       const saveSequence = ++settingsSaveSequenceRef.current;
       setSettingsSaveState({ status: "saving" });
       const redactedNext = redactSettingsForWebStorage(next);
@@ -566,11 +576,19 @@ export function useGatewaySettingsSync(params: {
           scheduleEchoSettle();
         });
     },
-    [api, calibrateFromGateway, releasePendingThrough, scheduleEchoSettle, settleRolesAck],
+    [
+      api,
+      calibrateFromGateway,
+      isCurrentScope,
+      releasePendingThrough,
+      scheduleEchoSettle,
+      settleRolesAck,
+    ],
   );
 
   const setSettings = useCallback(
     (updater: (prev: AppSettings) => AppSettings) => {
+      if (!isCurrentScope()) return;
       const prev = settingsRef.current;
       const updated = updater(prev);
       if (updated === prev) return;
@@ -580,7 +598,7 @@ export function useGatewaySettingsSync(params: {
       setSettingsState(next);
       queueSettingsSave(prev, rawNext, t("app.webSettingsSaveFailed", next.locale), true);
     },
-    [queueSettingsSave],
+    [isCurrentScope, queueSettingsSave],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: switching the active agent intentionally starts a fresh settings synchronization

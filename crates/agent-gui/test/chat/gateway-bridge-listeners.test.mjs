@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createWebModuleLoader } from "../../../agent-gateway/test/helpers/load-web-module.mjs";
 
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
@@ -481,6 +483,7 @@ async function runGatewayListenerScenario({ claims, onListen, kbrainMocks = {}, 
           async invoke(command, payload) {
             invokeCalls.push({ command, payload });
             if (command === "gateway_chat_claim_next") return claims.shift() ?? null;
+            if (command === "gateway_commit_chat_checkpoint") return { durablyPersisted: true };
             return undefined;
           },
         },
@@ -526,7 +529,7 @@ async function runGatewayListenerScenario({ claims, onListen, kbrainMocks = {}, 
     await onListen?.(listeners);
     for (let attempt = 0; attempt < 4; attempt += 1) await flushPromises();
     hookHarness.cleanup();
-    return { invokeCalls, sendCalls };
+    return { invokeCalls, sendCalls, loader };
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
@@ -611,6 +614,143 @@ test("gateway bridge reports the send path's own reason when the desktop refuses
   });
   const genericFail = generic.invokeCalls.find((call) => call.command === "gateway_chat_fail");
   assert.equal(genericFail?.payload.error_code, "desktop_runtime_rejected");
+});
+
+function recoveredRoleClaim() {
+  const claimed = claimedChat("gateway-run", {
+    roleId: "reviewer",
+    conversationId: "",
+    message: "review this",
+  });
+  claimed.draftConversationId = "original-draft";
+  claimed.rolePost = JSON.stringify({
+    scope: "http://127.0.0.1:47321",
+    sessionId: "backend-session",
+    endpoint: "runs",
+    clientRequestId: claimed.clientRequestId,
+    body: JSON.stringify({ client_request_id: claimed.clientRequestId, prompt: "review this" }),
+  });
+  return claimed;
+}
+
+test("recovered role draft keeps authoritative refusals unbound and typed", async (t) => {
+  for (const [status, body, expected] of [
+    [400, { error: "Role disabled", errorCode: "session_role_unavailable" }, "session_role_unavailable"],
+    [409, { error: "session already has a running turn" }, "conversation_busy"],
+    [422, { error: "invalid run options" }, "desktop_runtime_rejected"],
+    [503, { error: "temporarily unavailable" }, null],
+  ]) {
+    await t.test(String(status), async (t) => {
+      const claimed = recoveredRoleClaim();
+      const methods = [];
+      t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(new URL(url).pathname, "/v1/sessions/backend-session/runs");
+        methods.push(init.method ?? "GET");
+        if (init.method !== "POST") return Response.json({}, { status: 404 });
+        assert.equal(init.body, JSON.parse(claimed.rolePost).body);
+        return Response.json(body, { status });
+      });
+      const { invokeCalls, sendCalls } = await runGatewayListenerScenario({ claims: [claimed] });
+      assert.deepEqual(methods, ["GET", "POST"]);
+      assert.equal(sendCalls.length, 0);
+      const acceptedCommands = [
+        "gateway_chat_mark_local_started", "gateway_chat_complete", "gateway_commit_chat_checkpoint",
+      ];
+      assert.equal(invokeCalls.some(({ command }) => acceptedCommands.includes(command)), false);
+      const failures = invokeCalls.filter(({ command }) => command === "gateway_chat_fail");
+      assert.equal(failures.length, expected ? 1 : 0);
+      if (expected) {
+        assert.equal(failures[0].payload.error_code, expected);
+        assert.equal(failures[0].payload.message, body.error);
+        assert.equal(failures[0].payload.conversation_id, undefined);
+        assert.equal(failures[0].payload.terminal, true);
+      }
+    });
+  }
+});
+
+test("recovered role terminal restores the original transcript for a browser that missed the run", async (t) => {
+  const claimed = recoveredRoleClaim();
+  const session = {
+    id: "backend-session", title: "Review", model: { provider: "fixture", model: "model" },
+    message_count: 2, revision: "rev-2", last_seq: 2,
+    messages: [
+      { id: "u1", role: "user", content: [{ type: "text", text: "review this" }] },
+      { id: "a1", role: "assistant", content: [{ type: "text", text: "original review" }] },
+    ],
+  };
+  const receipt = {
+    version: "kbrain.agent.v1", conversation_id: session.id, run_id: "original-run", accepted_seq: 1,
+  };
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(input);
+    requests.push([init.method ?? "GET", url.pathname, url.searchParams]);
+    if (url.pathname.endsWith("/runs")) return Response.json(receipt);
+    if (url.pathname.endsWith("/events")) {
+      const terminal = { ...receipt, type: "run.completed", seq: 2, payload: {} };
+      return new Response(`data: ${JSON.stringify(terminal)}\n\n`, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    }
+    if (url.pathname.endsWith("/history")) {
+      return Response.json({
+        session, revision: session.revision, oldest_offset: 0, has_more_before: false, total_message_count: 2,
+      });
+    }
+    assert.fail(url.pathname);
+  });
+  const { invokeCalls, sendCalls, loader } = await runGatewayListenerScenario({
+    claims: [claimed],
+    kbrainMocks: {
+      [fileURLToPath(new URL("../../src/lib/host.ts", import.meta.url))]: {
+        ...createTsModuleLoader().loadModule("src/lib/host.ts"),
+        isTauriHost: () => true,
+        isKBrainBrowserHost: () => false,
+      },
+    },
+  });
+  assert.equal(sendCalls.length, 0);
+  const checkpoint = invokeCalls.find(({ command }) => command === "gateway_commit_chat_checkpoint")
+    ?.payload.input;
+  assert.equal(checkpoint?.conversationId, claimed.draftConversationId);
+  assert.equal(checkpoint.runId, claimed.requestId);
+  assert.equal(checkpoint.state, "completed");
+  const completed = invokeCalls.find(({ command }) => command === "gateway_chat_complete");
+  assert.equal(completed?.payload.conversation_id, claimed.draftConversationId);
+
+  const browser = createWebModuleLoader({
+    rootDir: fileURLToPath(new URL("../../../agent-gateway/web/", import.meta.url)),
+  });
+  const store = browser.loadModule("src/lib/chat/transcript/transcriptStore.ts").createTranscriptStore();
+  const event = { conversation_id: checkpoint.conversationId, run_id: checkpoint.runId };
+  store.applyEvent({
+    ...event, type: "run_content_snapshot", seq: 1, revision: checkpoint.revision,
+    entries_json: checkpoint.entriesJson, content_complete: checkpoint.contentComplete,
+    history_required: checkpoint.historyRequired,
+  });
+  store.applyEvent({ ...event, type: "run_finished", seq: 2, status: checkpoint.state });
+  store.flush();
+  assert.equal(store.getSnapshot().needsHistoryRefresh, true);
+  const { runGatewayHistoryAction } = loader.loadModule("src/pages/chat/gateway/gatewayHistoryActions.ts");
+  const read = await runGatewayHistoryAction({ action: "get", conversationId: checkpoint.conversationId });
+  const entries = browser.loadModule("src/lib/chatUi.ts").parseHistoryMessagesJson(read.messagesJson);
+  store.applyHistorySnapshot(entries, { mode: "enrich" });
+  store.flush();
+  const snapshot = store.getSnapshot();
+  assert.equal(read.conversation.id, claimed.draftConversationId);
+  assert.deepEqual(snapshot.rows.map((row) => row.kind), ["user", "assistant"]);
+  assert.equal(snapshot.rows[0].text, "review this");
+  assert.equal(snapshot.rows[1].rounds[0].blocks[0].text, "original review");
+  assert.equal(snapshot.activeRun, null);
+  assert.equal(snapshot.needsHistoryRefresh, false);
+  assert.deepEqual(requests.map(([method, path]) => [method, path]), [
+    ["GET", "/v1/sessions/backend-session/runs"],
+    ["GET", "/v1/sessions/backend-session/events"],
+    ["GET", "/v1/sessions/backend-session/history"],
+  ]);
+  assert.equal(requests[0][2].get("client_request_id"), claimed.clientRequestId);
+  assert.equal(requests[1][2].get("after_seq"), "1");
 });
 
 test("gateway composer action listener runs /loop create and responds once", async () => {

@@ -42,10 +42,7 @@ import {
   type HistoryMessageRef,
   setTaskListState,
 } from "../../../lib/chat/conversation/conversationState";
-import {
-  createConversationHookLifecycle,
-  createGatewayBridgeEventController,
-} from "../../../lib/chat/conversation/run";
+import { createConversationHookLifecycle } from "../../../lib/chat/conversation/run";
 import { createTurnCancellation } from "../../../lib/chat/conversation/turnCancellation";
 import type { ChatHistorySummary } from "../../../lib/chat/history/chatHistory";
 import {
@@ -115,10 +112,7 @@ import {
   type GatewayRuntimeSnapshotState,
 } from "../gateway/chatRuntimeSnapshot";
 import type { ActiveGatewayBridgeRequest } from "../gateway/gatewayBridgeTypes";
-import {
-  createLocalGatewayChatRunId,
-  mirrorsLocalRunsToGateway,
-} from "../gateway/gatewayRuntimeStatusModel";
+import { mirrorsLocalRunsToGateway } from "../gateway/gatewayRuntimeStatusModel";
 import type { useGatewayRunMirrorCoordinator } from "../gateway/useGatewayRunMirrorCoordinator";
 import type { PersistConversationAction } from "../history/useConversationHistoryActions";
 import type { useChatPageRuntimeStore } from "../hooks/useChatPageRuntimeStore";
@@ -141,6 +135,7 @@ import {
 import { buildPreparedContext as buildPreparedConversationContext } from "./conversationContextBuilders";
 import { startConversationTitleJob } from "./conversationTitleJob";
 import { draftMentionReferences, recordNamedRoles } from "./draftMentions";
+import { createGatewayTurnBridge } from "./gatewayTurnBridge";
 import {
   ChatModelSelectionError,
   type EffectiveChatModelSelection,
@@ -331,6 +326,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     preserveComposerOnStart?: boolean;
     beforeRuntimeStart?: () => Promise<void>;
     afterInitialHistoryPersist?: () => Promise<void>;
+    afterRunAccepted?: () => Promise<void>;
     editResendBaseMessageRef?: HistoryMessageRef;
     /** Attach to this K-brain run instead of sending; the loaded history holds its message. */
     followClientRequestId?: string;
@@ -422,28 +418,31 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       settings.remote,
       capabilities.gatewayMirror,
     );
-    const mirrorsLocalRunToGateway = !gatewayBridgeRequest && hasRemoteGatewayTarget;
-    const gatewayBridgeRequestId =
-      gatewayBridgeRequest?.requestId ?? createLocalGatewayChatRunId(conversationId);
-    const gatewayBridgeWorkerId =
-      gatewayBridgeRequest?.workerId ?? (mirrorsLocalRunToGateway ? "gui-live" : undefined);
-    const gatewayBridgeEvents = createGatewayBridgeEventController({
+    const gatewayTurn = createGatewayTurnBridge({
+      request: gatewayBridgeRequest,
       conversationId,
-      requestId: gatewayBridgeRequestId,
-      workerId: gatewayBridgeWorkerId,
-      enabled: Boolean(gatewayBridgeRequest) || hasRemoteGatewayTarget,
+      hasRemoteGatewayTarget,
       sendEvent: queueGatewayBridgeEventForRequest,
       flushEvents: flushGatewayBridgeEventsForRequest,
       resolveErrorConversationId: () =>
         gatewayBridgeRequest?.conversationId ?? currentConversationIdRef.current,
-      // The first reported error is why a remote turn was refused; the bridge
-      // listener sends it back with the failed request.
-      onError: (message) => {
-        if (gatewayBridgeRequest && !gatewayBridgeRequest.rejection) {
-          gatewayBridgeRequest.rejection = { errorCode: "desktop_runtime_rejected", message };
-        }
-      },
+      afterRunAccepted: overrides?.afterRunAccepted
+        ? async () => {
+            showPendingHistoryItem();
+            initialPersistPromise = persistInitialUserTurn().catch((error) => {
+              console.warn("initial accepted conversation history persist failed", error);
+              return false;
+            });
+            acknowledgeGatewayRunStarted();
+            await overrides.afterRunAccepted?.();
+          }
+        : undefined,
     });
+    const {
+      requestId: gatewayBridgeRequestId,
+      workerId: gatewayBridgeWorkerId,
+      events: gatewayBridgeEvents,
+    } = gatewayTurn;
     const updateGatewayBridgeToolStatus = (status: string | null, isCompaction = false) => {
       gatewayBridgeEvents.queueToolStatus(status, isCompaction);
       updateToolStatus(status, transcriptStore);
@@ -593,15 +592,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     }
     if (isConversationStopRequested(conversationId)) {
       const stopRequestVersion = getConversationStopRequestVersion(conversationId);
-      if (gatewayBridgeRequest) {
-        void invoke("gateway_chat_cancel_request", {
-          request_id: gatewayBridgeRequestId,
-          conversation_id: conversationId,
-          worker_id: gatewayBridgeWorkerId ?? "gui-live",
-        }).catch((error) => {
-          console.warn("gateway_chat_cancel_request failed", error);
-        });
-      }
+      gatewayTurn.cancelBeforeStart();
       consumeConversationStop(conversationId, stopRequestVersion);
       void settleChatRunFinalization(gatewayBridgeEvents.close());
       return false;
@@ -695,7 +686,8 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       });
     }
 
-    if (shouldCreatePendingHistoryItem) {
+    function showPendingHistoryItem() {
+      if (!shouldCreatePendingHistoryItem) return;
       const pendingItem = createPendingHistoryItem({
         conversationId,
         title: pendingConversationTitle,
@@ -710,6 +702,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       // Gateway list serves this row so a WebUI can open the run (e.g. to approve a tool).
       kBrainSidebarSync.markRunning(pendingItem);
     }
+    if (!overrides?.afterRunAccepted) showPendingHistoryItem();
 
     clearAbortSnapshot(transcriptStore);
 
@@ -723,8 +716,6 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     let conversationRunStarted = false;
     let conversationUiReleased = false;
     let gatewayRunStarted = false;
-    let localGatewayRunStarted = false;
-    let remoteGatewayCancelRequested = false;
     let gatewayRuntimeFinalState: GatewayRuntimeSnapshotState = "completed";
     let gatewayRuntimeErrorCode = "";
     let gatewayRuntimeErrorMessage = "";
@@ -782,6 +773,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     async function persistTerminalConversation(
       input: Parameters<typeof persistConversationWithHistorySync>[0],
     ) {
+      if (overrides?.afterRunAccepted) await waitForTerminalHistoryPersist(initialPersistPromise);
       return trackTerminalHistoryPersist(
         () => persistConversationWithHistorySync(input),
         () => {
@@ -839,35 +831,11 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       });
     }
 
-    function requestRemoteGatewayCancellation() {
-      if (remoteGatewayCancelRequested) return;
-      remoteGatewayCancelRequested = true;
-      const command = gatewayBridgeRequest
-        ? "gateway_chat_cancel_request"
-        : mirrorsLocalRunToGateway
-          ? "gateway_chat_mark_local_cancelled"
-          : null;
-      if (!command) return;
-      const payload = gatewayBridgeRequest
-        ? {
-            request_id: gatewayBridgeRequestId,
-            conversation_id: conversationId,
-            worker_id: gatewayBridgeWorkerId ?? "gui-live",
-          }
-        : {
-            request_id: gatewayBridgeRequestId,
-            conversation_id: conversationId,
-          };
-      void invoke(command, payload).catch((error) => {
-        console.warn(`${command} failed`, error);
-      });
-    }
-
     const handleConversationStop = (options: { force: boolean; requestVersion: number }) => {
       runStopRequestVersion = options.requestVersion;
       gatewayRuntimeFinalState = "cancelled";
       cancellation.userStop.abort();
-      requestRemoteGatewayCancellation();
+      gatewayTurn.requestCancellation(gatewayRunStarted);
       if (!options.force) return;
       releaseConversationRunUi();
       // Force stop is the escape hatch for a stuck run: it intentionally
@@ -878,6 +846,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     };
 
     async function finishGatewayRuntimeRun(state: GatewayRuntimeSnapshotState) {
+      if (overrides?.afterRunAccepted && !gatewayRunStarted) return;
       // A cancel or an early failure that carries an error message must reach
       // remote clients as a terminal record even when the run never streamed;
       // otherwise the WebUI sees a phantom completed/queued command with no explanation.
@@ -932,11 +901,20 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       }
     }
 
+    function discardUnacceptedDraft() {
+      applyConversationState(baseConversationState);
+      if (titleJobRef.current?.conversationId === conversationId) titleJobRef.current = null;
+    }
+
     async function finishRequestedStopBeforeRuntime() {
       if (runStopRequestVersion === null) return false;
       gatewayRuntimeFinalState = "cancelled";
       cancellation.userStop.abort();
-      requestRemoteGatewayCancellation();
+      gatewayTurn.requestCancellation(gatewayRunStarted);
+      if (gatewayBridgeRequest && overrides?.afterRunAccepted) {
+        gatewayBridgeRequest.rejection = { errorCode: "cancelled", message: "Cancelled" };
+        discardUnacceptedDraft();
+      }
       gatewayBridgeEvents.emitError("Cancelled", conversationId);
       releaseConversationRunUi();
       clearAbortSnapshot(transcriptStore);
@@ -945,17 +923,6 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       consumeConversationStop(conversationId, runStopRequestVersion);
       pruneIdleConversationCaches([conversationId]);
       return true;
-    }
-
-    async function markLocalGatewayRunStarted() {
-      if (!mirrorsLocalRunToGateway || localGatewayRunStarted) {
-        return;
-      }
-      await invoke("gateway_chat_mark_local_started", {
-        request_id: gatewayBridgeRequestId,
-        conversation_id: conversationId,
-      });
-      localGatewayRunStarted = true;
     }
 
     if (overrides?.editResendBaseMessageRef) {
@@ -1054,9 +1021,9 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
         setPendingUploadsForConversation(conversationId, clearedPendingUploads);
       }
     };
-    if (mirrorsLocalRunToGateway) {
+    if (gatewayTurn.mirrorsLocalRunToGateway) {
       try {
-        await markLocalGatewayRunStarted();
+        await gatewayTurn.markLocalGatewayRunStarted();
       } catch (error) {
         console.warn("gateway_chat_mark_local_started failed", error);
       }
@@ -1098,22 +1065,26 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     // Persist the user turn immediately so WebUI/GUI sidebars can surface the
     // latest conversation before the assistant round finishes.
-    initialPersistPromise = initialUserTurnPersisted
-      ? Promise.resolve(true)
-      : persistConversationWithHistorySync({
-          conversationId,
-          sessionId,
-          providerId,
-          model,
-          selectedModel,
-          cwd: historyCwd,
-          state: nextConversationState,
-          fallbackTitle,
-          createdAt,
-          titlePromise,
-          titleLookahead: true,
-        });
-    const initialPersist = initialPersistPromise;
+    const initialUserState = nextConversationState;
+    const persistInitialUserTurn = () =>
+      initialUserTurnPersisted
+        ? Promise.resolve(true)
+        : persistConversationWithHistorySync({
+            conversationId,
+            sessionId,
+            providerId,
+            model,
+            selectedModel,
+            cwd: historyCwd,
+            state: initialUserState,
+            fallbackTitle,
+            createdAt,
+            titlePromise,
+            titleLookahead: true,
+          });
+    // A role-picked draft remains browser-owned until K-brain accepts its first run.
+    if (!overrides?.afterRunAccepted) initialPersistPromise = persistInitialUserTurn();
+    const initialPersist = initialPersistPromise ?? Promise.resolve(true);
     if (overrides?.afterInitialHistoryPersist && !overrides.beforeRuntimeStart) {
       const persisted = await initialPersist;
       if (await finishRequestedStopBeforeRuntime()) {
@@ -1206,7 +1177,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     if (await finishRequestedStopBeforeRuntime()) {
       return true;
     }
-    acknowledgeGatewayRunStarted();
+    if (!overrides?.afterRunAccepted) acknowledgeGatewayRunStarted();
     let skillsPrompt = "";
     /** 本轮 `/skill-name` 显式提及块;没有提及时恒为空串,不会挂出任何内容。 */
     let explicitSkillMentionBlock = "";
@@ -1646,9 +1617,16 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
         : (err instanceof Error ? err.message : String(err)) || "Request failed";
       gatewayRuntimeErrorCode = aborted ? "cancelled" : "provider_error";
       gatewayRuntimeErrorMessage = remoteErrorMessage;
+      if (
+        !gatewayRunStarted &&
+        gatewayTurn.rejectUnacceptedRoleDraft(err, aborted, remoteErrorMessage)
+      ) {
+        discardUnacceptedDraft();
+        return false;
+      }
       if (aborted) {
         hookScope.cancel();
-        requestRemoteGatewayCancellation();
+        gatewayTurn.requestCancellation(gatewayRunStarted);
         runCleanupPromise = (async () => {
           commitVisibleAbortedConversation();
           if (shouldCreatePendingHistoryItem && !abortedConversationCommitted) {
@@ -1674,7 +1652,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       const stopped = runStopRequestVersion !== null || cancellation.userStop.signal.aborted;
       if (stopped) {
         gatewayRuntimeFinalState = "cancelled";
-        requestRemoteGatewayCancellation();
+        gatewayTurn.requestCancellation(gatewayRunStarted);
       }
       const trajectoryStatus =
         gatewayRuntimeFinalState === "completed"

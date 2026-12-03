@@ -17,6 +17,9 @@ impl GatewayController {
         command: proto::ChatCommandRequest,
     ) -> Result<(), String> {
         match command.r#type.trim() {
+            "chat.refusal_ack" => {
+                self.chat_ingress.ack_refusal(self.connected_chat_identity()?, request_id).await
+            }
             "chat.submit" => {
                 let Some(request) = command.request else {
                     return self
@@ -131,7 +134,20 @@ impl GatewayController {
         &self,
         event_payload: GatewayChatRequestEvent,
     ) -> Result<(), String> {
-        let enqueue_outcome = self.enqueue_remote_chat_request(event_payload)?;
+        let role_draft = event_payload.conversation_id.trim().is_empty() && !event_payload.role_id.trim().is_empty();
+        let (request, stored) = if role_draft {
+            let mut drafts = self.chat_ingress.role_drafts(self.connected_chat_identity()?, RoleDraftOperation::Admit {
+                request_json: serde_json::to_string(&event_payload).map_err(|e| e.to_string())?,
+                run_id: event_payload.request_id.clone(),
+                conversation_id: uuid::Uuid::new_v4().to_string(),
+            }).await?;
+            let Some(draft) = drafts.pop() else { return Ok(()); };
+            let request = serde_json::from_str(&draft.request_json).map_err(|e| e.to_string())?;
+            (request, Some(draft))
+        } else {
+            (event_payload, None)
+        };
+        let enqueue_outcome = self.enqueue_remote_chat_request(request, stored)?;
         if let Err(error) = self
             .send_gateway_chat_control_event(
                 enqueue_outcome.request_id.clone(),
@@ -140,7 +156,9 @@ impl GatewayController {
             )
             .await
         {
-            if enqueue_outcome.inserted {
+            // A role draft already belongs to the inbox. A lost delivery notification
+            // must still let the renderer claim and settle the original request.
+            if enqueue_outcome.inserted && !role_draft {
                 self.remove_remote_chat_request(&enqueue_outcome.request_id)?;
             }
             return Err(error);
@@ -314,7 +332,11 @@ impl GatewayController {
         error_code: String,
         message: String,
     ) -> Result<(), String> {
-        self.send_agent_envelope(build_gateway_chat_control_event_envelope(
+        let sender = self.current_outbound_sender()?;
+        if self.role_run_issuer(&request_id)?.is_some_and(|issuer| sender.chat_identity.as_ref() != Some(&issuer)) {
+            return Err("waiting for the issuing Gateway".into());
+        }
+        send_agent_envelope_to(sender, build_gateway_chat_control_event_envelope(
             request_id,
             conversation_id,
             event_type,
@@ -466,7 +488,8 @@ pub(crate) fn build_gateway_chat_control_event_envelope(
     error_code: String,
     message: String,
 ) -> proto::AgentEnvelope {
-    let state = match event_type.trim() {
+    let event_type = event_type.trim();
+    let state = match event_type {
         "accepted" => "queued",
         "delivered" => "delivered",
         "claimed" => "claimed",
@@ -474,6 +497,7 @@ pub(crate) fn build_gateway_chat_control_event_envelope(
         "started" => "running",
         "completed" => "completed",
         "failed" => "failed",
+        "role_refusal" => "role_refusal",
         "cancelled" => "cancelled",
         _ => "",
     }
@@ -485,7 +509,9 @@ pub(crate) fn build_gateway_chat_control_event_envelope(
             proto::ChatControlEvent {
                 request_id,
                 conversation_id,
-                r#type: event_type.trim().to_string(),
+                // Older Gateways understand the failed control. The state opts in to a
+                // refusal ACK only for peers that journal an unbound role rejection.
+                r#type: if event_type == "role_refusal" { "failed" } else { event_type }.to_string(),
                 state,
                 error_code,
                 message,

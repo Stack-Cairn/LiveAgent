@@ -153,7 +153,7 @@ func DispatchAcceptedCommand(
 	baseMessageRef *MessageRef,
 	traceID string,
 ) {
-	if cleanupWatch != nil {
+	if cleanupWatch != nil && !start.RoleDraft {
 		defer cleanupWatch()
 	}
 	timeout := DeliveryTimeout(cfg)
@@ -164,7 +164,22 @@ func DispatchAcceptedCommand(
 	if baseMessageRef != nil {
 		commandType = "chat.edit_resend"
 	}
-	if err := sm.SendToAgentContext(ctx, agentID, buildCommandEnvelope(start.RunID, commandType, body, baseMessageRef)); err != nil {
+	env := buildCommandEnvelope(start.RunID, commandType, body, baseMessageRef)
+	var err error
+	if start.RoleDraft {
+		var enqueued bool
+		enqueued, err = sm.DeliverRoleDraft(ctx, agentID, env)
+		if enqueued {
+			// A late renderer can still claim this draft. Only a desktop outcome can release it.
+			if err == nil {
+				LogCommandSpan(traceID, "command_delivered", start.RunID, start.ConversationID, body.ClientRequestID, commandType)
+			}
+			return
+		}
+	} else {
+		err = sm.SendToAgentContext(ctx, agentID, env)
+	}
+	if err != nil {
 		message := "chat command failed"
 		if err != nil && strings.TrimSpace(err.Error()) != "" {
 			message = strings.TrimSpace(err.Error())
@@ -245,11 +260,7 @@ func WatchAcceptedCommandStartup(
 	if !waitCommandWatchdog(parent, RenderStartTimeout(cfg)) {
 		return
 	}
-	if sm.ChatCommandSettled(agentID, runID) {
-		return
-	}
-	sm.FailChatCommand(agentID, runID, "startup_timeout",
-		"The desktop app did not start the remote chat request. Please retry.")
+	sm.ExpireChatCommandStartup(agentID, runID)
 }
 
 func waitCommandWatchdog(ctx context.Context, timeout time.Duration) bool {

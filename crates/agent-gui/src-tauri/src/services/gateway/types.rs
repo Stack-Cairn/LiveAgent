@@ -18,7 +18,7 @@ pub struct GatewayStatusSnapshot {
     pub protocol: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewaySelectedModelEvent {
     pub custom_provider_id: String,
@@ -26,7 +26,7 @@ pub struct GatewaySelectedModelEvent {
     pub provider_type: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatRuntimeControlsEvent {
     pub thinking_enabled: bool,
@@ -35,7 +35,7 @@ pub struct GatewayChatRuntimeControlsEvent {
     pub plan_mode_enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayUploadedFileEvent {
     pub relative_path: String,
@@ -45,7 +45,7 @@ pub struct GatewayUploadedFileEvent {
     pub size_bytes: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatMessageRefEvent {
     pub segment_index: i32,
@@ -56,7 +56,7 @@ pub struct GatewayChatMessageRefEvent {
     pub content_hash: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayConversationReferenceEvent {
     pub id: String,
@@ -65,7 +65,7 @@ pub struct GatewayConversationReferenceEvent {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatRequestEvent {
     pub request_id: String,
@@ -98,7 +98,7 @@ pub struct GatewayChatRequestEvent {
     pub referenced_roles: Vec<GatewayRoleReferenceEvent>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayRoleReferenceEvent {
     pub id: String,
@@ -164,6 +164,10 @@ pub struct GatewayChatQueueEventInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatClaimedRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_conversation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_post: Option<String>,
     pub request_id: String,
     pub client_request_id: String,
     pub conversation_id: String,

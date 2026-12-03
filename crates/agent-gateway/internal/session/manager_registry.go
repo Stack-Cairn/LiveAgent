@@ -546,6 +546,15 @@ func (m *Manager) SendToAgentContext(ctx context.Context, agentID string, env *g
 	return session.SendToAgentContext(ctx, env)
 }
 
+// DeliverRoleDraft reports whether a write may have reached the desktop, even on error.
+func (m *Manager) DeliverRoleDraft(ctx context.Context, agentID string, env *gatewayv2.GatewayEnvelope) (bool, error) {
+	desktop, err := m.resolveSession(agentID)
+	if err != nil {
+		return false, err
+	}
+	return desktop.deliverToAgent(ctx, env)
+}
+
 // RegisterStreamAndSendContext binds response correlation and request delivery
 // to the same AgentSession instance. Calling RegisterStream followed by
 // Manager.SendToAgentContext performs two independent current-session lookups;

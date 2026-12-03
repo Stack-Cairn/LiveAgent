@@ -179,7 +179,32 @@ struct QueuedChatIngressCommand {
     reserved_bytes: usize,
 }
 
+#[path = "chat_role_drafts.rs"]
+mod role_drafts;
+pub(crate) use role_drafts::{RoleDraftOperation, StoredRoleDraft, UnboundChatRefusal};
+#[path = "chat_ingress_schema.rs"]
+mod schema;
+
 enum ChatIngressCommand {
+    RoleDraft {
+        identity: String,
+        operation: RoleDraftOperation,
+        reply: oneshot::Sender<Result<Vec<StoredRoleDraft>, String>>,
+    },
+    StoreRefusal {
+        identity: String,
+        refusal: UnboundChatRefusal,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    PendingRefusals {
+        identity: String,
+        reply: oneshot::Sender<Result<Vec<UnboundChatRefusal>, String>>,
+    },
+    AckRefusal {
+        identity: String,
+        run_id: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     AcceptBatch {
         identity: String,
         input: GatewayChatIngressBatchInput,
@@ -239,6 +264,8 @@ impl ChatIngressMirror {
             }
         }
     }
+
+
 
     pub(crate) async fn accept_batch(
         &self,
@@ -343,7 +370,15 @@ impl ChatIngressCommand {
                 .saturating_add(input.error_code.len())
                 .saturating_add(input.error_message.len())
                 .saturating_add(512),
-            Self::PendingRecords { identity, .. } | Self::Resume { identity, .. } => {
+            Self::RoleDraft { identity, operation, .. } => identity.len() + 128 + match operation {
+                RoleDraftOperation::Admit { request_json, run_id, conversation_id } => request_json.len() + run_id.len() + conversation_id.len(),
+                RoleDraftOperation::RecordPost { run_id, post } => run_id.len() + post.len(),
+                RoleDraftOperation::Restore => 0,
+            },
+            Self::StoreRefusal { identity, refusal, .. } => identity.len()
+                + refusal.run_id.len() + refusal.error_code.len() + refusal.message.len() + 128,
+            Self::AckRefusal { identity, run_id, .. } => identity.len() + run_id.len() + 128,
+            Self::PendingRefusals { identity, .. } | Self::PendingRecords { identity, .. } | Self::Resume { identity, .. } => {
                 identity.len().saturating_add(128)
             }
             Self::Ack { identity, ack, .. } => identity
@@ -417,6 +452,26 @@ fn run_actor(
 impl ChatIngressActor {
     fn handle(&mut self, command: ChatIngressCommand) {
         match command {
+            ChatIngressCommand::RoleDraft { identity, operation, reply } => {
+                let result = self.journal.as_ref().map_err(Clone::clone)
+                    .and_then(|journal| journal.role_drafts(&identity, operation).map_err(|error| error.to_string()));
+                let _ = reply.send(result);
+            }
+            ChatIngressCommand::StoreRefusal { identity, refusal, reply } => {
+                let result = self.journal.as_ref().map_err(Clone::clone)
+                    .and_then(|journal| journal.store_refusal(&identity, &refusal));
+                let _ = reply.send(result);
+            }
+            ChatIngressCommand::PendingRefusals { identity, reply } => {
+                let result = self.journal.as_ref().map_err(Clone::clone)
+                    .and_then(|journal| journal.pending_refusals(&identity));
+                let _ = reply.send(result);
+            }
+            ChatIngressCommand::AckRefusal { identity, run_id, reply } => {
+                let result = self.journal.as_ref().map_err(Clone::clone)
+                    .and_then(|journal| journal.ack_refusal(&identity, &run_id));
+                let _ = reply.send(result);
+            }
             ChatIngressCommand::AcceptBatch {
                 identity,
                 input,
@@ -1016,90 +1071,9 @@ impl ChatIngressJournal {
         Ok(journal)
     }
 
-    fn migrate(&mut self) -> Result<(), String> {
-        let tx = self
-            .conn
-            .transaction()
-            .map_err(|error| format!("begin gateway chat ingress migration failed: {error}"))?;
-        let version = tx
-            .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
-            .map_err(|error| format!("read gateway chat ingress schema version failed: {error}"))?;
-        if version > CHAT_INGRESS_DB_SCHEMA_VERSION {
-            return Err(format!(
-                "gateway chat ingress schema version {version} is newer than supported {CHAT_INGRESS_DB_SCHEMA_VERSION}"
-            ));
-        }
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS ingress_runs (
-                identity TEXT NOT NULL,
-                run_id TEXT NOT NULL,
-                conversation_id TEXT NOT NULL,
-                next_seq INTEGER NOT NULL,
-                acked_through INTEGER NOT NULL DEFAULT 0,
-                terminal_committed INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL,
-                updated_at INTEGER NOT NULL,
-                PRIMARY KEY(identity, run_id)
-             );
-             CREATE TABLE IF NOT EXISTS ingress_records (
-                identity TEXT NOT NULL,
-                run_id TEXT NOT NULL,
-                conversation_id TEXT NOT NULL,
-                seq INTEGER NOT NULL,
-                kind TEXT NOT NULL,
-                event_json TEXT,
-                worker_id TEXT,
-                covers_through_seq INTEGER,
-                revision INTEGER,
-                compressed_projection BLOB,
-                uncompressed_bytes INTEGER,
-                sha256 TEXT,
-                content_complete INTEGER,
-                history_required INTEGER,
-                terminal_state TEXT,
-                error_code TEXT,
-                error_message TEXT,
-                stored_bytes INTEGER NOT NULL,
-                created_at INTEGER NOT NULL,
-                PRIMARY KEY(identity, run_id, seq),
-                FOREIGN KEY(identity, run_id) REFERENCES ingress_runs(identity, run_id) ON DELETE CASCADE
-             );
-             CREATE INDEX IF NOT EXISTS idx_ingress_records_pending
-                ON ingress_records(identity, run_id, seq);
-             PRAGMA user_version = 1;",
-        )
-        .map_err(|error| format!("migrate gateway chat ingress journal failed: {error}"))?;
-        let has_terminal_committed_at = {
-            let mut statement = tx
-                .prepare("PRAGMA table_info(ingress_runs)")
-                .map_err(|error| format!("inspect gateway chat ingress schema failed: {error}"))?;
-            let columns = statement
-                .query_map([], |row| row.get::<_, String>(1))
-                .map_err(|error| format!("read gateway chat ingress columns failed: {error}"))?;
-            columns
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("decode gateway chat ingress columns failed: {error}"))?
-                .iter()
-                .any(|column| column == "terminal_committed_at")
-        };
-        if !has_terminal_committed_at {
-            tx.execute_batch("ALTER TABLE ingress_runs ADD COLUMN terminal_committed_at INTEGER;")
-                .map_err(|error| format!("migrate gateway terminal retention failed: {error}"))?;
-        }
-        tx.execute_batch("PRAGMA user_version = 2;")
-            .map_err(|error| {
-                format!("update gateway chat ingress schema version failed: {error}")
-            })?;
-        tx.execute(
-            "DELETE FROM ingress_records WHERE kind IN ('delta', 'heartbeat')",
-            [],
-        )
-        .map_err(|error| format!("remove legacy durable gateway chat deltas failed: {error}"))?;
-        cleanup_inactive_running_checkpoints(&tx, now_unix_seconds(), &HashSet::new())?;
-        cleanup_retained_terminals(&tx, now_unix_seconds())?;
-        tx.commit()
-            .map_err(|error| format!("commit gateway chat ingress migration failed: {error}"))
-    }
+
+
+
 
     fn ensure_and_next_seq(
         &mut self,
@@ -1832,12 +1806,14 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    fn journal() -> (tempfile::TempDir, ChatIngressJournal) {
+    pub(super) fn journal() -> (tempfile::TempDir, ChatIngressJournal) {
         let dir = tempfile::tempdir().expect("tempdir");
         let journal =
             ChatIngressJournal::open(dir.path().join("chat-sync.sqlite3")).expect("open journal");
         (dir, journal)
     }
+
+
 
     fn actor() -> (tempfile::TempDir, ChatIngressActor) {
         let (dir, journal) = journal();
@@ -1865,7 +1841,7 @@ mod tests {
         }
     }
 
-    fn checkpoint_input(kind: &str) -> GatewayChatCheckpointInput {
+    pub(super) fn checkpoint_input(kind: &str) -> GatewayChatCheckpointInput {
         GatewayChatCheckpointInput {
             run_id: "run-1".to_string(),
             conversation_id: "conversation-1".to_string(),
@@ -1880,7 +1856,7 @@ mod tests {
         }
     }
 
-    fn durable_record(
+    pub(super) fn durable_record(
         identity: &str,
         input: &GatewayChatCheckpointInput,
         seq: u64,

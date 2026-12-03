@@ -248,6 +248,9 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       // A role pick waits for the run to start: a refused role fails the send, so the draft,
       // its text and its pick come back for the user to change.
       waitForStart: sendOptions?.waitForStart || Boolean(roleId),
+      resume: roleId
+        ? () => api.chatCommand({ type: "chat.resume", message: "", clientRequestId })
+        : undefined,
       submit: async () => {
         await prepareChatRuntime("send", api, CHAT_RUNTIME_PREPARE_TIMEOUT_MS);
         return api.chatCommand({

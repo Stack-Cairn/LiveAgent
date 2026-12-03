@@ -111,7 +111,16 @@ func (m *Manager) dispatchFromAgent(expected *AgentSession, env *gatewayv2.Agent
 				if runID == "" {
 					runID = strings.TrimSpace(chatControl.GetRequestId())
 				}
-				m.failUnstartedChatCommand(agentID, runID, chatControl.GetErrorCode(), chatControl.GetMessage())
+				refusedRole := m.failUnstartedChatCommand(agentID, runID, chatControl.GetErrorCode(), chatControl.GetMessage())
+				if refusedRole && chatControl.GetState() == "role_refusal" && strings.TrimSpace(chatControl.GetConversationId()) == "" {
+					queued, err := session.TrySendToAgent(&gatewayv2.GatewayEnvelope{
+						RequestId: runID, Timestamp: time.Now().Unix(),
+						Payload: &gatewayv2.GatewayEnvelope_ChatCommand{ChatCommand: &gatewayv2.ChatCommandRequest{Type: "chat.refusal_ack"}},
+					})
+					if err != nil || !queued {
+						session.Close() // The desktop replays its durable refusal after reconnect.
+					}
+				}
 			}
 			return
 		}

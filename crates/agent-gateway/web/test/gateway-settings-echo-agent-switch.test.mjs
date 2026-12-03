@@ -92,7 +92,7 @@ async function harness(t, options = {}) {
       };
     },
     async getSettings() {
-      return structuredClone(agentSnapshots.get(agentState.id) ?? nextGetSettings);
+      return structuredClone(await (agentSnapshots.get(agentState.id) ?? nextGetSettings));
     },
     async updateSettings(payload) {
       updates.push(structuredClone(payload));
@@ -245,6 +245,52 @@ test("switching back to a previously edited agent applies that agent's settings"
   assert.equal(h.mode(), "autoEdit/false", "agent B's settings must be shown after switching back");
   await h.push(snapshot(withMode(editedB, "always", false), { [id]: { seq: 1 } }));
   assert.equal(h.mode(), "always/false", "agent B's live pushes must apply");
+});
+
+test("a legacy target cannot inherit roles or a pending role edit from the previous desktop", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = await harness(t);
+  const role = { id: "reviewer", name: "Reviewer", description: "", prompt: "", enabled: true };
+  const capable = snapshot(
+    settingsModule.normalizeSettings({ roles: [role], rolesRevision: 7, roleDispatch: true }),
+    {},
+  );
+  await h.push(capable);
+  await h.push({ theme: "dark" });
+  assert.deepEqual(h.settings.roles.map((entry) => entry.id), [role.id]);
+  assert.equal(h.settings.rolesRevision, 7);
+  assert.equal(h.settings.roleDispatch, true);
+
+  const editOnOriginalDesktop = h.state.current.setSettings;
+  await h.update((prev) => ({ ...prev, roles: [{ ...role, name: "Edited" }] }));
+  assert.equal(h.state.current.settingsSaveState.status, "saving");
+  const oldCalibration = deferred();
+  h.agentSnapshots.set("agent-a", oldCalibration.promise);
+  await h.tickAll();
+  assert.equal(h.state.current.settingsSaveState.status, "unconfirmed");
+
+  const legacyRead = deferred();
+  h.agentSnapshots.set("legacy", legacyRead.promise);
+  await h.switchAgent("legacy");
+  const assertLegacy = () => {
+    assert.deepEqual(h.settings.roles, []);
+    assert.equal(h.settings.rolesRevision, undefined);
+    assert.equal(h.settings.roleDispatch, undefined);
+    assert.equal(h.state.current.settingsSaveState.status, "saved");
+  };
+  assertLegacy();
+  const legacySnapshot = snapshot({ ...initial, theme: "light" });
+  delete legacySnapshot.roles;
+  delete legacySnapshot.rolesRevision;
+  delete legacySnapshot.roleDispatch;
+  await act(async () => legacyRead.resolve(legacySnapshot));
+  assertLegacy();
+  await act(async () => editOnOriginalDesktop((prev) => ({ ...prev, roles: [role] })));
+  assertLegacy();
+  assert.deepEqual(h.targets, ["agent-a"]);
+  await act(async () => oldCalibration.resolve(capable));
+  assertLegacy();
+  assert.equal(h.settings.theme, "light");
 });
 
 for (const failOldSave of [false, true]) {

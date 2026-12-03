@@ -38,6 +38,68 @@ test("composer start ignores foreign runs and resolves once on its own run", asy
   pipeline.handleRunSignal("c", "r", "req");assert.equal((await result).kind,"settled");pipeline.reset();
 });
 
+for (const terminal of ["started", "cancelled", "expired", "unknown"]) {
+  test(`role draft keeps its identity beyond 60s and reconnects before ${terminal}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const { pipeline } = fixture();
+    const draftAck = { ...accepted, conversationId: "" };
+    let sends = 0, resumes = 0;
+    const result = pipeline.submit({
+      conversationId: "draft", clientRequestId: "req", message: "role turn", waitForStart: true,
+      submit: async () => { sends++; return draftAck; },
+      resume: async () => {
+        resumes++;
+        if (terminal === "unknown") throw new Error("chat_command_unknown");
+        if (terminal !== "started") pipeline.handleCommandUpdate({ ...failed, conversationId: null, errorCode: terminal });
+        return terminal === "started" ? accepted : draftAck;
+      },
+    });
+    const { normalizeCommandUpdate } = loader.loadModule("src/lib/chat/stream/streamTypes.ts");
+    pipeline.handleCommandUpdate(normalizeCommandUpdate({ run_id: "r", client_request_id: "req", phase: "preparing" }));
+    await Promise.resolve();
+    t.mock.timers.tick(65_000);
+    assert.equal(pipeline.hasPending("draft"), true);
+    assert.equal(pipeline.resolveConversationId("draft"), "draft");
+    pipeline.resumePendingCommands();
+    await Promise.resolve();
+    if (terminal === "started") {
+      assert.equal(pipeline.hasPending("c"), true);
+      pipeline.handleRunSignal("c", "r", "req");
+    }
+    const outcome = await result;
+    assert.equal(outcome.kind, terminal === "started" ? "settled" : "failed");
+    if (terminal === "unknown") assert.equal(outcome.message, "chat_command_unknown");
+    else if (terminal !== "started") assert.equal(outcome.errorCode, terminal);
+    assert.deepEqual([sends, resumes], [1, 1]);
+    assert.equal(pipeline.pendingConversationIds().size, 0);
+  });
+}
+
+test("lost receipt and claim across a long disconnect only look up the original role request", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { pipeline } = fixture();
+  let sends = 0, lookups = 0, online = false;
+  const result = pipeline.submit({
+    conversationId: "draft", clientRequestId: "req", message: "role turn", waitForStart: true,
+    submit: async () => { sends++; throw new Error("Gateway WebSocket disconnected"); },
+    resume: async () => {
+      lookups++;
+      if (!online) throw new Error("Gateway WebSocket disconnected");
+      return accepted;
+    },
+  });
+  await Promise.resolve();
+  t.mock.timers.tick(90_000);
+  assert.equal(pipeline.hasPending("draft"), true);
+  online = true;
+  pipeline.resumePendingCommands();
+  await Promise.resolve();
+  pipeline.handleRunSignal("c", "r", "req");
+  assert.equal((await result).kind, "settled");
+  assert.equal(sends, 1);
+  assert.ok(lookups >= 2);
+});
+
 test("ordinary messages still return immediately and keep their optimistic echo", async () => {
   const f=fixture();assert.equal((await f.pipeline.submit({conversationId:"c",clientRequestId:"req",message:"ordinary",submit:async()=>accepted})).kind,"accepted");assert.equal(f.optimistic.length,1);f.pipeline.reset();
 });

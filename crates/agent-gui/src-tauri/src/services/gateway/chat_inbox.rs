@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tauri::Emitter;
 
-use crate::services::chat_run_ledger::{ChatRunLedger, ChatRunLedgerState};
+use crate::services::chat_run_ledger::{ChatRunLedger, ChatRunLedgerEntry, ChatRunLedgerState};
 
 use super::*;
 
@@ -14,6 +14,10 @@ pub(crate) struct RemoteChatInboxRecord {
     pub(crate) lease_owner: Option<String>,
     pub(crate) lease_expires_at: Option<Instant>,
     pub(crate) attempt: u32,
+    pub(crate) draft_conversation_id: Option<String>,
+    pub(crate) role_post: Option<String>,
+    pub(crate) role_draft_gateway_identity: Option<String>,
+    pub(crate) pending_refusal: Option<UnboundChatRefusal>,
     pub(crate) started: bool,
     pub(crate) last_error: Option<String>,
     pub(crate) created_at: Instant,
@@ -45,6 +49,7 @@ impl GatewayController {
     pub(crate) fn enqueue_remote_chat_request(
         &self,
         request: GatewayChatRequestEvent,
+        stored: Option<StoredRoleDraft>,
     ) -> Result<RemoteChatEnqueueOutcome, String> {
         let request_id = request.request_id.trim();
         if request_id.is_empty() {
@@ -63,13 +68,14 @@ impl GatewayController {
             .lock()
             .map_err(|_| "gateway remote chat inbox lock poisoned".to_string())?;
 
+        let issuer = stored.as_ref().map(|draft| draft.identity.clone());
         let existing_request_id = if inbox.contains_key(&request_id) {
             Some(request_id.clone())
         } else if client_request_id.is_empty() {
             None
         } else {
             inbox.iter().find_map(|(candidate_request_id, record)| {
-                if record.request.client_request_id.trim() == client_request_id {
+                if record.role_draft_gateway_identity == issuer && record.request.client_request_id.trim() == client_request_id {
                     Some(candidate_request_id.clone())
                 } else {
                     None
@@ -82,6 +88,9 @@ impl GatewayController {
             let record = inbox
                 .get_mut(&existing_request_id)
                 .ok_or_else(|| "remote chat request disappeared while enqueueing".to_string())?;
+            if record.role_draft_gateway_identity != issuer {
+                return Err("chat request ID belongs to another Gateway".into());
+            }
             Self::merge_duplicate_remote_chat_request(record, request, now);
             return Ok(RemoteChatEnqueueOutcome {
                 request_id: existing_request_id,
@@ -101,6 +110,10 @@ impl GatewayController {
                 lease_owner: None,
                 lease_expires_at: None,
                 attempt: 0,
+                draft_conversation_id: stored.as_ref().map(|draft| draft.conversation_id.clone()),
+                role_post: stored.and_then(|draft| draft.post),
+                role_draft_gateway_identity: issuer,
+                pending_refusal: None,
                 started: false,
                 last_error: None,
                 created_at: now,
@@ -271,6 +284,7 @@ impl GatewayController {
             .unwrap_or(GATEWAY_CHAT_LEASE_MS)
             .clamp(1_000, 120_000);
         let now = Instant::now();
+        let identity = self.chat_ingress_identity().ok();
         let claimed = {
             let mut inbox = self
                 .remote_chat_inbox
@@ -279,6 +293,7 @@ impl GatewayController {
             let mut selected_request_id: Option<String> = None;
             let mut selected_created_at: Option<Instant> = None;
             for (request_id, record) in inbox.iter() {
+                if !Self::role_draft_matches_issuer(record, identity.as_deref()) { continue; }
                 let state = record.state.trim();
                 let lease_expired = record
                     .lease_expires_at
@@ -303,7 +318,14 @@ impl GatewayController {
                     record.lease_expires_at = Some(now + Duration::from_millis(lease_ms));
                     record.attempt = record.attempt.saturating_add(1);
                     record.updated_at = now;
+                    if Self::is_unbound_role_draft(record) {
+                        record
+                            .draft_conversation_id
+                            .get_or_insert_with(|| uuid::Uuid::new_v4().to_string());
+                    }
                     GatewayChatClaimedRequest {
+                        draft_conversation_id: record.draft_conversation_id.clone(),
+                        role_post: record.role_post.clone(),
                         request_id: record.request.request_id.clone(),
                         client_request_id: record.request.client_request_id.clone(),
                         conversation_id: record.request.conversation_id.clone(),
@@ -344,6 +366,9 @@ impl GatewayController {
             let record = inbox
                 .get_mut(&request_id)
                 .ok_or_else(|| "remote chat request lease is no longer active".to_string())?;
+            if !Self::role_draft_matches_issuer(record, self.chat_ingress_identity().ok().as_deref()) {
+                return Err("waiting for the original role draft Gateway".into());
+            }
             let queued_in_gui = record.state.trim() == "queued_in_gui" && !record.started;
             if !queued_in_gui
                 && !Self::remote_chat_record_has_current_lease(record, &worker_id, now)
@@ -480,6 +505,42 @@ impl GatewayController {
         Ok(())
     }
 
+    fn stage_role_refusal(record: &mut RemoteChatInboxRecord, refusal: UnboundChatRefusal) {
+        // Stop the poller from claiming this request while the journal write is pending.
+        record.state = "refusing".into();
+        record.lease_owner = None;
+        record.lease_expires_at = None;
+        record.pending_refusal = Some(refusal);
+    }
+
+    async fn publish_role_refusal(
+        &self,
+        identity: String,
+        refusal: UnboundChatRefusal,
+    ) -> Result<(), String> {
+        self.chat_ingress
+            .store_refusal(identity.clone(), refusal.clone())
+            .await?;
+        self.remove_remote_chat_request(&refusal.run_id)?;
+        if self.chat_ingress_identity().ok().as_ref() == Some(&identity) {
+            self.send_role_refusal(&identity, refusal).await?;
+        }
+        Ok(())
+    }
+
+    async fn send_role_refusal(&self, issuer: &str, refusal: UnboundChatRefusal) -> Result<(), String> {
+        let sender = self.current_outbound_sender()?;
+        if sender.chat_identity.as_deref() != Some(issuer) { return Err("waiting for the issuing Gateway".into()); }
+        send_agent_envelope_to(sender, build_gateway_chat_control_event_envelope(
+            refusal.run_id,
+            String::new(),
+            "role_refusal",
+            refusal.error_code,
+            refusal.message,
+        ))
+        .await
+    }
+
     pub async fn fail_chat_request(
         &self,
         request_id: String,
@@ -491,7 +552,8 @@ impl GatewayController {
     ) -> Result<(), String> {
         let request_id = request_id.trim().to_string();
         let worker_id = worker_id.trim().to_string();
-        let conversation_id = conversation_id.unwrap_or_default();
+        let mut conversation_id = conversation_id.unwrap_or_default();
+        let mut refusal_identity = None;
         // None: inbox record already gone; Some(true): accepted; Some(false): rejected.
         let inbox_outcome = {
             let mut inbox = self
@@ -507,12 +569,20 @@ impl GatewayController {
                     {
                         Some(false)
                     } else {
+                        if terminal && Self::is_unbound_role_draft(record) {
+                            refusal_identity = record.role_draft_gateway_identity.clone();
+                            conversation_id.clear();
+                        }
                         record.state = if terminal { "failed" } else { "queued" }.to_string();
                         record.lease_owner = None;
                         record.lease_expires_at = None;
                         record.last_error = Some(message.clone());
                         record.updated_at = Instant::now();
-                        if terminal {
+                        if refusal_identity.is_some() {
+                            Self::stage_role_refusal(record, UnboundChatRefusal {
+                                run_id: request_id.clone(), error_code: error_code.clone(), message: message.clone(),
+                            });
+                        } else if terminal {
                             inbox.remove(&request_id);
                         }
                         Some(true)
@@ -532,6 +602,11 @@ impl GatewayController {
             }
         }
         if terminal {
+            if let Some(identity) = refusal_identity {
+                return self.publish_role_refusal(identity, UnboundChatRefusal {
+                    run_id: request_id, error_code, message,
+                }).await;
+            }
             self.ledger_mark_run_terminal(
                 &request_id,
                 &conversation_id,
@@ -588,31 +663,128 @@ impl GatewayController {
         Ok(())
     }
 
-    pub fn heartbeat_chat_request(
+    pub(crate) fn role_draft_matches_issuer(record: &RemoteChatInboxRecord, identity: Option<&str>) -> bool {
+        record.role_draft_gateway_identity.as_deref().is_none_or(|issuer| Some(issuer) == identity)
+    }
+
+    pub(super) fn role_run_issuer(&self, run_id: &str) -> Result<Option<String>, String> {
+        let issuer = self.remote_chat_inbox.lock().map_err(|_| "gateway inbox lock poisoned")?
+            .get(run_id).and_then(|record| record.role_draft_gateway_identity.clone());
+        if issuer.is_some() { return Ok(issuer); }
+        self.with_chat_run_ledger(|ledger| ledger.get(run_id).and_then(|entry| entry.gateway_identity.clone()))
+    }
+
+    pub(super) fn chat_identity_for_run(&self, run_id: &str) -> Result<String, String> {
+        match self.role_run_issuer(run_id)? {
+            Some(identity) => Ok(identity),
+            None => self.chat_ingress_identity(),
+        }
+    }
+
+    fn is_unbound_role_draft(record: &RemoteChatInboxRecord) -> bool {
+        !record.started
+            && record.request.conversation_id.trim().is_empty()
+            && !record.request.role_id.trim().is_empty()
+    }
+
+    pub(crate) fn renew_chat_request_lease(
+        record: &mut RemoteChatInboxRecord,
+        worker_id: &str,
+        now: Instant,
+    ) -> bool {
+        if !Self::remote_chat_record_is_owned_by_worker(record, worker_id) {
+            return false;
+        }
+        let lease_ms = Self::remote_chat_record_lease_ms(record);
+        record.lease_expires_at = Some(now + Duration::from_millis(lease_ms));
+        record.updated_at = now;
+        record.state == "claimed" && Self::is_unbound_role_draft(record)
+    }
+
+    pub(crate) fn finish_role_post_write(
+        record: &mut RemoteChatInboxRecord, worker_id: &str, attempt: u32, post: String,
+        result: Result<Vec<StoredRoleDraft>, String>,
+    ) -> Result<(), String> {
+        if record.state != "recording_post" || record.attempt != attempt
+            || record.lease_owner.as_deref() != Some(worker_id) {
+            return Err("role draft owner changed during journal write".into());
+        }
+        record.state = "claimed".into();
+        result?;
+        record.role_post = Some(post);
+        Ok(())
+    }
+
+    pub async fn heartbeat_chat_request(
         &self,
         request_id: String,
         worker_id: String,
+        require_current_lease: bool,
+        role_post: Option<String>,
     ) -> Result<(), String> {
         let request_id = request_id.trim();
         let worker_id = worker_id.trim();
         if request_id.is_empty() || worker_id.is_empty() {
-            return Ok(());
+            return if require_current_lease {
+                Err("request_id and worker_id are required".to_string())
+            } else {
+                Ok(())
+            };
         }
-        {
+        if let Some(post) = role_post {
+            let identity = self.chat_ingress_identity()?;
+            let attempt = {
+                let mut inbox = self.remote_chat_inbox.lock().map_err(|_| "gateway inbox lock poisoned".to_string())?;
+                let record = inbox.get_mut(request_id).ok_or("missing gateway role draft")?;
+                if !Self::remote_chat_record_has_current_lease(record, worker_id, Instant::now())
+                    || record.role_draft_gateway_identity.as_ref() != Some(&identity)
+                    || record.state != "claimed"
+                    || !Self::is_unbound_role_draft(record)
+                    || record.role_post.as_ref().is_some_and(|saved| saved != &post)
+                {
+                    return Err("gateway role draft submission no longer owns this request".to_string());
+                }
+                record.state = "recording_post".into();
+                record.attempt
+            };
+            let result = self.chat_ingress.role_drafts(identity.clone(), RoleDraftOperation::RecordPost {
+                run_id: request_id.to_string(), post: post.clone(),
+            }).await;
+            let mut inbox = self.remote_chat_inbox.lock().map_err(|_| "gateway inbox lock poisoned".to_string())?;
+            let record = inbox.get_mut(request_id).ok_or("missing gateway role draft")?;
+            if record.role_draft_gateway_identity.as_ref() != Some(&identity) {
+                return Err("role draft issuer changed during journal write".into());
+            }
+            Self::finish_role_post_write(record, worker_id, attempt, post, result)?;
+        }
+        let identity = self.chat_ingress_identity().ok();
+        let renew_unbound_claim = {
             let mut inbox = self
                 .remote_chat_inbox
                 .lock()
                 .map_err(|_| "gateway remote chat inbox lock poisoned".to_string())?;
-            if let Some(record) = inbox.get_mut(request_id) {
-                if record.lease_owner.as_deref() == Some(worker_id) {
-                    let lease_ms = Self::remote_chat_record_lease_ms(record);
-                    record.lease_expires_at =
-                        Some(Instant::now() + Duration::from_millis(lease_ms));
-                    record.updated_at = Instant::now();
-                }
+            let now = Instant::now();
+            let record = inbox.get_mut(request_id);
+            if record.as_deref().is_some_and(|r| !Self::role_draft_matches_issuer(r, identity.as_deref())) {
+                return Err("waiting for the original role draft Gateway".into());
             }
+            if require_current_lease
+                && !record.as_deref().is_some_and(|record| {
+                    Self::remote_chat_record_has_current_lease(record, worker_id, now)
+                })
+            {
+                return Err("remote chat request lease is no longer active".to_string());
+            }
+            record.is_some_and(|record| Self::renew_chat_request_lease(record, worker_id, now))
+        };
+        self.ledger_touch_run(request_id, "")?;
+        // A role-picked draft can still be creating its session. Renew desktop ownership
+        // without a conversation ID, so the Gateway keeps waiting for backend acceptance.
+        if renew_unbound_claim {
+            self.send_gateway_chat_control_event(request_id.to_string(), String::new(), "claimed")
+                .await?;
         }
-        self.ledger_touch_run(request_id, "")
+        Ok(())
     }
 
     pub async fn publish_chat_runtime_status(
@@ -711,7 +883,12 @@ impl GatewayController {
         visible: bool,
         active_run_count: u32,
     ) -> Result<(), String> {
-        let (active_reports, finished_reports) = {
+        let sender = match self.current_outbound_sender() {
+            Ok(sender) => sender,
+            Err(error) => return ignore_gateway_outbound_offline(Err(error)),
+        };
+        let matches_issuer = |entry: &ChatRunLedgerEntry| entry.gateway_identity.as_ref().is_none_or(|issuer| Some(issuer) == sender.chat_identity.as_ref());
+        let (mut active_reports, mut finished_reports) = {
             let (now, _now_ms) = chat_run_ledger_now();
             let ledger = self
                 .chat_run_ledger
@@ -719,6 +896,8 @@ impl GatewayController {
                 .map_err(|_| "gateway chat run ledger lock poisoned".to_string())?;
             (ledger.active_reports(now), ledger.recent_terminal_reports())
         };
+        active_reports.retain(matches_issuer);
+        finished_reports.retain(matches_issuer);
         let active_run_count =
             active_run_count.max(u32::try_from(active_reports.len()).unwrap_or(u32::MAX));
         let envelope = build_gateway_runtime_status_envelope(
@@ -735,7 +914,7 @@ impl GatewayController {
                 .map(chat_run_report_from_entry)
                 .collect(),
         );
-        ignore_gateway_outbound_offline(self.send_agent_envelope(envelope).await)
+        ignore_gateway_outbound_offline(send_agent_envelope_to(sender, envelope).await)
     }
 
     pub fn release_chat_request_lease(
@@ -750,7 +929,10 @@ impl GatewayController {
             .lock()
             .map_err(|_| "gateway remote chat inbox lock poisoned".to_string())?;
         if let Some(record) = inbox.get_mut(request_id) {
-            if record.lease_owner.as_deref() == Some(worker_id) && !record.started {
+            if record.lease_owner.as_deref() == Some(worker_id) && record.state == "recording_post" {
+                // Stop this caller before POST while allowing the journal result to populate the inbox.
+                record.lease_expires_at = Some(Instant::now());
+            } else if record.lease_owner.as_deref() == Some(worker_id) && !record.started {
                 record.state = "queued".to_string();
                 record.lease_owner = None;
                 record.lease_expires_at = None;
@@ -762,6 +944,7 @@ impl GatewayController {
 
     pub(crate) async fn expire_remote_chat_leases(&self) -> Result<(), String> {
         let mut failed: Vec<(String, String)> = Vec::new();
+        let mut refusals = Vec::new();
         let mut wake = false;
         {
             let mut inbox = self
@@ -770,11 +953,22 @@ impl GatewayController {
                 .map_err(|_| "gateway remote chat inbox lock poisoned".to_string())?;
             let now = Instant::now();
             for record in inbox.values_mut() {
+                if let (Some(identity), Some(refusal)) = (&record.role_draft_gateway_identity, &record.pending_refusal) {
+                    refusals.push((identity.clone(), refusal.clone()));
+                    continue;
+                }
+                // The journal actor owns this short transition until its write settles.
+                if record.state == "recording_post" { continue; }
                 let Some(expires_at) = record.lease_expires_at else {
                     continue;
                 };
                 if now < expires_at {
                     continue;
+                }
+                if record.started && record.role_post.is_some() {
+                    // The original backend run may outlive its renderer. Reclaim by receipt.
+                    record.started = false;
+                    record.request.conversation_id.clear();
                 }
                 if record.started {
                     record.state = "failed".to_string();
@@ -792,6 +986,11 @@ impl GatewayController {
             }
             for (request_id, _) in &failed {
                 inbox.remove(request_id);
+            }
+        }
+        for (identity, refusal) in refusals {
+            if let Err(error) = self.publish_role_refusal(identity, refusal).await {
+                eprintln!("retry unbound chat refusal failed: {error}");
             }
         }
         if wake {
@@ -829,8 +1028,10 @@ impl GatewayController {
         conversation_id: &str,
     ) -> Result<(), String> {
         let (now, now_ms) = chat_run_ledger_now();
+        let issuer = self.role_run_issuer(run_id)?;
         self.with_chat_run_ledger(|ledger| {
             ledger.mark_running(run_id, conversation_id, now, now_ms);
+            if let Some(issuer) = issuer { ledger.bind_gateway_identity(run_id, issuer); }
         })
     }
 
@@ -957,6 +1158,16 @@ impl GatewayController {
                 );
             }
             tokio::task::yield_now().await;
+        }
+        // A local send may have been buffered when the connection dropped. Only the
+        // issuing Gateway's explicit refusal ACK retires a rejected draft.
+        let identity = self.connected_chat_identity()?;
+        for draft in self.chat_ingress.role_drafts(identity.clone(), RoleDraftOperation::Restore).await? {
+            let request = serde_json::from_str(&draft.request_json).map_err(|e| format!("decode stored role draft: {e}"))?;
+            self.enqueue_remote_chat_request(request, Some(draft))?;
+        }
+        for refusal in self.chat_ingress.pending_refusals(identity.clone()).await? {
+            self.send_role_refusal(&identity, refusal).await?;
         }
         Ok(())
     }

@@ -206,6 +206,7 @@ export function RolesPage(props: {
           icon={<IdCard className="size-5" />}
           title={t("settings.navRoles")}
           subtitle={supported ? t("rolesPage.subtitle") : undefined}
+          wrapSubtitle
           actions={
             supported ? (
               <>

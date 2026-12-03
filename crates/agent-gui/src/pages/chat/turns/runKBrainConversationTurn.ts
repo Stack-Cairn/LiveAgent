@@ -412,9 +412,12 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
       liveUsage = undefined;
       let accepted = false;
       const assistant = await runKBrainTurn({
+        verifyRunLease: gatewayBridgeEvents.verifyRunLease,
+        persistRoleDraftPost: round === 1 ? gatewayBridgeEvents.persistRoleDraftPost : undefined,
         onAccepted: () => {
           accepted = true;
           acceptInput();
+          gatewayBridgeEvents.onRunAccepted?.();
         },
         locale: params.locale,
         conversationId: params.conversationId,
@@ -638,8 +641,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
           }
         },
       }).catch(async (error: unknown) => {
-        // Stop can arrive before the acceptance response. The transport recovers
-        // and cancels that run, then throws; it still committed authoritative input.
+        // A stop can recover and cancel an accepted run before the transport throws.
         if (accepted) {
           try {
             const history = await getKBrainHistoryWindow(params.conversationId);
@@ -763,6 +765,8 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
       break;
     }
   } finally {
+    // Rejected remote drafts remain in the browser, including failures during staging.
+    if (gatewayBridgeEvents.onRunAccepted) acceptInput();
     if (goalInvolved) {
       void settleGoalAfterTurn({
         client: createKBrainClient(),

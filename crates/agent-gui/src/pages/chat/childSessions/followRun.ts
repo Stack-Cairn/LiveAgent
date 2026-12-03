@@ -15,7 +15,7 @@ export type FollowRunHost = {
   /** Loads the conversation's latest history into the runtime cache without showing it. */
   load: (conversationId: string) => Promise<string>;
   /** Runs the follow-only turn; resolves when it ended. */
-  follow: (conversationId: string, clientRequestId: string) => Promise<unknown>;
+  follow: (conversationId: string, clientRequestId: string) => Promise<boolean>;
   /**
    * Whether K-brain is running this request in the session right now (its summary's
    * active_run). Not a run lookup: K-brain answers that for ended runs too, and attaching to one
@@ -71,14 +71,14 @@ export async function followKBrainRun(
   try {
     const active = await (target.runIsActive ?? kbrainRunIsActive)(sessionId, clientRequestId);
     if (!active) {
-      remember(key);
       await target.load(conversationId);
+      remember(key);
       return "ended";
     }
     const loaded = await target.load(conversationId);
     if (target.isRunning(loaded)) return "busy";
+    if (!(await target.follow(loaded, clientRequestId))) return "failed";
     remember(key);
-    await target.follow(loaded, clientRequestId);
     return "followed";
   } catch (error) {
     console.warn("following a K-brain run failed", error);

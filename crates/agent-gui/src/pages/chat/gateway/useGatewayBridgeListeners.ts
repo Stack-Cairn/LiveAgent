@@ -1,14 +1,15 @@
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import { type Event, listen } from "@liveagent/app/shims/tauriEvent";
 import type { ClarifyMessage } from "@liveagent/ui/components/chat/clarify/clarifyTypes";
+import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import { normalizeConversationMentionReferences } from "@liveagent/ui/lib/chat/mentionReferences";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import { useEffect, useRef } from "react";
 import type { HistoryMessageRef } from "../../../lib/chat/conversation/conversationState";
 import { isKBrainBackendEnabled, isTauriHost } from "../../../lib/host";
-import { createKBrainClient } from "../../../lib/kbrain/client";
+import { createKBrainClient, type RoleDraftPost, roleDraftConnection } from "../../../lib/kbrain/client";
 import { publishGoalState } from "../../../lib/kbrain/goalStore";
-import { getKBrainSessionId } from "../../../lib/kbrain/mapping";
+import { getKBrainSessionId, setKBrainSessionId } from "../../../lib/kbrain/mapping";
 import { SESSION_ROLE_UNAVAILABLE } from "../../../lib/kbrain/sessionRoles";
 import { type ChatRuntimeControls, normalizeChatRuntimeControls } from "../../../lib/settings";
 import { createTextComposerDraft } from "../composer/composerDraftText";
@@ -183,6 +184,8 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
   useEffect(() => {
     if (isKBrainBackendEnabled() && !isTauriHost()) return;
     let disposed = false;
+    const recoveryLifetime = new AbortController();
+    const cancelRecoveredRuns = new Map<string, () => Promise<void>>();
     let unlistenChatRequestReady: (() => void) | null = null;
     let unlistenChatRuntimeWake: (() => void) | null = null;
     let unlistenChatCancel: (() => void) | null = null;
@@ -382,6 +385,56 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
       return true;
     };
 
+    const recoverRoleDraft = async (claimed: GatewayChatClaimedRequest, post: RoleDraftPost) => {
+      const runId = claimed.requestId;
+      const conversationId = claimed.draftConversationId;
+      if (!conversationId || !post.clientRequestId || (claimed.clientRequestId && post.clientRequestId !== claimed.clientRequestId)) {
+        throw new Error("Stored role draft identity mismatch");
+      }
+      const connection = roleDraftConnection(post);
+      const client = createKBrainClient(connection);
+      const signal = recoveryLifetime.signal;
+      const verifyLease = () => invoke<void>("gateway_chat_heartbeat", {
+        request_id: runId, worker_id: workerId, require_current_lease: true,
+      });
+      const receipt = await client.reconcileRoleDraftPost(post, verifyLease, signal);
+      await verifyLease();
+      setKBrainSessionId(conversationId, post.sessionId, connection.baseUrl);
+      // Keep the durable command claimable on renderer loss until the terminal checkpoint exists.
+      await invoke("gateway_chat_mark_local_started", { request_id: runId, conversation_id: conversationId });
+      cancelRecoveredRuns.set(runId, () => client.cancelRun(post.sessionId, receipt.run_id));
+      const end = new AbortController();
+      const terminal: { state?: "completed" | "failed" | "cancelled"; error?: string } = {};
+      try {
+        await client.subscribe(post.sessionId, receipt.accepted_seq, {
+          onEvent(event) {
+            if (event.run_id !== receipt.run_id) return;
+            if (event.type === "run.completed") terminal.state = "completed";
+            if (event.type === "run.cancelled") terminal.state = "cancelled";
+            if (event.type === "run.failed") {
+              terminal.state = "failed";
+              terminal.error = (event.payload as { error?: string } | null)?.error;
+            }
+            if (terminal.state) end.abort();
+          },
+        }, AbortSignal.any([signal, end.signal]));
+      } catch (error) {
+        if (!terminal.state) throw error;
+      } finally {
+        cancelRecoveredRuns.delete(runId);
+      }
+      if (!terminal.state || signal.aborted) return;
+      await verifyLease();
+      const checkpoint = await invoke<{ durablyPersisted: boolean }>("gateway_commit_chat_checkpoint", {
+        input: { runId, conversationId, entriesJson: "[]", revision: 1, kind: "terminal", state: terminal.state,
+          errorCode: terminal.state === "failed" ? "provider_error" : "", errorMessage: terminal.error ?? "",
+          contentComplete: false, historyRequired: true },
+      });
+      if (checkpoint.durablyPersisted) {
+        await invoke("gateway_chat_complete", { request_id: runId, conversation_id: conversationId, worker_id: workerId });
+      }
+    };
+
     const handleGatewayChatRequest = async (claimed: GatewayChatClaimedRequest) => {
       const payload = claimed.request;
       const requestId = payload.requestId.trim();
@@ -393,6 +446,8 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
       let resolvedConversationId = targetConversationId;
       let gatewayBridgeRequest: ActiveGatewayBridgeRequest | null = null;
       let claimedRequest = false;
+      const pickedRoleDraft = Boolean(payload.roleId?.trim() && !targetConversationId);
+      let started = false;
 
       if (!requestId) {
         return;
@@ -476,6 +531,29 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           });
           return;
         }
+        if (pickedRoleDraft && claimed.rolePost) {
+          try {
+            await recoverRoleDraft(claimed, JSON.parse(claimed.rolePost) as RoleDraftPost);
+          } catch (error) {
+            const refusal = error as {
+              roleDraftRefused?: boolean;
+              errorCode?: string;
+              status?: number;
+            } | null;
+            if (refusal?.roleDraftRefused) {
+              // The busy conflict is the only 409 the client marks as a definitive refusal.
+              const code =
+                refusal.errorCode === SESSION_ROLE_UNAVAILABLE
+                  ? SESSION_ROLE_UNAVAILABLE
+                  : refusal.status === 409
+                    ? "conversation_busy"
+                    : "desktop_runtime_rejected";
+              failClaimedRequest(requestId, "", code, asErrorMessage(error, "Role draft rejected"));
+            }
+            // A transport failure or unavailable backend leaves the saved command for the next claim.
+          }
+          return;
+        }
         const baseMessageRef =
           payload.rebased === true
             ? normalizeGatewayBaseMessageRef(payload.baseMessageRef)
@@ -520,6 +598,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
             targetConversationId,
             {
               rebased: payload.rebased === true,
+              ...(pickedRoleDraft ? { draftConversationId: claimed.draftConversationId } : {}),
             },
           );
 
@@ -549,6 +628,11 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
               queuePolicy,
             ))
         ) {
+          if (pickedRoleDraft) {
+            // There is no bound conversation whose queue can own this pick.
+            rejectBusyCommand();
+            return;
+          }
           await markQueuedInGui(claimed, runningRequest?.conversationId || resolvedConversationId);
           return;
         }
@@ -600,6 +684,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           return;
         }
         const markRuntimeStarted = async () => {
+          started = true;
           await invoke("gateway_chat_mark_started", {
             request_id: requestId,
             conversation_id: resolvedConversationId,
@@ -625,12 +710,17 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           ...(composerCommand ? { composerCommand } : {}),
           gatewayBridgeRequestOverride: gatewayBridgeRequest,
           editResendBaseMessageRef,
-          beforeRuntimeStart: markRuntimeStarted,
-          afterInitialHistoryPersist: markRuntimeStarted,
+          ...(pickedRoleDraft
+            ? { afterRunAccepted: markRuntimeStarted }
+            : {
+                beforeRuntimeStart: markRuntimeStarted,
+                afterInitialHistoryPersist: markRuntimeStarted,
+              }),
         });
-        if (!accepted) {
+        if (!accepted || (pickedRoleDraft && !started)) {
           // Report the send path's own reason (model/provider config and the
           // like); the generic text is only for refusals that gave none.
+          if (gatewayBridgeRequest.awaitingRoleReceipt) return;
           const rejection = gatewayBridgeRequest.rejection;
           failClaimedRequest(
             requestId,
@@ -646,6 +736,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           worker_id: workerId,
         });
       } catch (error) {
+        if (gatewayBridgeRequest?.awaitingRoleReceipt) return;
         const rawMessage = asErrorMessage(
           error,
           "Failed to execute the remote gateway chat request.",
@@ -661,6 +752,9 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
           message,
         );
       } finally {
+        if (pickedRoleDraft && !started && gatewayBridgeRequest) {
+          setPendingRole(resolvedConversationId, null);
+        }
         stopHeartbeat(requestId);
         if (claimedRequest) {
           releaseGatewayBridgeRequestClaim(
@@ -797,6 +891,11 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
 
     void listen<GatewayChatCancelEvent>("gateway:chat-cancel", (event) => {
       const requestId = event.payload.requestId.trim();
+      const cancelRecovered = cancelRecoveredRuns.get(requestId);
+      if (cancelRecovered) {
+        void cancelRecovered().catch((error) => console.warn("Cancel recovered role run failed", error));
+        return;
+      }
       const explicitConversationId = event.payload.conversationId.trim();
       const activeRequest = getActiveGatewayBridgeRequestByRequestId(requestId);
       const conversationId = activeRequest?.conversationId ?? explicitConversationId;
@@ -919,6 +1018,7 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
 
     return () => {
       disposed = true;
+      recoveryLifetime.abort();
       window.clearInterval(idlePollId);
       window.clearInterval(runtimeHeartbeatId);
       window.removeEventListener("online", handleNetworkOnline);

@@ -348,8 +348,9 @@ export class GatewayWebSocketRpcClient extends GatewayWebSocketTransport {
     // a second desktop run. Rebuilding here could generate a different id for
     // callers that omitted one and would defeat that guarantee.
     const payload = buildChatCommandPayload(input);
+    let command = payload;
     const request = () =>
-      this.request<RawChatCommandResponse>("chat.command", payload, {
+      this.request<RawChatCommandResponse>("chat.command", command, {
         timeoutMs: CHAT_COMMAND_ACK_TIMEOUT_MS,
       });
     let response: RawChatCommandResponse;
@@ -377,6 +378,8 @@ export class GatewayWebSocketRpcClient extends GatewayWebSocketTransport {
         // attempt follows it so the retry actually reaches the wire.
         await this.ensureConnected();
       }
+      // Recovery only looks up a fresh role draft: its first receipt may have been lost.
+      if (input.roleId && !input.conversationId) command = { ...payload, type: "chat.resume" };
       response = await request();
     }
     const runId = String(response.run_id ?? "").trim();

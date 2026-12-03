@@ -1,5 +1,3 @@
-import { invoke } from "@liveagent/app/shims/tauriCore";
-
 export type RuntimePlatform = "windows" | "macos" | "linux";
 
 type RuntimePlatformResponse = {
@@ -29,6 +27,7 @@ export function runtimePlatformLabel(platform: RuntimePlatform) {
 
 export async function resolveRuntimePlatform(): Promise<RuntimePlatform> {
   try {
+    const { invoke } = await import("@liveagent/app/shims/tauriCore");
     const response = await invoke<RuntimePlatformResponse>("app_runtime_platform");
     return normalizeRuntimePlatform(response?.platform) ?? inferRuntimePlatform();
   } catch {
