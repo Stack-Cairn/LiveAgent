@@ -167,3 +167,84 @@ func TestRelayHistorySyncRetriesTransientCapabilityFailure(t *testing.T) {
 		t.Fatalf("health calls = %d", healthCalls.Load())
 	}
 }
+
+func TestRelayHistorySyncCarriesChildSessionRelation(t *testing.T) {
+	const snapshotID = "cccccccccccccccccccccccccccccccccccccccccccccccc"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case req.URL.Path == "/v1/health":
+			fmt.Fprint(w, `{"status":"ok","version":"kbrain.agent.v1","capabilities":{"session_changes":2,"child_sessions":1}}`)
+		case req.Method == http.MethodPost && req.URL.Path == "/v1/sessions/snapshots":
+			fmt.Fprint(w, `{"epoch":"epoch","revision":"0","snapshot_id":"`+snapshotID+`","expires_in_seconds":60,"total_count":3,"workdirs":[]}`)
+		case req.Method == http.MethodGet && req.URL.Path == "/v1/sessions/snapshots/"+snapshotID:
+			fmt.Fprint(w, `{"epoch":"epoch","revision":"0","snapshot_id":"`+snapshotID+`","total_count":3,"sessions":[`+
+				`{"id":"parent-session","title":"Parent","cwd":"/w","model":{"provider":"p","model":"m"},"created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:00Z","message_count":1},`+
+				`{"id":"child-session","title":"Child","cwd":"/w","model":{"provider":"p","model":"m"},"created_at":"2026-12-01T00:00:01Z","updated_at":"2026-12-01T00:00:01Z","message_count":1,"parent_session_id":"parent-session","origin":"user","depth":1},`+
+				`{"id":"grandchild-session","title":"Grandchild","cwd":"/w","model":{"provider":"p","model":"m"},"created_at":"2026-12-01T00:00:02Z","updated_at":"2026-12-01T00:00:02Z","message_count":1,"parent_session_id":"child-session","origin":"model","depth":2}`+
+				`],"next_offset":null}`)
+		case req.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case req.URL.Path == "/v1/sessions/changes":
+			fmt.Fprint(w, `{"epoch":"epoch","head_revision":"0","min_since":"0","next_since":"0","reset":false,"more":false,"changes":[]}`)
+		default:
+			http.NotFound(w, req)
+		}
+	}))
+	defer server.Close()
+	client, err := New(server.URL, "", server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay, err := NewRelay(client, "target", ModelRef{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	// The parent was started from the browser, so the browser knows it by its own id.
+	relay.mu.Lock()
+	relay.sessions["browser-parent"] = "parent-session"
+	relay.mu.Unlock()
+	snapshots := make(chan *gatewayv2.HistorySyncSnapshot, 1)
+	if err := relay.StartHistorySync(Callbacks{OnHistorySnapshot: func(value *gatewayv2.HistorySyncSnapshot) { snapshots <- value }}); err != nil {
+		t.Fatal(err)
+	}
+	var snapshot *gatewayv2.HistorySyncSnapshot
+	select {
+	case snapshot = <-snapshots:
+	case <-time.After(3 * time.Second):
+		t.Fatal("snapshot not delivered")
+	}
+	byID := map[string]*gatewayv2.ConversationSummary{}
+	for _, conversation := range snapshot.GetConversations() {
+		byID[conversation.GetId()] = conversation
+	}
+	parent := byID["browser-parent"]
+	if parent == nil || parent.GetParentId() != "" || parent.GetOrigin() != "" || parent.GetDepth() != 0 {
+		t.Fatalf("parent = %#v", parent)
+	}
+	child := byID["child-session"]
+	if child == nil || child.GetParentId() != "browser-parent" || child.GetOrigin() != "user" || child.GetDepth() != 1 {
+		t.Fatalf("child = %#v", child)
+	}
+	// Without a browser alias the backend id is the conversation id, for the row and its parent.
+	grandchild := byID["grandchild-session"]
+	if grandchild == nil || grandchild.GetParentId() != "child-session" || grandchild.GetOrigin() != "model" || grandchild.GetDepth() != 2 {
+		t.Fatalf("grandchild = %#v", grandchild)
+	}
+}
+
+func TestArchivedSummaryJSONCarriesChildSessionRelation(t *testing.T) {
+	relay := &Relay{sessions: map[string]string{"browser-parent": "parent-session"}}
+	session := Session{ID: "child-session", Title: "Child", ParentSessionID: "parent-session", Origin: "user", Depth: 1}
+	relay.mu.Lock()
+	got := archivedSummaryJSON(relay.historySummaryLocked(relay.historyConversationIDLocked(session.ID), session))
+	relay.mu.Unlock()
+	if got["id"] != "child-session" || got["parent_id"] != "browser-parent" || got["origin"] != "user" || got["depth"] != int32(1) {
+		t.Fatalf("archived summary = %#v", got)
+	}
+	top := archivedSummaryJSON(sessionSummary("top", Session{ID: "top"}))
+	if top["parent_id"] != "" || top["origin"] != "" || top["depth"] != int32(0) {
+		t.Fatalf("top-level archived summary = %#v", top)
+	}
+}

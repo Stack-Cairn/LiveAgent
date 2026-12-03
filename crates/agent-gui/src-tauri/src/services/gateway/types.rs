@@ -18,7 +18,7 @@ pub struct GatewayStatusSnapshot {
     pub protocol: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewaySelectedModelEvent {
     pub custom_provider_id: String,
@@ -26,7 +26,7 @@ pub struct GatewaySelectedModelEvent {
     pub provider_type: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatRuntimeControlsEvent {
     pub thinking_enabled: bool,
@@ -35,7 +35,7 @@ pub struct GatewayChatRuntimeControlsEvent {
     pub plan_mode_enabled: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayUploadedFileEvent {
     pub relative_path: String,
@@ -45,7 +45,7 @@ pub struct GatewayUploadedFileEvent {
     pub size_bytes: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatMessageRefEvent {
     pub segment_index: i32,
@@ -56,7 +56,7 @@ pub struct GatewayChatMessageRefEvent {
     pub content_hash: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayConversationReferenceEvent {
     pub id: String,
@@ -65,7 +65,7 @@ pub struct GatewayConversationReferenceEvent {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatRequestEvent {
     pub request_id: String,
@@ -90,6 +90,18 @@ pub struct GatewayChatRequestEvent {
     pub goal_text: String,
     pub prompt_command: bool,
     pub plan_command: bool,
+    /// Parent of a child conversation started from the WebUI; empty otherwise.
+    pub parent_conversation_id: String,
+    /// Role of a new conversation started from the WebUI (K-brain session_roles); empty otherwise.
+    pub role_id: String,
+    /// Roles the WebUI user named with @ (K-brain agent_roles); empty otherwise.
+    pub referenced_roles: Vec<GatewayRoleReferenceEvent>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayRoleReferenceEvent {
+    pub id: String,
 }
 
 pub(crate) fn is_complete_user_chat_message_ref(ref_value: &proto::ChatMessageRef) -> bool {
@@ -152,6 +164,10 @@ pub struct GatewayChatQueueEventInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayChatClaimedRequest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_conversation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role_post: Option<String>,
     pub request_id: String,
     pub client_request_id: String,
     pub conversation_id: String,
@@ -180,6 +196,35 @@ pub struct GatewayHistorySyncConversation {
     pub is_pinned: bool,
     pub pinned_at: Option<i64>,
     pub is_shared: bool,
+    /// Child-session relation (desktop conversation ids). Older frontends omit
+    /// all three, so they default to `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<i32>,
+    /// Child reports the model has not seen yet (K-brain child_reports) and
+    /// whether they wait for the user's next message; older frontends omit both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_child_reports: Option<Vec<GatewayChildReportRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_reports_held: Option<bool>,
+    /// The session's role snapshot `{id, name, avatar?, access?}` (K-brain session_roles);
+    /// older frontends omit it. Sent as ConversationSummary.role_json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<serde_json::Value>,
+}
+
+/// One child-session report: the child's backend session id, title and state.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GatewayChildReportRef {
+    pub session_id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub state: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

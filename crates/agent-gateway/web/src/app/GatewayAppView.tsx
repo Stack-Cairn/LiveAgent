@@ -19,7 +19,6 @@ import {
   WorkspacePanelGroup,
   WorkspaceToolsPanel,
 } from "@liveagent/ui/components/project-tools/WorkspacePanels";
-import { Button } from "@liveagent/ui/components/ui/button";
 import { ScrollArea } from "@liveagent/ui/components/ui/scroll-area";
 import { Toaster } from "@liveagent/ui/components/ui/toaster";
 import { PaneChrome } from "@liveagent/ui/components/workbench/PaneChrome";
@@ -48,11 +47,9 @@ import {
   buildCommandPaletteActions,
   SHARED_COMMAND_PALETTE_SETTINGS_SECTIONS,
 } from "@liveagent/ui/lib/chat/commandPaletteActions";
-import type { ComposerCommandHost } from "@liveagent/ui/lib/chat/composerCommands";
 import type { ComposerCommentInput } from "@liveagent/ui/lib/chat/composerComments";
 import { rememberSshHostNames } from "@liveagent/ui/lib/chat/sshManagerDisplay";
 import { nextThinkingLevel } from "@liveagent/ui/lib/chat/thinkingLevels";
-import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { mergePendingUploadedFiles } from "@liveagent/ui/lib/chat/uploadedFiles";
 import {
   activateRightDockTab,
@@ -70,8 +67,8 @@ import {
 } from "@liveagent/ui/lib/navigation/navigationHistory";
 import { kbrainResourceHostCapabilities } from "@liveagent/ui/lib/resourceHost";
 import {
-  normalizeSidebarShortcuts,
   type SidebarShortcutId,
+  visibleSidebarShortcuts,
 } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import { useSettingsOverlayModal } from "@liveagent/ui/lib/settings/useSettingsOverlayModal";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -153,8 +150,12 @@ import { asErrorMessage } from "./chatEventUtils";
 import { CHAT_RUNTIME_FOREGROUND_PREPARE_TIMEOUT_MS } from "./constants";
 import type { GatewayAppViewModel } from "./GatewayApp";
 import { GatewayChatStatusBanners, useGatewayTargetOffline } from "./GatewayChatStatusBanners";
+import { GatewayImageStudioUnavailable } from "./GatewayImageStudioUnavailable";
+import { createGatewayRoleStarter } from "./gatewayConversationActions";
 import { isLocalDraftConversationId } from "./gatewayLocalDraft";
 import { HistorySwitchLoadingOverlay } from "./HistorySwitchLoadingOverlay";
+import { useGatewayChildConversations } from "./hooks/useGatewayChildConversations";
+import { useGatewayComposerCommandHost } from "./hooks/useGatewayComposerCommandHost";
 import { useGatewayImageStudio } from "./hooks/useGatewayImageStudio";
 import { useWindowFileDropGuard } from "./hooks/useWindowFileDropGuard";
 import {
@@ -166,12 +167,10 @@ import {
   WorkspaceCloneModal,
   WorkspaceProjectSettingsModal,
 } from "./lazySurfaces";
-import { sendComposerCommandTurn } from "./sendComposerCommandTurn";
 import { GatewaySidebarContainer } from "./sidebar/GatewaySidebarContainer";
 import { UserMenu, userMenuAgentStatus } from "./UserMenu";
 import { restoreUnsentComposerDraft } from "./unsentComposerDraft";
 import { WebGoalBarHost } from "./WebGoalBarHost";
-import { createWebComposerCommandHost } from "./webComposerCommandHost";
 import {
   GatewayConversationPaneHost,
   type GatewayConversationPaneHostContext,
@@ -415,6 +414,7 @@ export function GatewayAppView({
     sidebarSectionsDisabled,
     sidebarStore,
     skillsRootDir,
+    startNewConversation,
     status,
     statusError,
     submitCurrentComposerToGuiQueue,
@@ -700,21 +700,14 @@ export function GatewayAppView({
     void (async () => {
       try {
         const draft = composerRef.current?.getDraft() ?? null;
-        let text: string;
-        let files: PendingUploadedFile[];
-        let referencedConversations = draft?.conversationMentions ?? [];
+        let materialized: Awaited<ReturnType<typeof materializeComposerDraftForSend>>;
         try {
-          const materialized = draft
-            ? await materializeComposerDraftForSend(
-                draft,
-                pendingUploadedFiles,
-                displayedConversationWorkdir,
-                sendConversationId,
-              )
-            : { text: "", uploadedFiles: pendingUploadedFiles, referencedConversations: [] };
-          text = materialized.text;
-          files = materialized.uploadedFiles;
-          referencedConversations = materialized.referencedConversations;
+          materialized = await materializeComposerDraftForSend(
+            draft,
+            pendingUploadedFiles,
+            displayedConversationWorkdir,
+            sendConversationId,
+          );
         } catch (error) {
           addNotify(
             "error",
@@ -722,6 +715,12 @@ export function GatewayAppView({
           );
           return;
         }
+        const {
+          text,
+          uploadedFiles: files,
+          referencedConversations,
+          referencedRoles,
+        } = materialized;
         if (!text && files.length === 0) return;
         if (getDisplayedConversationId() === sendConversationId) {
           composerRef.current?.clear();
@@ -738,6 +737,7 @@ export function GatewayAppView({
           conversationId: sendConversationId,
           uploadedFiles: files,
           referencedConversations,
+          referencedRoles,
           runtimeControls: chatRuntimeControlsForCurrentProvider,
         }).then((outcome) => {
           if (!outcome || outcome.kind === "failed") restoreDraft();
@@ -786,6 +786,18 @@ export function GatewayAppView({
     queuePaused,
     runQueuedTurnNow,
   ]);
+
+  const childConversations = useGatewayChildConversations({
+    store: sidebarStore,
+    startNewConversation,
+    pendingTitle: translate("chat.pendingTitle", settings.locale),
+    currentConversationId: displayedConversationId,
+    isConversationBusy,
+    connectionLost: gatewayConnectionLost,
+    collapsedFamilies: settings.customSettings.chatSidebar.collapsedFamilies,
+    setSettings,
+    showChat: () => setActiveView("chat"),
+  });
 
   // 背景会话 Pane 的共享上下文(复刻桌面端 buildBackgroundPaneBinding):所有
   // 会话级动作按 Pane 自己的 conversationId 显式路由;页面级机制(选模型、
@@ -847,6 +859,8 @@ export function GatewayAppView({
     setCachedComposerDraft,
     notifyError: (message) => addNotify("error", message),
     trajectoryHost,
+    canStartChildConversation: childConversations.canStartConversation,
+    startChildConversation: childConversations.start,
   };
 
   // 文件拖入时按指针命中聚焦会话 Pane,使 overlay 落在焦点输入框(桌面端
@@ -905,65 +919,9 @@ export function GatewayAppView({
     [handleFileDrop],
   );
 
-  // 输入框“/”指令宿主：引用只随 api、工作目录和语言变化（输入框按宿主引用重新拉
-  // 指令目录），动作与状态读数经 ref 取最新值——sendChat 等每次渲染都是新函数。
-  const composerCommandLatestRef = useRef({
-    handleManualCompact,
-    handleSelectModel,
-    isConversationBusy,
-    modelOptions,
-    runtimeControls: chatRuntimeControlsForCurrentProvider,
-    sendChat,
-  });
-  composerCommandLatestRef.current = {
-    handleManualCompact,
-    handleSelectModel,
-    isConversationBusy,
-    modelOptions,
-    runtimeControls: chatRuntimeControlsForCurrentProvider,
-    sendChat,
-  };
-  const composerCommandHost = useMemo<ComposerCommandHost>(
-    () => ({
-      ...createWebComposerCommandHost({
-        t: (key) => translate(key, settings.locale),
-        client: api ?? undefined,
-        getConversationId: () => {
-          const id = getDisplayedConversationId();
-          return isLocalDraftConversationId(id) ? undefined : id;
-        },
-        getWorkdir: () => displayedConversationWorkdir || undefined,
-        getRuntimeControls: () => composerCommandLatestRef.current.runtimeControls,
-        sendTurn: (text, command, runtimeControls) =>
-          sendComposerCommandTurn(
-            composerCommandLatestRef.current.sendChat,
-            (key) => translate(key, settings.locale),
-            text,
-            command,
-            {
-              runtimeControls,
-              isBusy: () =>
-                composerCommandLatestRef.current.isConversationBusy(getDisplayedConversationId()),
-            },
-          ),
-        compact: () => composerCommandLatestRef.current.handleManualCompact(),
-        getModelOptions: () => composerCommandLatestRef.current.modelOptions,
-        selectModel: (value) => {
-          const selection = parseModelValue(value);
-          if (selection) composerCommandLatestRef.current.handleSelectModel(selection);
-        },
-      }),
-      // 正在编辑排队消息时，发送是保存编辑，不按指令执行。
-      isDraftReserved: () =>
-        queuedChatEditSessionRef.current?.conversationId === getDisplayedConversationId(),
-    }),
-    [
-      api,
-      displayedConversationWorkdir,
-      getDisplayedConversationId,
-      queuedChatEditSessionRef,
-      settings.locale,
-    ],
+  const composerCommandHost = useGatewayComposerCommandHost(
+    viewModel,
+    childConversations.startChildConversation,
   );
 
   const primaryConversationSurface: GatewayConversationPrimarySurface = {
@@ -1442,7 +1400,7 @@ export function GatewayAppView({
     isValid: (location) =>
       isWorkbenchNavigationLocationOpenable(location, {
         hasConversation: (id) => sidebarConversationsById.has(id),
-        visibleHubs: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visibleHubs: visibleSidebarShortcuts(settings),
       }),
     navigate: (location) => {
       const target = parseNavigationLocation(location);
@@ -1496,7 +1454,7 @@ export function GatewayAppView({
               : undefined,
           },
       resourceHubs: {
-        visible: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visible: visibleSidebarShortcuts(settings),
         onOpen: handleSidebarOpenResourceHub,
       },
       conversationView:
@@ -1754,11 +1712,12 @@ export function GatewayAppView({
                 onOpenSharedConversations={handleOpenSharedHistoryManager}
                 onLocalDraftDeleted={handleSidebarLocalDraftDeleted}
                 onConversationsRemoved={handleSidebarConversationsRemoved}
-                sidebarShortcuts={settings.customSettings.sidebarShortcuts}
+                sidebarShortcuts={visibleSidebarShortcuts(settings)}
                 onOpenSettings={openSettings}
                 onOpenResourceHub={handleSidebarOpenResourceHub}
                 getCommandPaletteActions={getCommandPaletteActions}
                 getCommandPaletteFiles={getCommandPaletteFiles}
+                {...childConversations.sidebarProps}
               />
 
               {shareConversation ? (
@@ -1833,19 +1792,11 @@ export function GatewayAppView({
                     <div className={GATEWAY_MAIN_BACKDROP_CLASS} />
 
                     {activeView === "image-studio-hub" && !imageStudio.host && (
-                      <section className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                        <h1 className="text-lg font-semibold">
-                          {translate("imageStudio.name", viewModel.settings.locale)}
-                        </h1>
-                        <p role="status" className="max-w-lg text-sm text-muted-foreground">
-                          {imageStudio.unavailable}
-                        </p>
-                        {imageStudioIdentity && (
-                          <Button variant="outline" onClick={imageStudio.retry}>
-                            {translate("imageStudio.retryConnect", viewModel.settings.locale)}
-                          </Button>
-                        )}
-                      </section>
+                      <GatewayImageStudioUnavailable
+                        locale={viewModel.settings.locale}
+                        message={imageStudio.unavailable}
+                        onRetry={imageStudioIdentity ? imageStudio.retry : undefined}
+                      />
                     )}
                     <ApplicationView
                       activeView={activeView}
@@ -1863,6 +1814,12 @@ export function GatewayAppView({
                       initialSkills={availableSkills}
                       initialSkillsRootDir={skillsRootDir}
                       onOpenView={setActiveView}
+                      onStartConversationWithRole={createGatewayRoleStarter({
+                        setActiveView,
+                        startNewConversation,
+                        composerRef,
+                        workdir: isAgentMode ? activeWorkspaceProjectPath : "",
+                      })}
                       className={
                         activeView === "image-studio-hub" && !imageStudio.host
                           ? "hidden"
@@ -2180,27 +2137,16 @@ export function GatewayAppView({
                                         // not reroute the message or clear the composer of
                                         // the newly displayed conversation.
                                         const sendConversationId = getDisplayedConversationId();
-                                        let text: string;
-                                        let files: PendingUploadedFile[];
-                                        let referencedConversations =
-                                          draft?.conversationMentions ?? [];
+                                        let materialized: Awaited<
+                                          ReturnType<typeof materializeComposerDraftForSend>
+                                        >;
                                         try {
-                                          const materialized = draft
-                                            ? await materializeComposerDraftForSend(
-                                                draft,
-                                                pendingUploadedFiles,
-                                                displayedConversationWorkdir,
-                                                sendConversationId,
-                                              )
-                                            : {
-                                                text: "",
-                                                uploadedFiles: pendingUploadedFiles,
-                                                referencedConversations: [],
-                                              };
-                                          text = materialized.text;
-                                          files = materialized.uploadedFiles;
-                                          referencedConversations =
-                                            materialized.referencedConversations;
+                                          materialized = await materializeComposerDraftForSend(
+                                            draft,
+                                            pendingUploadedFiles,
+                                            displayedConversationWorkdir,
+                                            sendConversationId,
+                                          );
                                         } catch (error) {
                                           addNotify(
                                             "error",
@@ -2214,7 +2160,7 @@ export function GatewayAppView({
                                           );
                                           return;
                                         }
-
+                                        const { text, uploadedFiles: files } = materialized;
                                         if (!text && files.length === 0) {
                                           return;
                                         }
@@ -2225,7 +2171,9 @@ export function GatewayAppView({
                                         void sendChat(text, {
                                           conversationId: sendConversationId,
                                           uploadedFiles: files,
-                                          referencedConversations,
+                                          referencedConversations:
+                                            materialized.referencedConversations,
+                                          referencedRoles: materialized.referencedRoles,
                                           runtimeControls: chatRuntimeControlsForCurrentProvider,
                                         }).catch(() => {
                                           updatePendingUploadsForConversation(

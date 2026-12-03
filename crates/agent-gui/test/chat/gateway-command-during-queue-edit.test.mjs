@@ -213,6 +213,7 @@ function createRealSend(state) {
     chatRuntimeHost: {
       runTurn: async ({ params }) => {
         state.runTurns.push(params);
+        await state.runTurn?.(params);
       },
     },
     subagentStoresRef: { current: { get: () => ({}) } },
@@ -236,7 +237,9 @@ function createRealSend(state) {
     getConversationStopRequestVersion: () => 0,
     isConversationStopRequested: () => false,
     consumeConversationStop: noop,
-    setConversationStopHandler: noop,
+    setConversationStopHandler: (_id, handler) => {
+      if (state.stopBeforeRuntime) handler({ requestVersion: 1, force: false });
+    },
     clearConversationStopHandler: noop,
     setConversationSendingState: noop,
     pendingUploadedFiles: [],
@@ -250,15 +253,20 @@ function createRealSend(state) {
     resetLiveTranscript: noop,
     settleLiveTranscript: noop,
     updateToolStatus: noop,
-    queueGatewayBridgeEventForRequest: noop,
+    queueGatewayBridgeEventForRequest: (_id, event) => {
+      state.events?.push(event.type);
+    },
     flushGatewayBridgeEventsForRequest: noop,
-    registerGatewayRunMirror: noop,
-    finishGatewayRunMirror: noop,
+    registerGatewayRunMirror: () => state.events?.push("register"),
+    finishGatewayRunMirror: () => state.events?.push("finish"),
     gatewayBridgeHistorySummaryRef: { current: new Map() },
     availableSkills: [],
     skillsRootDir: "/desktop/skills",
     refreshSkills: async () => [],
-    persistConversation: async () => ({}),
+    persistConversation: async () => {
+      state.events?.push("persist");
+      return {};
+    },
     pruneIdleConversationCaches: noop,
     requestQueuedChatTurnProcessing: noop,
   });
@@ -298,6 +306,13 @@ async function deliverToBridge(claim, state, queue, send) {
         },
         "@tauri-apps/api/event": { listen: async () => () => undefined },
         "../../../lib/settings": { normalizeChatRuntimeControls: (value) => value },
+        ...(claim.request.roleId && {
+          "./gatewayChildConversation": {
+            prepareGatewayChildConversation: async () => "none",
+            prepareGatewayConversationRole() {},
+            gatewayConversationRoleProblem: async () => null,
+          },
+        }),
       },
     });
     const { useGatewayBridgeListeners } = loader.loadModule(
@@ -307,7 +322,9 @@ async function deliverToBridge(claim, state, queue, send) {
       useGatewayBridgeListeners({
         currentConversationIdRef: { current: state.background ? "other-conversation" : CONVERSATION_ID },
         conversationRuntimeCacheRef: state.cacheRef,
-        ensureGatewayBridgeConversationReadyRef: { current: async (id) => id },
+        ensureGatewayBridgeConversationReadyRef: {
+          current: async (id, options) => id || options.draftConversationId,
+        },
         sendActionRef: {
           current: async (overrides) => {
             state.bridgeSends.push(overrides);
@@ -335,6 +352,66 @@ async function deliverToBridge(claim, state, queue, send) {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
   }
+}
+
+for (const outcome of ["accepted", "stale role", "stopped before runtime", "queued before binding"]) {
+  test(`WebUI picked-role draft handles a turn that is ${outcome}`, async () => {
+    const state = {
+      composer: createComposer(),
+      cacheRef: { current: new Map() },
+      invokes: [],
+      bridgeSends: [],
+      runTurns: [],
+      events: [],
+      stopBeforeRuntime: outcome === "stopped before runtime",
+      async runTurn({ gatewayBridgeEvents, clientRequestId }) {
+        assert.equal(clientRequestId, "picked-client");
+        gatewayBridgeEvents.queueTitle("Preview", true);
+        gatewayBridgeEvents.queueToolStatus("Creating session");
+        assert.deepEqual(state.events, []);
+        assert.ok(!state.invokes.some(({ command }) => command === "gateway_chat_mark_started"));
+        if (outcome === "stale role") {
+          throw Object.assign(new Error("The picked role is disabled"), {
+            code: "session_role_unavailable",
+          });
+        }
+        gatewayBridgeEvents.onRunAccepted();
+        gatewayBridgeEvents.onRunAccepted();
+      },
+    };
+    const request = {
+      requestId: "picked-request",
+      clientRequestId: "picked-client",
+      conversationId: "",
+      message: "hello",
+      roleId: "writer",
+      queuePolicy: outcome === "queued before binding" ? "append" : "auto",
+    };
+    const claim = {
+      ...request, draftConversationId: CONVERSATION_ID, state: "claimed", attempt: 1, leaseMs: 15_000, request,
+    };
+    const send = createRealSend(state);
+    await deliverToBridge(claim, state, renderQueue(state), send);
+    const expectedFailure = {
+      "stale role": "session_role_unavailable",
+      "stopped before runtime": "cancelled",
+      "queued before binding": "conversation_busy",
+    };
+    assert.equal(state.runTurns.length, ["accepted", "stale role"].includes(outcome) ? 1 : 0);
+    const commands = state.invokes.filter(({ command }) =>
+      ["gateway_chat_mark_started", "gateway_chat_fail", "gateway_chat_complete"].includes(command),
+    );
+    if (outcome !== "accepted") {
+      assert.deepEqual(commands.map(({ command }) => command), ["gateway_chat_fail"]);
+      assert.equal(commands[0].payload.error_code, expectedFailure[outcome]);
+      if (outcome === "stale role") assert.equal(commands[0].payload.message, "The picked role is disabled");
+      assert.deepEqual(state.events, []);
+      assert.equal(state.cacheRef.current.get(CONVERSATION_ID).state.meta.totalMessageCount, 0);
+    } else {
+      assert.deepEqual(commands.map(({ command }) => command), ["gateway_chat_mark_started", "gateway_chat_complete"]);
+      assert.deepEqual(state.events, ["persist", "register", "user_message", "token", "tool_status", "finish"]);
+    }
+  });
 }
 
 function goalClaim(command) {

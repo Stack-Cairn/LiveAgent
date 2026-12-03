@@ -13,7 +13,10 @@ export function SidebarShortcutsSection({ settings, setSettings }: SettingsSecti
         data-settings-anchor="sidebar-shortcuts"
         title={t("settings.sidebarShortcuts")}
       >
-        {SIDEBAR_SHORTCUTS.map(({ id, labelKey }) => (
+        {/* The roles switch only while the backend has roles (the settings carry their revision). */}
+        {SIDEBAR_SHORTCUTS.filter(
+          ({ id }) => id !== "roles" || settings.rolesRevision !== undefined,
+        ).map(({ id, labelKey }) => (
           <SettingsRow
             key={id}
             title={t(labelKey)}

@@ -27,6 +27,7 @@ const (
 const (
 	errComposerCommandsUnsupported = "desktop app does not support composer commands; update LiveAgent on the desktop"
 	errComposerGoalUnsupported     = "/goal is not available on a direct K-brain target"
+	errChildSessionsUnsupported    = "child_sessions_unsupported"
 	errProxyDetectUnsupported      = "desktop app does not support proxy detection; update LiveAgent on the desktop"
 	errPermissionRulesUnsupported  = "desktop app does not support permission rules; update LiveAgent on the desktop"
 	errUsageStatsUnsupported       = "desktop app does not support usage statistics; update LiveAgent on the desktop"

@@ -881,6 +881,7 @@ export function useChatTurnQueue(params: UseChatTurnQueueParams) {
           payload.referencedConversations,
           targetConversationId,
         ),
+        payload.referencedRoles,
       ),
       uploadedFiles,
       executionMode,

@@ -10,8 +10,11 @@ import {
   type SttProviderId,
 } from "@liveagent/app/lib/settings";
 import { CommandSafetyModeSelector } from "@liveagent/ui/components/chat/CommandSafetyModeSelector";
-import { ComposerAttachmentCard } from "@liveagent/ui/components/chat/ComposerAttachmentCard";
 import { ComposerModelControls } from "@liveagent/ui/components/chat/ComposerModelControls";
+import {
+  ComposerRoleControl,
+  useComposerRole,
+} from "@liveagent/ui/components/chat/ComposerRoleControl";
 import { ContextUsageRing } from "@liveagent/ui/components/chat/ContextUsageRing";
 import { ClarifyPanel } from "@liveagent/ui/components/chat/clarify/ClarifyPanel";
 import type {
@@ -19,7 +22,6 @@ import type {
   RunClarifyTurn,
 } from "@liveagent/ui/components/chat/clarify/clarifyTypes";
 import { useClarifySession } from "@liveagent/ui/components/chat/clarify/useClarifySession";
-import { getUploadedFileTypeIcon } from "@liveagent/ui/components/chat/fileTypeIcons";
 import { useComposerImageAnnotation } from "@liveagent/ui/components/chat/image-annotation/useComposerImageAnnotation";
 import {
   MentionComposer,
@@ -74,6 +76,7 @@ import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentio
 import { nextComposerPermissionMode } from "@liveagent/ui/lib/chat/permissionModes";
 import { readSendShortcut } from "@liveagent/ui/lib/chat/sendShortcut";
 import { useConversationMentions } from "@liveagent/ui/lib/chat/useConversationMentions";
+import { useRoleMentions } from "@liveagent/ui/lib/chat/useRoleMentions";
 import {
   clearActiveWorkspacePathDrag,
   getActiveWorkspacePathDrag,
@@ -109,119 +112,12 @@ import {
 } from "react";
 import { useEscapeToStopRun } from "../../lib/chat/escapeStopRun";
 import type { ReplacePendingUpload } from "../../lib/chat/uploadedFiles";
-import {
-  getUploadedImagePreviewCacheKey,
-  loadUploadedImagePreview,
-  readUploadedImagePreviewCache,
-  type UploadedImagePreviewLoader,
-} from "../../lib/chat/uploadedImagePreview";
+import type { UploadedImagePreviewLoader } from "../../lib/chat/uploadedImagePreview";
 import type { PendingUploadedFile } from "../../lib/chat/uploadTypes";
 import { useComposerShortcuts } from "../../lib/shortcuts/useComposerShortcuts";
 import { draftHasClarifiableText, prefersReducedMotion } from "./chatComposerBarUtils";
+import { PendingComposerAttachment } from "./PendingComposerAttachment";
 import { useComposerStt } from "./useComposerStt";
-
-function useComposerUploadedImagePreview(
-  file: PendingUploadedFile,
-  workdir: string,
-  loader?: UploadedImagePreviewLoader,
-) {
-  const shouldPreviewImage =
-    file.kind === "image" && typeof file.absolutePath === "string" && file.absolutePath.trim();
-  const cacheKey = shouldPreviewImage ? getUploadedImagePreviewCacheKey(workdir, file) : "";
-  const [imageSrc, setImageSrc] = useState<string | null | undefined>(() => {
-    if (!cacheKey) return null;
-    return readUploadedImagePreviewCache(workdir, file);
-  });
-
-  useEffect(() => {
-    if (!cacheKey) {
-      setImageSrc(null);
-      return;
-    }
-
-    const cached = readUploadedImagePreviewCache(workdir, file);
-    if (cached !== undefined) {
-      setImageSrc(cached);
-      return;
-    }
-    if (!loader) {
-      setImageSrc(null);
-      return;
-    }
-
-    let cancelled = false;
-    setImageSrc(undefined);
-    void loadUploadedImagePreview({ workspaceRoot: workdir, file, loader }).then((value) => {
-      if (!cancelled) setImageSrc(value);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [cacheKey, file, loader, workdir]);
-
-  return {
-    imageSrc: imageSrc ?? null,
-    isLoading: Boolean(cacheKey && loader) && imageSrc === undefined,
-  };
-}
-
-function PendingComposerAttachment(props: {
-  file: PendingUploadedFile;
-  workdir: string;
-  disabled: boolean;
-  removeLabel: string;
-  previewLabel: string;
-  closePreviewLabel: string;
-  imagePreviewLoader?: UploadedImagePreviewLoader;
-  onRemove: (relativePath: string) => void;
-  annotated?: boolean;
-  onAnnotate?: (file: PendingUploadedFile, imageSrc: string) => void;
-  onRevertAnnotation?: (file: PendingUploadedFile) => void;
-}) {
-  const {
-    file,
-    workdir,
-    disabled,
-    removeLabel,
-    previewLabel,
-    closePreviewLabel,
-    imagePreviewLoader,
-    onRemove,
-    annotated,
-    onAnnotate,
-    onRevertAnnotation,
-  } = props;
-  const { imageSrc, isLoading } = useComposerUploadedImagePreview(
-    file,
-    workdir,
-    imagePreviewLoader,
-  );
-  const TypeIcon = getUploadedFileTypeIcon(file);
-
-  return (
-    <ComposerAttachmentCard
-      file={file}
-      workspaceRoot={workdir}
-      fileName={file.fileName}
-      pathTitle={file.relativePath}
-      imageSrc={imageSrc}
-      isImageLoading={isLoading}
-      fallbackIcon={<TypeIcon className="size-4" />}
-      disabled={disabled}
-      removeLabel={removeLabel}
-      previewLabel={previewLabel}
-      closePreviewLabel={closePreviewLabel}
-      onRemove={() => onRemove(file.relativePath)}
-      onAnnotate={
-        onAnnotate && imageSrc && file.kind === "image"
-          ? () => onAnnotate(file, imageSrc)
-          : undefined
-      }
-      annotated={annotated}
-      onRevertAnnotation={onRevertAnnotation ? () => onRevertAnnotation(file) : undefined}
-    />
-  );
-}
 
 export type ChatQueueTurnPreview = {
   id: string;
@@ -430,7 +326,6 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     isSending,
     isUploadingFiles,
     isInputDisabled,
-    sendBlockedReason = null,
     sttProvider = null,
     sttProviderConfigured,
     sttTransport,
@@ -444,7 +339,6 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     commandHost,
     executionMode,
     hasModels,
-    currentModelLabel,
     modelOptions,
     selectedValue,
     chatRuntimeControls,
@@ -500,6 +394,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     contextDisplayMode,
   } = props;
   const { t } = useLocale();
+  const { label: modelLabel, sendBlockedReason } = useComposerRole(props);
   const imageAnnotation = useComposerImageAnnotation({
     workdir,
     composerRef,
@@ -590,9 +485,9 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
   const uploadDisabled =
     isInputDisabled || stt.active || isUploadingFiles || !isAgentMode || !workdir;
   const conversationMentions = useConversationMentions(props, isAgentMode);
+  const mentionRoles = useRoleMentions(conversationId, isAgentMode);
   const controlsDisabled = isInputDisabled || stt.active;
-  // /model 无参数时打开模型弹层：弹层开关在这里受控，宿主没提供
-  // openModelPicker 时由本组件补上。
+  // /model 无参数时打开模型弹层：开关在这里受控，宿主没提供 openModelPicker 时由本组件补上。
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const pendingUploadCountRef = useRef(pendingUploadedFiles.length);
   pendingUploadCountRef.current = pendingUploadedFiles.length;
@@ -649,16 +544,14 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     openModelPicker: modelPickerAvailable ? () => setModelPickerOpen(true) : undefined,
   });
   const canDropConversationReference = conversationMentions.enabled && !controlsDisabled && !hidden;
-  // "+"菜单不只有上传:plan 开关不依赖 workdir/上传状态,菜单触发键只按
-  // 最宽松的可用项禁用,各菜单项再单独按自身前置条件禁用。
+  // "+"菜单不只有上传:触发键只按最宽松的可用项禁用,各菜单项再按自身前置条件禁用。
   const composerAddMenuDisabled = isAgentMode ? controlsDisabled : uploadDisabled;
   const hasSendableDraft = !composerIsEmpty || pendingUploadedFiles.length > 0;
   const sendBlocked = Boolean(sendBlockedReason);
   const sendDisabled =
     isInputDisabled || sendBlocked || stt.active || isUploadingFiles || !hasSendableDraft;
   const canQueueDraftWhileSending = isSending && !sendDisabled;
-  // Mirrors the editor's send key preference; while a run streams the same
-  // button stops it, and Esc does too (useEscapeToStopRun below).
+  // The editor's send key; while a run streams this button stops it, as Esc does (below).
   const sendShortcutKeys = readSendShortcut() === "ctrlEnter" ? "Mod+Enter" : "Enter";
   const primaryActionTitle = canQueueDraftWhileSending
     ? t("chat.queue.addToQueue")
@@ -1746,6 +1639,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 searchConversations={conversationMentions.search}
                 currentConversationId={conversationId}
                 mentionApps={mentionApps}
+                mentionRoles={mentionRoles}
                 commandHost={effectiveCommandHost}
                 onCycleMode={canCycleMode ? handleCycleMode : undefined}
                 className={cn(
@@ -2036,10 +1930,20 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 </span>
               </span>
 
+              <ComposerRoleControl
+                conversationId={conversationId}
+                isSending={isSending}
+                disabled={controlsDisabled}
+                modelOptions={modelOptions}
+                selectedValue={selectedValue}
+                onSelectModel={onSelectModel}
+                onChatRuntimeControlsChange={onChatRuntimeControlsChange}
+              />
+
               <ComposerModelControls
                 executionMode={executionMode}
                 hasModels={hasModels}
-                currentModelLabel={currentModelLabel}
+                currentModelLabel={modelLabel}
                 modelOptions={modelOptions}
                 selectedValue={selectedValue}
                 chatRuntimeControls={chatRuntimeControls}

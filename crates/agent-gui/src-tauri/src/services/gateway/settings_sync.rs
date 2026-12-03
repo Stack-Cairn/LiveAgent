@@ -11,6 +11,8 @@ use crate::commands::settings::{
 };
 
 use super::*;
+use crate::services::gateway_bridge::{ensure_kbrain_connection, kbrain_gateway_resource};
+use crate::services::kbrain_backend::KBrainBackendConnection;
 
 /// A cache read that keeps losing to newer stores gives up after this many tries.
 const SETTINGS_READ_ATTEMPTS: usize = 3;
@@ -111,15 +113,8 @@ impl GatewayController {
             .map_err(|e| format!("load gateway settings snapshot join failed: {e}"))??;
 
             let mut snapshot = merge_settings_sync_snapshot(db_snapshot, cached_snapshot.as_ref())?;
-            let backend =
-                crate::services::gateway_bridge::kbrain_gateway_settings(self.app_handle.clone())
-                    .await?;
-            apply_kbrain_model_settings(&mut snapshot, &backend)?;
-            let mcp = crate::services::gateway_bridge::kbrain_gateway_mcp_settings(
-                self.app_handle.clone(),
-            )
-            .await?;
-            apply_kbrain_mcp_settings(&mut snapshot, &mcp)?;
+            let connection = ensure_kbrain_connection(&self.app_handle).await?;
+            let backend = refresh_kbrain_snapshot(&mut snapshot, &connection).await?;
             let snapshot = prepare_settings_snapshot(snapshot)?;
             if let Some(generation) =
                 self.store_prepared_snapshot(snapshot.clone(), Some(read_at))?
@@ -273,6 +268,160 @@ pub(crate) struct SettingsSyncStamp {
     pub(crate) acks: Value,
     pub(crate) epoch: String,
     pub(crate) generation: u64,
+}
+
+async fn refresh_kbrain_snapshot(
+    snapshot: &mut Value,
+    connection: &KBrainBackendConnection,
+) -> Result<Value, String> {
+    let backend = kbrain_gateway_resource(connection, "/v1/settings").await?;
+    apply_kbrain_model_settings(snapshot, &backend)?;
+    let mcp = kbrain_gateway_resource(connection, "/v1/mcp").await?;
+    apply_kbrain_mcp_settings(snapshot, &mcp)?;
+    // A full snapshot must clear old roles even when the current backend cannot supply them.
+    let (roles, revision, dispatch) = read_kbrain_roles(connection).await.unwrap_or_default();
+    snapshot["roles"] = Value::Array(roles);
+    snapshot["rolesRevision"] = Value::from(revision);
+    snapshot["roleDispatch"] = Value::Bool(dispatch);
+    Ok(backend)
+}
+
+async fn read_kbrain_roles(
+    connection: &KBrainBackendConnection,
+) -> Option<(Vec<Value>, Option<u64>, bool)> {
+    let health = kbrain_gateway_resource(connection, "/v1/health")
+        .await
+        .ok()?;
+    let capabilities = &health["capabilities"];
+    if capabilities["session_roles"].as_f64() != Some(1.0) {
+        return None;
+    }
+    #[derive(serde::Deserialize)]
+    struct RoleTable {
+        roles: Vec<Value>,
+        revision: u64,
+    }
+    let raw = kbrain_gateway_resource(connection, "/v1/roles")
+        .await
+        .ok()?;
+    let table: RoleTable = serde_json::from_value(raw).ok()?;
+    if table.revision > (1 << 53) - 1 {
+        return None;
+    }
+    Some((
+        table.roles,
+        Some(table.revision),
+        capabilities["agent_roles"].as_f64() == Some(1.0),
+    ))
+}
+
+#[cfg(test)]
+mod role_snapshot_tests {
+    use super::*;
+    use axum::{http::StatusCode, routing::get, Json, Router};
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    #[tokio::test]
+    async fn rebuilt_gateway_snapshot_reads_current_roles_and_clears_unavailable_roles() {
+        let health = Arc::new(Mutex::new(json!({})));
+        let table = Arc::new(Mutex::new((StatusCode::OK, json!({}))));
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let backend = Router::new()
+            .route(
+                "/v1/settings",
+                get(|| async { Json(json!({"providers": []})) }),
+            )
+            .route(
+                "/v1/mcp",
+                get(|| async { Json(json!({"settings": {"servers": []}})) }),
+            )
+            .route(
+                "/v1/health",
+                get({
+                    let health = health.clone();
+                    move || async move { Json(health.lock().unwrap().clone()) }
+                }),
+            )
+            .route(
+                "/v1/roles",
+                get({
+                    let table = table.clone();
+                    let requests = requests.clone();
+                    move || async move {
+                        requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let (status, value) = table.lock().unwrap().clone();
+                        (status, Json(value))
+                    }
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let connection = KBrainBackendConnection {
+            base_url: format!("http://{}", listener.local_addr().unwrap()),
+            token: "fixture".into(),
+            protocol_version: "kbrain.agent.v1".into(),
+            storage_id: "fixture".into(),
+        };
+        let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
+        let role = json!({"id": "reviewer", "name": "Reviewer", "access": "readonly"});
+        let mut snapshot = merge_settings_sync_snapshot(json!({}), None).unwrap();
+        *health.lock().unwrap() = json!({"capabilities": {"session_roles": 1, "agent_roles": 1}});
+        *table.lock().unwrap() = (
+            StatusCode::OK,
+            json!({"revision": 0, "roles": [role.clone()]}),
+        );
+        refresh_kbrain_snapshot(&mut snapshot, &connection)
+            .await
+            .unwrap();
+        assert_eq!(snapshot["roles"], json!([role]));
+        assert_eq!(snapshot["rolesRevision"], 0);
+        assert_eq!(snapshot["roleDispatch"], true);
+
+        *health.lock().unwrap() = json!({"capabilities": {"session_roles": 1}});
+        *table.lock().unwrap() = (StatusCode::OK, json!({"revision": 9, "roles": []}));
+        refresh_kbrain_snapshot(&mut snapshot, &connection)
+            .await
+            .unwrap();
+        assert_eq!(snapshot["roles"], json!([]));
+        assert_eq!(snapshot["rolesRevision"], 9);
+        assert_eq!(snapshot["roleDispatch"], false);
+
+        for (capabilities, status, reply, expected_reads) in [
+            (json!({"agent_roles": 1}), StatusCode::OK, json!({}), 2),
+            (
+                json!({"session_roles": 1, "agent_roles": 1}),
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({}),
+                3,
+            ),
+            (
+                json!({"session_roles": 1}),
+                StatusCode::OK,
+                json!({"roles": [], "revision": -1}),
+                4,
+            ),
+        ] {
+            *health.lock().unwrap() = json!({"capabilities": capabilities});
+            *table.lock().unwrap() = (status, reply);
+            let mut stale =
+                json!({"roles": [{"id":"old"}], "rolesRevision": 42, "roleDispatch": true});
+            refresh_kbrain_snapshot(&mut stale, &connection)
+                .await
+                .unwrap();
+            assert_eq!(stale["roles"], json!([]));
+            assert_eq!(stale["rolesRevision"], Value::Null);
+            assert_eq!(stale["roleDispatch"], false);
+            assert_eq!(
+                requests.load(std::sync::atomic::Ordering::Relaxed),
+                expected_reads
+            );
+        }
+        server.abort();
+        let _ = server.await;
+        assert!(refresh_kbrain_snapshot(&mut snapshot, &connection)
+            .await
+            .is_err());
+    }
 }
 
 pub(crate) fn apply_kbrain_mcp_settings(

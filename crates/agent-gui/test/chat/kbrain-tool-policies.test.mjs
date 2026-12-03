@@ -159,6 +159,18 @@ test("every configurable settings catalog tool reaches K-brain unless K-brain la
   }
 });
 
+test("a StartSession policy is forwarded; only the run options drop it for older backends", () => {
+  // The client removes it without model_child_sessions (start-session-tool-policy.test.mjs).
+  assert.deepEqual(canonicalKBrainToolPolicies({ StartSession: "ask" }), { StartSession: "ask" });
+  const { withoutStartSessionPolicy } = loader.loadModule("src/lib/kbrain/toolPolicies.ts");
+  assert.deepEqual(
+    withoutStartSessionPolicy({ tools: { policies: { Bash: "ask", StartSession: "deny" } } }),
+    { tools: { policies: { Bash: "ask" } } },
+  );
+  const untouched = { tools: { policies: { Bash: "ask" } } };
+  assert.equal(withoutStartSessionPolicy(untouched), untouched);
+});
+
 test("trailing newline anchor uses a real CSS zero-width escape, not a literal backslash", () => {
   // Check the rendered class: JSX attributes and JavaScript strings escape backslashes differently.
   const renderLoader = createTsModuleLoader({ mocks: { "react/jsx-runtime": jsxRuntime } });

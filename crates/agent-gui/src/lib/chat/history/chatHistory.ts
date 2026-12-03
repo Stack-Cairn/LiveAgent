@@ -38,7 +38,7 @@ import { parseHistorySegments, type SerializedHistorySegment } from "./chatHisto
 // earlier, edit-resend replace) — one contract, one constant.
 export const CHAT_HISTORY_WINDOW_MESSAGES = 360;
 
-import type { SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
+import type { SidebarConversation, SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
 
 export type ChatHistorySummary = {
   id: string;
@@ -59,8 +59,23 @@ export type ChatHistorySummary = {
   isPending?: boolean;
   /** Backend session ID of the conversation this one was branched from. */
   forkedFromSessionId?: string;
+  /** Local ID of the parent conversation of a child session. */
+  parentId?: string;
+  /** Who started the child session. */
+  origin?: "user" | "model";
+  /** Nesting depth; omitted for top-level conversations. */
+  depth?: number;
   /** A turn another process (the kn terminal UI) is running in this session. */
   externalRun?: SidebarExternalRun;
+  /** The turn this desktop's K-brain runs in the session; the desktop re-attaches to it. */
+  activeRun?: SidebarConversation["activeRun"];
+  /** K-brain's delegation state of a model-started child; desktop only. */
+  delegationState?: SidebarConversation["delegationState"];
+  /** Child reports the model has not seen yet; synced to the Gateway as well. */
+  pendingChildReports?: SidebarConversation["pendingChildReports"];
+  childReportsHeld?: boolean;
+  /** The session's role snapshot (K-brain session_roles); synced to the Gateway as role_json. */
+  role?: SidebarConversation["role"];
 };
 
 export type ChatHistoryShareStatus = {

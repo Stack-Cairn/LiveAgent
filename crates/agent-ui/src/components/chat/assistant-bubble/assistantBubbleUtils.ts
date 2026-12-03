@@ -36,6 +36,7 @@ import {
   FilePenLine,
   FileText,
   FolderTree,
+  GitBranch,
   Globe,
   Hand,
   type IconComponent,
@@ -252,6 +253,8 @@ export function getToolMeta(name: string): {
       return { Icon: Eye, accent: "var(--tool-file-accent)", category: "file" };
     case "Image":
       return { Icon: ImageIcon, accent: "var(--tool-file-accent)", category: "file" };
+    case "StartSession":
+      return { Icon: GitBranch, accent: "var(--tool-list-accent)", category: "system" };
     case "SkillsManager":
       return { Icon: Eye, accent: "var(--tool-file-accent)", category: "file" };
     case "CronTaskManager":
@@ -1117,6 +1120,7 @@ export function isBuiltinShareToolName(name: string) {
     "ReadTerminal",
     "SendMessage",
     "SkillsManager",
+    "StartSession",
     "ToolSearch",
     "SSHManager",
     "SshManager",

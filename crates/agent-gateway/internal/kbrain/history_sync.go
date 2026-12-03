@@ -263,7 +263,7 @@ func (r *Relay) syncHistoryGeneration(callbacks Callbacks) error {
 	}
 	for _, item := range sessions {
 		id := r.historyConversationIDLocked(item.ID)
-		conversations = append(conversations, sessionSummary(id, item))
+		conversations = append(conversations, r.historySummaryLocked(id, item))
 	}
 	r.mu.Unlock()
 	workdirs := historyWorkdirsForSessions(sessions)
@@ -331,7 +331,7 @@ func (r *Relay) syncHistoryGeneration(callbacks Callbacks) error {
 			}
 			if change.Kind == "upsert" && change.Listed && change.Session != nil {
 				event.Kind = "upsert"
-				event.Conversation = sessionSummary(id, *change.Session)
+				event.Conversation = r.historySummary(id, *change.Session)
 			} else {
 				event.Kind = "delete"
 			}

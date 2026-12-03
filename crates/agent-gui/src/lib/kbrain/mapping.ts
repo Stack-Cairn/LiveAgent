@@ -1,4 +1,5 @@
 import { createUuid } from "@liveagent/ui/lib/shared/id";
+import { releaseChildConversationsOf } from "./childSessionRelations";
 import { getKBrainRuntimeConnection } from "./runtimeConnection";
 
 const mappingKey = "kbrain-session-map:v1";
@@ -235,6 +236,8 @@ export function clearKBrainSessionId(conversationId: string, baseUrl?: string): 
     recentDeletedAliases.delete(key);
     recentDeletedAliases.set(key, { id: localId, expiresAt: Date.now() + 86_400_000 });
     pruneDeletedAliases();
+    // Only a parent that had a session was deleted; one still being created keeps its children.
+    releaseChildConversationsOf(localId);
   }
   delete state.localToBackend[localKey];
   if (remoteId && state.backendToLocal[scopedKey(scope, remoteId)] === localId) {

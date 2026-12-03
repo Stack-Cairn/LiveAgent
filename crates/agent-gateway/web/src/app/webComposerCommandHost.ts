@@ -1,3 +1,5 @@
+// Registers the /child description before the catalog is localized.
+import "@liveagent/ui/i18n/namespaces/childSessions";
 import {
   type ComposerCommandHost,
   type ComposerTurnCommand,
@@ -50,10 +52,13 @@ export function createWebComposerCommandHost(params: {
   compact?: () => unknown;
   getModelOptions?: () => readonly SharedModelOption[];
   selectModel?: (value: string) => void;
+  /** /child：只在当前会话能开子会话时传入；不提供时目录里没有 /child。 */
+  startChildConversation?: () => void | Promise<void>;
 }): ComposerCommandHost {
   const { t, client } = params;
   const host: ComposerCommandHost = {};
   if (params.compact) host.compact = params.compact;
+  if (params.startChildConversation) host.startChildConversation = params.startChildConversation;
   if (params.selectModel && params.getModelOptions) {
     const select = params.selectModel;
     const options = params.getModelOptions;

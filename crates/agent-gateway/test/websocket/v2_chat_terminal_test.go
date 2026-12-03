@@ -59,6 +59,86 @@ func TestV2ChatCommandAcceptedFlow(t *testing.T) {
 	}
 }
 
+func TestRoleDraftResumeDuringProbeAndAfterStartupDeadline(t *testing.T) {
+	sm, agent, _, cleanup := newV2BrowserTest(t)
+	defer cleanup()
+	cfg := newV2TestConfig()
+	cfg.ChatStartTimeout = 50 * time.Millisecond
+	cfg.ChatRenderStartTimeout = 50 * time.Millisecond
+	handler := pbws.NewServer(cfg, sm, nil).BrowserHandler()
+	issuer, closeIssuer := dialV2(t, handler)
+	defer closeIssuer()
+	helloV2(t, issuer, cfg.Token)
+	reconnect, closeReconnect := dialV2(t, handler)
+	defer closeReconnect()
+	helloV2(t, reconnect, cfg.Token)
+	command := func(conn *websocket.Conn, kind, id string, request *gatewayv2.ChatRequest) {
+		t.Helper()
+		sendProtoFrame(t, conn, &gatewayv2.WebClientFrame{RequestId: id, AgentId: "desktop-agent",
+			Payload: &gatewayv2.WebClientFrame_ChatCommand{ChatCommand: &gatewayv2.ChatCommandRequest{Type: kind, Request: request}},
+		})
+	}
+	command(issuer, "chat.submit", "send", &gatewayv2.ChatRequest{ClientRequestId: "role-client", RoleId: "writer", Message: "hello"})
+	probe := readOutboundEnvelope(t, agent)
+	if probe.GetPing() == nil {
+		t.Fatal("missing desktop probe")
+	}
+	command(reconnect, "chat.resume", "resume", &gatewayv2.ChatRequest{ClientRequestId: "role-client"})
+	replayed := receiveWebFrameWithID(t, reconnect, "resume").GetChatAccepted()
+	if !replayed.GetDeduped() || replayed.GetRunId() == "" || replayed.GetConversationId() != "" {
+		t.Fatalf("resume while probing = %+v", replayed)
+	}
+	sm.DispatchFromAgent("desktop-agent", &gatewayv2.AgentEnvelope{RequestId: probe.GetRequestId(),
+		Payload: &gatewayv2.AgentEnvelope_Pong{Pong: &gatewayv2.PongResponse{}},
+	})
+	accepted := receiveWebFrameWithID(t, issuer, "send").GetChatAccepted()
+	runID := replayed.GetRunId()
+	if accepted.GetRunId() != runID || readOutboundEnvelope(t, agent).GetRequestId() != runID {
+		t.Fatal("original submit and watcher attached to different runs")
+	}
+	control := func(kind, code string) {
+		sm.DispatchFromAgent("desktop-agent", &gatewayv2.AgentEnvelope{RequestId: runID,
+			Payload: &gatewayv2.AgentEnvelope_ChatControl{ChatControl: &gatewayv2.ChatControlEvent{Type: kind, State: "role_refusal", ErrorCode: code}},
+		})
+	}
+	update := func(conn *websocket.Conn, phase string) {
+		t.Helper()
+		for {
+			if u := receiveWebFrame(t, conn).GetChatCommandUpdate(); u != nil {
+				if u.GetPhase() != phase || u.GetClientRequestId() != "role-client" || u.GetRunId() != runID {
+					t.Fatalf("unexpected %s update: %+v", phase, u)
+				}
+				return
+			}
+		}
+	}
+	control("claimed", "")
+	update(issuer, "preparing")
+	update(reconnect, "preparing")
+	time.Sleep(2 * (cfg.ChatStartTimeout + cfg.ChatRenderStartTimeout))
+	control("failed", "cancelled")
+	ack := readOutboundEnvelope(t, agent)
+	if ack.GetRequestId() != runID || ack.GetChatCommand().GetType() != "chat.refusal_ack" {
+		t.Fatalf("role refusal was not acknowledged: %+v", ack)
+	}
+	update(issuer, "failed")
+	update(reconnect, "failed")
+	command(reconnect, "chat.resume", "after-cancel", &gatewayv2.ChatRequest{ClientRequestId: "role-client"})
+	if got := receiveWebFrameWithID(t, reconnect, "after-cancel").GetChatAccepted(); got.GetRunId() != runID {
+		t.Fatalf("wrong run on replay: %+v", got)
+	}
+	update(reconnect, "failed")
+	command(reconnect, "chat.resume", "missing", &gatewayv2.ChatRequest{ClientRequestId: "missing"})
+	if got := receiveWebFrameWithID(t, reconnect, "missing").GetLocalError().GetMessage(); got != "chat_command_unknown" {
+		t.Fatalf("unknown lookup = %q", got)
+	}
+	select {
+	case extra := <-agent.Outbound():
+		t.Fatalf("resume dispatched another desktop command: %+v", extra)
+	default:
+	}
+}
+
 func TestV2TerminalBrowserRequiresAgentID(t *testing.T) {
 	t.Parallel()
 

@@ -11,6 +11,7 @@ import {
   type ChatHistorySidebarContainerSource,
 } from "@liveagent/ui/components/chat/ChatHistorySidebar";
 import { useLocale } from "@liveagent/ui/i18n/index";
+import { usePublishChildSessionActivity } from "@liveagent/ui/lib/chat/childSessionActivity";
 import type { SidebarBatchDeleteOptions } from "@liveagent/ui/lib/sidebar/batchDelete";
 import { deleteSidebarConversations } from "@liveagent/ui/lib/sidebar/batchDelete";
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -27,6 +28,7 @@ import {
 } from "../../../agent-ui-adapters/sidebarChrome";
 import type { AppUpdateController } from "../../../lib/appUpdates";
 import { normalizeConversationTitle } from "../../../lib/chat/page/chatPageHelpers";
+import { getKBrainConversationId } from "../../../lib/kbrain/mapping";
 import type { UnreadConversationStore } from "../../../lib/notifications/runAttention";
 import type { WorkspaceProject, WorkspaceProjectGroup } from "../../../lib/settings";
 import type { ConversationApprovalStore } from "../conversations/conversationApprovalStore";
@@ -74,6 +76,12 @@ type ChatSidebarContainerProps = ChatHistorySidebarContainerSource & {
     },
   ) => void;
   appUpdate?: AppUpdateController;
+  /** Child sessions: folded parents, the "Start child session" entry and stopping before delete. */
+  collapsedFamilies?: readonly string[];
+  onCollapsedFamiliesChange?: (next: string[]) => void;
+  canStartChild?: (item: SidebarConversation) => boolean;
+  onStartChild?: (parentId: string) => void;
+  onStopConversation?: (id: string) => Promise<boolean>;
 };
 
 const EMPTY_UNREAD: ReadonlySet<string> = new Set();
@@ -107,6 +115,16 @@ export function ChatSidebarContainer(props: ChatSidebarContainerProps) {
   const [renameDraft, setRenameDraft] = useState("");
   const approvalConversationIds = useBlockedConversationIds(items, approvalStore);
   const questionConversationIds = useBlockedConversationIds(items, questionStore);
+  // The StartSession card and the delegated task read the child sessions' state from here.
+  usePublishChildSessionActivity({
+    currentId: props.currentConversationId,
+    items,
+    running: runningConversationIds,
+    approvals: approvalConversationIds,
+    questions: questionConversationIds,
+    resolveSessionId: getKBrainConversationId,
+    open: props.onSelectConversation,
+  });
   const unreadStore = props.unreadStore;
   const unreadConversationIds = useSyncExternalStore(
     unreadStore?.subscribe ?? subscribeNoop,
@@ -268,6 +286,11 @@ export function ChatSidebarContainer(props: ChatSidebarContainerProps) {
       onConversationWorkbenchDragIntent={props.onConversationWorkbenchDragIntent}
       onConversationOpenInWorkbenchSplit={props.onConversationOpenInWorkbenchSplit}
       onProjectWorkbenchDragIntent={props.onProjectWorkbenchDragIntent}
+      collapsedFamilies={props.collapsedFamilies}
+      onCollapsedFamiliesChange={props.onCollapsedFamiliesChange}
+      canStartChild={props.canStartChild}
+      onStartChild={props.onStartChild}
+      onStopConversation={props.onStopConversation}
       headerTop={<DesktopSidebarTitleBar />}
       brand={<DesktopSidebarBrand />}
       hideCloseButton={hideDesktopSidebarCloseButton()}

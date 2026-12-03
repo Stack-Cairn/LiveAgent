@@ -1,11 +1,15 @@
 // Sidebar 会话列表的纯 reducer：排序、合并、upsert、权威对账与后端事件应用。
 
+import { sameChildReportRefs } from "../chat/childReports";
+import { sameSessionRole } from "../settings/roles";
 import { type SidebarBackendEvent, type SidebarConversation, sameExternalRun } from "./types";
 
 export type MergeSidebarConversationOptions = {
   preserveExistingTitle?: boolean;
   preserveExistingUpdatedAt?: boolean;
   authoritative?: boolean;
+  /** `next` is a local partial row (upsertLocal): fields it lacks keep their value. */
+  partial?: boolean;
 };
 
 export type ReconcileSidebarConversationsOptions = {
@@ -93,7 +97,16 @@ function sameSidebarConversation(left: SidebarConversation, right: SidebarConver
     left.isShared === right.isShared &&
     left.selectedModelJson === right.selectedModelJson &&
     left.forkedFromSessionId === right.forkedFromSessionId &&
+    left.parentId === right.parentId &&
+    left.origin === right.origin &&
+    left.depth === right.depth &&
     sameExternalRun(left.externalRun, right.externalRun) &&
+    left.activeRun?.clientRequestId === right.activeRun?.clientRequestId &&
+    left.activeRun?.awaitingUser === right.activeRun?.awaitingUser &&
+    left.delegationState === right.delegationState &&
+    sameChildReportRefs(left.pendingChildReports, right.pendingChildReports) &&
+    left.childReportsHeld === right.childReportsHeld &&
+    sameSessionRole(left.role, right.role) &&
     left.isPending === right.isPending
   );
 }
@@ -127,7 +140,12 @@ export function mergeSidebarConversation(
     updatedAt: options?.preserveExistingUpdatedAt ? existing.updatedAt : next.updatedAt,
     providerId: mergeOptionalText(next.providerId, existing.providerId) ?? "",
     model: mergeOptionalText(next.model, existing.model) ?? "",
-    sessionId: mergeOptionalText(next.sessionId, existing.sessionId),
+    // A session ID equal to the row's own ID (older desktops' history.list) names no backend
+    // session; it must not replace the K-brain session ID a sync row brought.
+    sessionId:
+      next.sessionId?.trim() === next.id.trim() && existing.sessionId?.trim()
+        ? existing.sessionId
+        : mergeOptionalText(next.sessionId, existing.sessionId),
     cwd: mergeOptionalText(next.cwd, existing.cwd),
     isPinned: next.isPinned ?? existing.isPinned,
     pinnedAt: "pinnedAt" in next ? next.pinnedAt : existing.pinnedAt,
@@ -139,7 +157,22 @@ export function mergeSidebarConversation(
     isPending: next.isPending === true ? true : undefined,
   };
 
-  return sameSidebarConversation(existing, merged) ? existing : merged;
+  const result = options?.partial ? merged : withSummaryChildReports(merged, next);
+  return sameSidebarConversation(existing, result) ? existing : result;
+}
+
+// Pending child reports and their hold are set only while they exist, so a backend summary
+// without them means none: drop what the old row had.
+function withSummaryChildReports(
+  merged: SidebarConversation,
+  next: SidebarConversation,
+): SidebarConversation {
+  const { pendingChildReports: _reports, childReportsHeld: _held, ...rest } = merged;
+  return {
+    ...rest,
+    ...(next.pendingChildReports ? { pendingChildReports: next.pendingChildReports } : {}),
+    ...(next.childReportsHeld === true ? { childReportsHeld: true } : {}),
+  };
 }
 
 function sameSidebarConversationList(

@@ -43,6 +43,7 @@ impl ChatRunLedgerState {
 pub struct ChatRunLedgerEntry {
     pub run_id: String,
     pub conversation_id: String,
+    pub gateway_identity: Option<String>,
     pub state: ChatRunLedgerState,
     pub error_code: String,
     pub message: String,
@@ -174,6 +175,7 @@ impl ChatRunLedger {
             run_id.to_string(),
             ChatRunLedgerEntry {
                 run_id: run_id.to_string(),
+                gateway_identity: None,
                 conversation_id: conversation_id.trim().to_string(),
                 state,
                 error_code: error_code.to_string(),
@@ -183,6 +185,12 @@ impl ChatRunLedger {
             },
         );
         true
+    }
+
+    pub fn bind_gateway_identity(&mut self, run_id: &str, identity: String) {
+        if let Some(entry) = self.entries.get_mut(run_id.trim()) {
+            entry.gateway_identity.get_or_insert(identity);
+        }
     }
 
     pub fn get(&self, run_id: &str) -> Option<&ChatRunLedgerEntry> {
@@ -277,6 +285,7 @@ impl ChatRunLedger {
     ) -> ChatRunLedgerEntry {
         ChatRunLedgerEntry {
             run_id: run_id.trim().to_string(),
+            gateway_identity: None,
             conversation_id: conversation_id.trim().to_string(),
             state: ChatRunLedgerState::Running,
             error_code: String::new(),

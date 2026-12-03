@@ -184,7 +184,19 @@ func (m *Manager) ingestChatControl(agentID, requestID string, control *gatewayv
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	conversationID := s.resolveConversationLocked(agentID, runID, strings.TrimSpace(control.GetConversationId()), now)
+	conversationID := strings.TrimSpace(control.GetConversationId())
+	if controlType == "claimed" && conversationID == "" {
+		if pending := s.pendingRuns[agentScopedKey(agentID, runID)]; pending != nil && pending.roleDraft {
+			if !pending.claimed {
+				pending.claimed = true
+				s.fireCommandUpdateLocked(ChatCommandUpdate{
+					AgentID: agentID, RunID: runID, ClientRequestID: pending.clientRequestID, Phase: "preparing",
+				})
+			}
+			return
+		}
+	}
+	conversationID = s.resolveConversationLocked(agentID, runID, conversationID, now)
 	if conversationID == "" {
 		// A control for a run the gateway has no conversation for yet (the
 		// binding signal must carry a conversation id); ignore.

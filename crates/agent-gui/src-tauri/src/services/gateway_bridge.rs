@@ -230,21 +230,7 @@ fn build_proto_history_list_response(
     let conversations = page
         .items
         .into_iter()
-        .map(|item| proto::ConversationSummary {
-            id: item.id,
-            title: item.title,
-            created_at: item.created_at,
-            updated_at: item.updated_at,
-            message_count: i32::try_from(item.message_count).unwrap_or(i32::MAX),
-            provider_id: item.provider_id,
-            model: item.model,
-            session_id: item.session_id.unwrap_or_default(),
-            cwd: item.cwd.unwrap_or_default(),
-            selected_model_json: item.selected_model_json.unwrap_or_default(),
-            is_pinned: item.is_pinned,
-            pinned_at: item.pinned_at.unwrap_or_default(),
-            is_shared: item.is_shared,
-        })
+        .map(build_proto_conversation_summary)
         .collect();
 
     proto::HistoryListResponse {
@@ -495,25 +481,15 @@ pub async fn handle_history_delete(
 }
 
 pub(crate) async fn kbrain_gateway_settings(app: AppHandle) -> Result<Value, String> {
-    kbrain_gateway_resource(app, "/v1/settings").await
+    let connection = ensure_kbrain_connection(&app).await?;
+    kbrain_gateway_resource(&connection, "/v1/settings").await
 }
 
-pub(crate) async fn kbrain_gateway_mcp_settings(app: AppHandle) -> Result<Value, String> {
-    kbrain_gateway_resource(app, "/v1/mcp").await
-}
-
-async fn kbrain_gateway_resource(app: AppHandle, path: &str) -> Result<Value, String> {
-    let backend = app
-        .try_state::<Arc<KBrainBackendState>>()
-        .ok_or_else(|| "K-brain backend state is unavailable".to_string())?;
-    let connection = tauri::async_runtime::spawn_blocking({
-        let backend = Arc::clone(backend.inner());
-        let app = app.clone();
-        move || backend.ensure_started(&app)
-    })
-    .await
-    .map_err(|error| format!("K-brain backend startup task failed: {error}"))??;
-    kbrain_prompt_request(&connection, reqwest::Method::GET, path, None).await
+pub(crate) async fn kbrain_gateway_resource(
+    connection: &KBrainBackendConnection,
+    path: &str,
+) -> Result<Value, String> {
+    kbrain_prompt_request(connection, reqwest::Method::GET, path, None).await
 }
 
 pub async fn handle_provider_list(app: AppHandle) -> Result<proto::ProviderListResponse, String> {
@@ -849,7 +825,9 @@ async fn kbrain_provider_models(
         .unwrap_or_else(|| Value::Array(Vec::new())))
 }
 
-async fn ensure_kbrain_connection(app: &AppHandle) -> Result<KBrainBackendConnection, String> {
+pub(crate) async fn ensure_kbrain_connection(
+    app: &AppHandle,
+) -> Result<KBrainBackendConnection, String> {
     let backend = app
         .try_state::<Arc<KBrainBackendState>>()
         .ok_or_else(|| "K-brain backend state is unavailable".to_string())?;
@@ -1913,8 +1891,7 @@ fn parse_validate_expression(raw: &str) -> Result<String, String> {
 }
 
 fn serialize_cron_manage_result(payload: &impl serde::Serialize) -> Result<String, String> {
-    serde_json::to_string(payload)
-        .map_err(|e| format!("serialize cron manage response failed: {e}"))
+    serde_json::to_string(payload).map_err(|e| format!("serialize cron manage result: {e}"))
 }
 
 fn is_builtin_share_tool_name(name: &str) -> bool {
@@ -1948,6 +1925,7 @@ fn is_builtin_share_tool_name(name: &str) -> bool {
             | "ReadTerminal"
             | "SendMessage"
             | "SkillsManager"
+            | "StartSession"
             | "ToolSearch"
             | "SSHManager"
             | "SshManager"
@@ -2211,6 +2189,8 @@ fn build_proto_conversation_summary_from_record(
         is_pinned: record.is_pinned,
         pinned_at: record.pinned_at.unwrap_or_default(),
         is_shared: record.is_shared,
+        // Local history has no child sessions; parent_id/origin/depth stay empty.
+        ..Default::default()
     }
 }
 
@@ -2231,6 +2211,7 @@ fn build_proto_conversation_summary(
         is_pinned: summary.is_pinned,
         pinned_at: summary.pinned_at.unwrap_or_default(),
         is_shared: summary.is_shared,
+        ..Default::default()
     }
 }
 

@@ -1,7 +1,3 @@
-import {
-  type ConversationMentionReference,
-  normalizeConversationMentionReferences,
-} from "@liveagent/ui/lib/chat/mentionReferences";
 import { resolveStreamingRenderDelay } from "@liveagent/ui/lib/chat/streamingRenderPolicy";
 import type { HistoryMessageRef } from "@/lib/chat/conversationState";
 import type {
@@ -19,6 +15,12 @@ import {
 } from "@/lib/trajectory/liveTrajectory";
 
 import { alignHistory } from "./historyAlignment";
+import {
+  namedRolesField,
+  normalizeLiveConversationReferences,
+  readUserMessageRoles,
+  withUserMessageRoles,
+} from "./liveUserMessage";
 import {
   buildRowsFromEntries,
   buildTurnRows,
@@ -75,6 +77,8 @@ export type TranscriptStore = {
     text: string;
     attachments?: UserChatEntry["attachments"];
     referencedConversations?: UserChatEntry["referencedConversations"];
+    // The roles this tab asked to name, until the desktop's user_message says which it named.
+    namedRoleIds?: string[];
     // For edit-resend, truncate the visible transcript before inserting the
     // optimistic bubble so it appears at the edited turn immediately. The
     // later stream `rebased` event is an idempotent confirmation.
@@ -98,27 +102,6 @@ export type TranscriptStore = {
 };
 
 const EMPTY_RETRY_ATTEMPTS: readonly RetryAttemptRecord[] = [];
-
-function normalizeLiveConversationReferences(
-  raw: unknown,
-  currentConversationId: string,
-): ConversationMentionReference[] {
-  if (!Array.isArray(raw)) return [];
-  const references: ConversationMentionReference[] = [];
-  for (const item of raw) {
-    if (!item || typeof item !== "object") continue;
-    const record = item as Record<string, unknown>;
-    const reference: ConversationMentionReference = {
-      id: typeof record.id === "string" ? record.id : "",
-      title: typeof record.title === "string" ? record.title : "",
-      ...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
-    };
-    const updatedAt = record.updated_at ?? record.updatedAt;
-    if (typeof updatedAt === "number") reference.updatedAt = updatedAt;
-    references.push(reference);
-  }
-  return normalizeConversationMentionReferences(references, currentConversationId);
-}
 
 const EMPTY_SNAPSHOT: TranscriptSnapshot = {
   rows: [],
@@ -589,6 +572,7 @@ export function createTranscriptStore(options?: {
       payload.referenced_conversations ?? payload.referencedConversations,
       event.conversation_id ?? "",
     );
+    const roles = readUserMessageRoles(event);
     if (!text.trim() && attachments.length === 0) {
       return;
     }
@@ -608,7 +592,7 @@ export function createTranscriptStore(options?: {
       if ((next.referencedConversations?.length ?? 0) === 0 && referencedConversations.length > 0) {
         next = { ...next, referencedConversations };
       }
-      return next;
+      return withUserMessageRoles(next, roles);
     };
     if (messageRef) {
       // Fresh-open overlap: the fetched history may already render this very
@@ -639,6 +623,7 @@ export function createTranscriptStore(options?: {
             text,
             attachments,
             referencedConversations,
+            ...withUserMessageRoles({}, roles),
             messageId: messageId || undefined,
             messageRef,
             timestamp: Date.now(),
@@ -669,6 +654,7 @@ export function createTranscriptStore(options?: {
             text,
             attachments,
             referencedConversations,
+            ...withUserMessageRoles({}, roles),
             messageId: messageId || undefined,
             messageRef,
             timestamp: Date.now(),
@@ -702,6 +688,7 @@ export function createTranscriptStore(options?: {
           text,
           attachments,
           referencedConversations,
+          ...withUserMessageRoles({}, roles),
           messageId: messageId || undefined,
           messageRef,
           timestamp: Date.now(),
@@ -1350,6 +1337,7 @@ export function createTranscriptStore(options?: {
       text,
       attachments,
       referencedConversations,
+      namedRoleIds,
       baseMessageRef,
     }) => {
       const preRebaseHistoryEntries = historyEntries;
@@ -1382,6 +1370,7 @@ export function createTranscriptStore(options?: {
             text,
             attachments: attachments ?? [],
             referencedConversations: referencedConversations ?? [],
+            ...namedRolesField(namedRoleIds),
             timestamp: Date.now(),
           },
         },

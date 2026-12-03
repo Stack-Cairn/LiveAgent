@@ -2,6 +2,41 @@ import type { KBrainQuestionAnswerPayload } from "@liveagent/ui/lib/chat/askUser
 import type { CustomProvider, ProviderModelConfig } from "../settings";
 
 export const KBRAIN_PROTOCOL_VERSION = "kbrain.agent.v1" as const;
+/** Create requests accept parent_session_id; session summaries carry the parent fields. */
+export const KBRAIN_CHILD_SESSIONS_CAPABILITY = "child_sessions";
+/** `/v1/roles`; create requests accept role_id; summaries carry the session's role. */
+export const KBRAIN_SESSION_ROLES_CAPABILITY = "session_roles";
+
+/** `active_run` of a session summary: the turn running in this backend right now. */
+type KBrainActiveRun = {
+  run_id: string;
+  client_request_id: string;
+  /** An approval, question or MCP form of the turn waits for an answer. */
+  awaiting_user?: boolean;
+};
+
+/** `delegation` of a session summary: the task the model handed to this child session. */
+type KBrainDelegation = {
+  initiation: "instructed" | "suggested";
+  reason?: string;
+  /**
+   * "reported" (capability child_reports): finished and its report queued for the parent.
+   * "interrupted" and any future value: not running and not a normal completion.
+   */
+  state: "running" | "finished" | "reported" | "interrupted" | (string & {});
+  parent_run_id: string;
+  parent_tool_call_id?: string;
+  client_request_id: string;
+};
+
+/**
+ * One child session report (capability child_reports): the child, its title and how its run
+ * ended ("completed" | "failed" | "cancelled"; later backends may add values).
+ */
+type KBrainChildReportRef = { session_id: string; title: string; state: string };
+
+/** A terminal run event's `parent_run`: the parent run this run's end started (child_reports). */
+export type KBrainParentRunRef = { session_id: string; client_request_id: string };
 
 export type KBrainModelRef = {
   provider: string;
@@ -94,10 +129,15 @@ export type KBrainMessage = {
   /** "shutdown" when the backend stopped the turn while shutting down. */
   cancel_reason?: string;
   created_at?: string;
-  /** "background" on a user-role notice K-brain delivered on its own (a wait result, a process exit). */
+  /**
+   * "background" on a user-role notice K-brain delivered on its own (a wait result, a process
+   * exit); "delegated" on the task a parent conversation handed to a child session.
+   */
   origin?: string;
   /** Persisted user authorship, exposed by newer backends for history display. */
   authored?: boolean;
+  /** The child sessions a background message reports on (capability child_reports). */
+  child_reports?: KBrainChildReportRef[];
 };
 
 /** 调用如何运行（仅展示用，均可缺省）：命令类工具的退出码、是否超时，工具自身耗时。 */
@@ -238,12 +278,32 @@ export type KBrainSession = {
   /** Source session ID of a branch; older K-brain builds omit it. */
   forked_from?: string;
   fork_seq?: number;
+  /** Parent session of a child session (capability `child_sessions`); top-level sessions omit it. */
+  parent_session_id?: string;
+  /** Who started the child session; omitted for top-level sessions. */
+  origin?: "user" | "model";
+  /** Nesting depth: 0 (omitted) for top level, 1 for a child, 2 for a grandchild. */
+  depth?: number;
   /**
    * Set while another process sharing the data root (the kn terminal UI, kn run)
    * runs a turn in this session (capability `session_external_runs`). The backend
    * refuses runs and history edits for the session until it is cleared.
    */
   external_run?: KBrainExternalRun;
+  /** The turn this backend is running in the session (capability `model_child_sessions`). */
+  active_run?: KBrainActiveRun;
+  /** The task the model handed to this child session; only model-started children have it. */
+  delegation?: KBrainDelegation;
+  /** Child reports the model has not seen yet, without their text (capability child_reports). */
+  pending_child_reports?: KBrainChildReportRef[];
+  /** Set while the reports wait for the user's next run instead of starting one. */
+  child_reports_held?: boolean;
+  /**
+   * The role the session was created with (capability `session_roles`), without its prompt:
+   * `{id, name, avatar?: {glyph, color}, access?: "readonly"}`. It never changes; read it with
+   * readSessionRole, which also handles values this build does not know.
+   */
+  role?: unknown;
   messages?: KBrainMessage[];
   active_messages?: KBrainMessage[];
   tasks?: KBrainSubagent[];
@@ -394,6 +454,11 @@ export type KBrainCreateSessionRequest = {
   model: KBrainModelRef;
   title?: string;
   messages?: KBrainMessage[];
+  /** Makes the new session a child of this one (capability `child_sessions`). */
+  parent_session_id?: string;
+  origin?: "user";
+  /** Creates the session with this role (capability `session_roles`); a role's model wins. */
+  role_id?: string;
 };
 
 export type KBrainUpdateSessionRequest = {
@@ -453,6 +518,20 @@ export type KBrainRunOptions = {
    * server" is sent as an id that matches none (KBRAIN_NO_MCP_SERVERS).
    */
   mcp_server_ids?: string[];
+  /**
+   * Offer the StartSession tool in this run (agent mode). Sent only when K-brain advertises
+   * capability model_child_sessions.
+   */
+  child_sessions?: boolean;
+  /** Running child sessions above which StartSession always asks; omitted or 0 means 5. */
+  child_session_limit?: number;
+  /**
+   * The client shows the role on StartSession suggestion cards (capability agent_roles): K-brain
+   * then offers StartSession's role and reads referenced_roles. Sent only when advertised.
+   */
+  agent_roles?: boolean;
+  /** Roles the user named in this message with @; each entry has only its ID. */
+  referenced_roles?: { id: string }[];
 };
 
 /** `capabilities.run_sandbox` in /v1/health; every field may be absent on older backends. */

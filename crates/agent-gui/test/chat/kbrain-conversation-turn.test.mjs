@@ -14,7 +14,7 @@ const { turnErrorOf } = loader.loadModule("@liveagent/ui/lib/chat/assistantStatu
 const { setKBrainRuntimeConnection, clearKBrainRuntimeConnection } = loader.loadModule("src/lib/kbrain/runtimeConnection.ts");
 
 for (const [mode, runTurn] of [["text", runTextConversationTurn], ["agent", runAgentConversationTurn]]) {
-  for (const failurePath of ["/v1/sessions", "/v1/sessions/session/runs"]) {
+  for (const failurePath of ["/v1/sessions", "/v1/sessions/session/runs", "renderer lease"]) {
     test(`${mode} backend rejection at ${failurePath} never falls back to provider execution`, async (t) => {
       const requests = [];
       const attemptedUrls = [];
@@ -26,6 +26,8 @@ for (const [mode, runTurn] of [["text", runTextConversationTurn], ["agent", runA
         if (request.url === failurePath) {
           response.writeHead(503);
           response.end(JSON.stringify({ error: "backend unavailable fixture" }));
+        } else if (request.url === "/v1/sessions/session" && request.method === "DELETE") {
+          response.end(JSON.stringify({ ok: true }));
         } else if (request.url === "/v1/sessions") {
           response.writeHead(201);
           response.end(JSON.stringify({ id: "session" }));
@@ -67,11 +69,20 @@ for (const [mode, runTurn] of [["text", runTextConversationTurn], ["agent", runA
         batchLiveRoundsUpdate() {}, updateToolStatus() {}, updateGatewayBridgeToolStatus() {},
         freezeGatewayFinalProjection() {}, settleLiveTranscript() {},
         persistConversationWithHistorySync: async () => { persisted = true; return true; },
-        gatewayBridgeEvents: { queueToken() {}, queueEvent() {}, queueToolStatus() {}, emitError() {} },
+        gatewayBridgeEvents: {
+          verifyRunLease: failurePath === "renderer lease" ? async () => { throw new Error("lease expired"); } : undefined,
+          onRunAccepted: () => assert.fail("rejected turn acknowledged"),
+          queueToken() {}, queueEvent() {}, queueToolStatus() {}, emitError() {},
+        },
         hookLifecycle: Object.fromEntries(["startAgent", "startTurn", "ensureMessageEnded", "endTurn", "endAgent"].map((key) => [key, () => hooks.push(key)])),
-      }), /backend unavailable fixture/);
+      }), failurePath === "renderer lease" ? /lease expired/ : /backend unavailable fixture/);
       // Before posting a run the client reads /v1/health once for capability ai_review_per_run.
-      assert.deepEqual(requests.map(({ path }) => path), failurePath === "/v1/sessions" ? [failurePath] : ["/v1/sessions", "/v1/health", failurePath]);
+      const expected = {
+        "/v1/sessions": ["/v1/sessions"],
+        "/v1/sessions/session/runs": ["/v1/sessions", "/v1/health", failurePath],
+        "renderer lease": ["/v1/sessions", "/v1/sessions/session"],
+      };
+      assert.deepEqual(requests.map(({ path }) => path), expected[failurePath]);
       assert.equal(attemptedUrls.length, requests.length);
       assert.ok(attemptedUrls.every((url) => new URL(url).origin === origin));
       assert.ok(requests.every(({ authorization }) => authorization === "Bearer backend-token"));
@@ -80,6 +91,70 @@ for (const [mode, runTurn] of [["text", runTextConversationTurn], ["agent", runA
       assert.deepEqual(hooks, ["startAgent", "startTurn", "ensureMessageEnded", "endTurn", "endAgent"]);
     });
   }
+}
+
+for (const endpoint of ["runs", "goal"]) {
+  test(`role draft recovery keeps the original /${endpoint} POST and receipts across a lost response`, async (t) => {
+    const { createKBrainClient } = loader.loadModule("src/lib/kbrain/client.ts");
+    const origin = "http://127.0.0.1:9087";
+    const receipt = { version: "kbrain.agent.v1", conversation_id: "session", run_id: "original-run", accepted_seq: 7 };
+    const wire = { conversation_id: "session", client_request_id: "client", turn_id: "original-turn" };
+    const body = JSON.stringify(endpoint === "goal" ? { action: "set", run: wire } : wire);
+    const post = { scope: origin, sessionId: "session", clientRequestId: "client", endpoint, body };
+    const requests = [];
+    const arrived = Promise.withResolvers();
+    const admit = Promise.withResolvers();
+    const issued = new Map();
+    let pendingFirst = true;
+    let lookupStatus = 503;
+    let leaseChecks = 0;
+    const originalFetch = globalThis.fetch;
+    t.after(() => { globalThis.fetch = originalFetch; });
+    globalThis.fetch = async (url, init) => {
+      const parsed = new URL(url);
+      requests.push([init.method ?? "GET", parsed.pathname + parsed.search]);
+      assert.equal(parsed.origin, origin);
+      if (init.method === "POST") {
+        assert.equal(init.body, body);
+        assert.equal(parsed.pathname, "/v1/sessions/session/" + endpoint);
+        if (pendingFirst) {
+          pendingFirst = false;
+          arrived.resolve();
+          await admit.promise;
+        } else {
+          admit.resolve();
+        }
+        // Model K-brain's locked admission by (session, client_request_id, exact body).
+        const existing = issued.get(wire.client_request_id);
+        if (existing) assert.equal(existing, init.body);
+        else issued.set(wire.client_request_id, init.body);
+        lookupStatus = 200;
+        return Response.json(endpoint === "goal" ? { ...receipt, run: receipt } : receipt);
+      }
+      assert.equal(parsed.pathname + parsed.search, "/v1/sessions/session/runs?client_request_id=client");
+      return Response.json(lookupStatus === 200 ? receipt : { error: "lookup unavailable" }, { status: lookupStatus });
+    };
+    const client = createKBrainClient({ baseUrl: origin, token: "fixture" });
+    const verify = async () => { leaseChecks++; };
+    await assert.rejects(client.reconcileRoleDraftPost({ ...post, scope: "other" }, verify), /original role draft backend/);
+    assert.equal(requests.length, 0);
+    await assert.rejects(client.reconcileRoleDraftPost(post, verify), /lookup unavailable/);
+    assert.equal(leaseChecks, 0);
+    let fenced;
+    const originalClient = createKBrainClient({ baseUrl: origin, token: "fixture" }, async (saved) => { fenced = saved; });
+    const original = endpoint === "goal"
+      ? originalClient.postGoal("session", { action: "set", run: wire }).then((state) => state.run)
+      : originalClient.startRun(wire);
+    await arrived.promise;
+    assert.deepEqual(fenced, post);
+    lookupStatus = 404;
+    assert.deepEqual(await client.reconcileRoleDraftPost(fenced, verify), receipt);
+    assert.deepEqual(await original, receipt);
+    assert.equal(issued.size, 1);
+    assert.equal(leaseChecks, 1);
+    assert.deepEqual(await client.reconcileRoleDraftPost(post, verify), receipt);
+    assert.deepEqual(requests.map(([method]) => method), ["GET", "POST", "GET", "POST", "GET"]);
+  });
 }
 
 test("K-brain turn abort cancels an accepted backend run", async (t) => {
@@ -130,6 +205,7 @@ test("K-brain turn abort cancels an accepted backend run", async (t) => {
     server.close();
   });
   const context = { messages: [{ role: "user", content: "stop me", timestamp: 1 }] };
+  let accepted = 0;
   const run = runTextConversationTurn({
     providerId: "codex", model: "model", selectedModel: { customProviderId: "fixture", model: "model" },
     runtime: { backend: "kbrain" }, sessionId: "frontend-session", conversationId: "conversation-abort",
@@ -138,10 +214,11 @@ test("K-brain turn abort cancels an accepted backend run", async (t) => {
     getNextConversationState: () => createConversationStateFromContext(context), applyConversationState() {},
     batchLiveRoundsUpdate() {}, updateToolStatus() {}, updateGatewayBridgeToolStatus() {},
     freezeGatewayFinalProjection() {}, settleLiveTranscript() {}, persistConversationWithHistorySync: async () => true,
-    gatewayBridgeEvents: { queueToken() {}, queueEvent() {}, queueToolStatus() {}, emitError() {} },
+    gatewayBridgeEvents: { onRunAccepted() { accepted += 1; }, queueToken() {}, queueEvent() {}, queueToolStatus() {}, emitError() {} },
     hookLifecycle: Object.fromEntries(["startAgent", "startTurn", "ensureMessageEnded", "endTurn", "endAgent"].map((key) => [key, () => {}])),
   });
   await subscribed;
+  assert.equal(accepted, 1);
   controller.abort();
   await run;
   assert.ok(requests.some(({ path }) => path === "/v1/sessions/session/runs/run/cancel"));

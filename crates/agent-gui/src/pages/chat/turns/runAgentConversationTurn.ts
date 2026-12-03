@@ -1,6 +1,9 @@
 import type { AssistantMessage, Context } from "@liveagent/app/lib/agentTypes";
 import type { ComposerTurnCommand } from "@liveagent/ui/lib/chat/composerCommands";
-import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
+import type {
+  ConversationMentionReference,
+  RoleMentionReference,
+} from "@liveagent/ui/lib/chat/mentionReferences";
 import type { Locale } from "../../../i18n/config";
 import type { ProviderRuntimeConfig } from "../../../lib/chat/compaction/types";
 import type { SuppressedToolTraceSnapshot } from "../../../lib/chat/conversation/chatAbort";
@@ -73,6 +76,13 @@ export type RunAgentConversationTurnParams = {
   getCuaAllowSelfTargeting?: () => boolean;
   commandSafetyMode?: AppSettings["system"]["commandSafetyMode"];
   planModeEnabled?: boolean;
+  /** Running child sessions above which the model's StartSession asks first. */
+  childSessionLimit?: number;
+  /**
+   * Follow a run K-brain started in this conversation (a child session's task, or a turn
+   * still running after a restart) instead of sending a prompt.
+   */
+  followClientRequestId?: string;
   applyMcpOps?: (ops: McpSettingsOp[]) => void;
   remoteWebTunnelsEnabled?: boolean;
   tunnelPublicBaseUrl?: string;
@@ -90,6 +100,8 @@ export type RunAgentConversationTurnParams = {
   taskStateStore: TaskStateStore;
   conversationId: string;
   referencedConversations?: readonly ConversationMentionReference[];
+  /** Roles picked with @ for this message; checked again before they reach the run. */
+  referencedRoles?: readonly RoleMentionReference[];
   checkpointTurnId?: string;
   conversationCwd?: string;
   fallbackTitle: string;

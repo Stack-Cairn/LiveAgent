@@ -73,6 +73,7 @@ import {
 import { readSendShortcut, shouldSendOnEnter } from "../../lib/chat/sendShortcut";
 import { ComposerCommandPanel } from "./ComposerCommandPanel";
 import { ComposerCommentChips } from "./ComposerCommentChips";
+import { composerDraftFromEditor } from "./MentionComposerDraft";
 import {
   CARET_ANCHOR_TEXT,
   COMMIT_MENTION_SHA_ATTR,
@@ -82,9 +83,9 @@ import {
   collectAppMentionKeys,
   commitMentionFromElement,
   countLargePasteLines,
-  createAppMentionChip,
   createCodeMentionChip,
   createCommitMentionChip,
+  createComposerSegmentNode,
   createConversationMentionChip,
   createFileMentionChip,
   createGitFileMentionChip,
@@ -112,6 +113,7 @@ import {
   insertComposerSegmentsAtSelection,
   insertConversationMentionChip,
   insertMentionChip,
+  insertMentionChipElement,
   insertNodeAtCursor,
   insertSkillMentionChip,
   isActiveImeKeyboardEvent,
@@ -123,7 +125,6 @@ import {
   MAX_SUGGESTIONS,
   MENTION_INDEX_MAX_RESULTS,
   MENTION_REFETCH_DEBOUNCE_MS,
-  type MentionComposerAppMention,
   type MentionComposerCommitMention,
   type MentionComposerConversation,
   type MentionComposerConversationMention,
@@ -162,12 +163,20 @@ import {
   selectComposerContents,
   selectionContainsPoint,
   serializeChildren,
-  serializeChildrenToSegments,
-  serializeDraftSegments,
   stepCaretOverChip,
   writeComposerClipboardSnapshot,
   writeTextToClipboard,
 } from "./MentionComposerInternals";
+import {
+  NO_MENTION_ROLES,
+  roleMentionCategories,
+  roleMentionCategoryText,
+  roleMentionChipFor,
+  roleMentionEmptyLabel,
+  roleMentionSuggestions,
+  roleMentionsKey,
+  useRoleMentionChips,
+} from "./MentionComposerRoles";
 
 export type {
   MentionComposerApp,
@@ -216,6 +225,7 @@ export const MentionComposer = memo(
       conversationMentionsEnabled = true,
       currentConversationId,
       mentionApps = [],
+      mentionRoles = NO_MENTION_ROLES,
       commandHost,
       onCycleMode,
       className,
@@ -225,6 +235,7 @@ export const MentionComposer = memo(
     const { t } = useLocale();
     const editorRef = useRef<HTMLDivElement>(null);
     const wrapperRef = useRef<HTMLDivElement>(null);
+    useRoleMentionChips(editorRef, mentionRoles, t);
     const commandOwnerRef = useRef(currentConversationId);
     const commandPanelOwnerRef = useRef(currentConversationId);
     commandOwnerRef.current = currentConversationId;
@@ -573,6 +584,7 @@ export const MentionComposer = memo(
     );
     const conversationMentionLimitReached =
       selectedConversationIds.size >= MAX_CONVERSATION_MENTIONS;
+    const selectedRoleKey = roleMentionsKey(editorRef.current);
     const selectedAppMentionKey = collectAppMentionKeys(editorRef.current).sort().join("\n");
     const selectedAppMentionKeys = useMemo(
       () => new Set(selectedAppMentionKey ? selectedAppMentionKey.split("\n") : []),
@@ -632,6 +644,7 @@ export const MentionComposer = memo(
       if (mentionMenuMode === "root") {
         // 根级只展示引用类别，候选实体全部收进各自的二级菜单。
         const categories: MentionSuggestion[] = [
+          ...roleMentionCategories(mentionRoles),
           ...(availableMentionApps.length > 0
             ? ([{ type: "category", category: "apps" }] satisfies MentionSuggestion[])
             : []),
@@ -644,16 +657,26 @@ export const MentionComposer = memo(
         for (const suggestion of categories) {
           if (suggestion.type !== "category") continue;
           const haystack =
-            suggestion.category === "apps"
-              ? `${t("chat.composer.mentionGroupApps")} ${t("chat.composer.appsHint")}`
-              : suggestion.category === "files"
-                ? `${t("chat.composer.filesAndFolders")} ${t("chat.composer.filesAndFoldersHint")}`
-                : `${t("chat.composer.conversations")} ${t("chat.composer.conversationsHint")}`;
+            suggestion.category === "roles"
+              ? roleMentionCategoryText(t)
+              : suggestion.category === "apps"
+                ? `${t("chat.composer.mentionGroupApps")} ${t("chat.composer.appsHint")}`
+                : suggestion.category === "files"
+                  ? `${t("chat.composer.filesAndFolders")} ${t("chat.composer.filesAndFoldersHint")}`
+                  : `${t("chat.composer.conversations")} ${t("chat.composer.conversationsHint")}`;
           if (!normalizedMentionQuery || haystack.toLowerCase().includes(normalizedMentionQuery)) {
             next.push(suggestion);
           }
         }
-        return next;
+        // A typed query also matches roles by name, ahead of the categories.
+        return [
+          ...roleMentionSuggestions(mentionRoles, normalizedMentionQuery, selectedRoleKey, true),
+          ...next,
+        ];
+      }
+
+      if (mentionMenuMode === "roles") {
+        return roleMentionSuggestions(mentionRoles, normalizedMentionQuery, selectedRoleKey, false);
       }
 
       if (mentionMenuMode === "apps") {
@@ -712,9 +735,11 @@ export const MentionComposer = memo(
       availableMentionApps,
       mentionCtx,
       mentionMenuMode,
+      mentionRoles,
       mentionSessionSearchIndex,
       normalizedMentionQuery,
       selectedConversationIds,
+      selectedRoleKey,
       t,
     ]);
 
@@ -741,15 +766,17 @@ export const MentionComposer = memo(
         ? t("chat.commands.noMatching")
         : mentionCtx?.trigger === "skill"
           ? t("chat.composer.noMatchingEnabledSkills")
-          : mentionMenuMode === "apps"
-            ? t("chat.composer.noMatchingApps")
-            : mentionMenuMode === "conversations"
-              ? conversationMentionLimitReached
-                ? t("chat.composer.conversationLimitReached")
-                : t("chat.composer.noMatchingConversations")
-              : mentionMenuMode === "root"
-                ? t("chat.composer.noMatchingReferenceTypes")
-                : t("chat.composer.noMatchingFiles");
+          : mentionMenuMode === "roles"
+            ? roleMentionEmptyLabel(t, selectedRoleKey)
+            : mentionMenuMode === "apps"
+              ? t("chat.composer.noMatchingApps")
+              : mentionMenuMode === "conversations"
+                ? conversationMentionLimitReached
+                  ? t("chat.composer.conversationLimitReached")
+                  : t("chat.composer.noMatchingConversations")
+                : mentionMenuMode === "root"
+                  ? t("chat.composer.noMatchingReferenceTypes")
+                  : t("chat.composer.noMatchingFiles");
     const showEmpty =
       mentionCtx !== null && !popupLoading && !popupError && suggestions.length === 0;
     const popupVisible =
@@ -827,68 +854,11 @@ export const MentionComposer = memo(
       sel?.addRange(range);
     }, []);
 
-    const buildDraft = useCallback((): MentionComposerDraft => {
-      const el = editorRef.current;
-      if (!el) {
-        return {
-          segments: [],
-          text: "",
-          textWithoutLargePastes: "",
-          largePastes: [],
-          skillMentions: [],
-          appMentions: [],
-          commitMentions: [],
-          gitFileMentions: [],
-          conversationMentions: [],
-          codeMentions: [],
-          isEmpty: true,
-        };
-      }
-
-      const pendingComments = commentsRef.current;
-      const segments: MentionComposerDraftSegment[] = [
-        ...serializeChildrenToSegments(el, largePastesRef.current),
-        ...pendingComments.map((comment) => ({ type: "comment" as const, comment })),
-      ];
-      const largePastes: MentionComposerLargePaste[] = [];
-      const skillMentions: MentionComposerSkillMention[] = [];
-      const appMentions: MentionComposerAppMention[] = [];
-      const commitMentions: MentionComposerCommitMention[] = [];
-      const gitFileMentions: MentionComposerGitFileMention[] = [];
-      const conversationMentions: MentionComposerConversationMention[] = [];
-      const codeMentions: CodeMentionReference[] = [];
-      for (const segment of segments) {
-        if (segment.type === "largePaste") largePastes.push(segment.paste);
-        else if (segment.type === "skillMention") skillMentions.push(segment.skill);
-        else if (segment.type === "appMention") appMentions.push(segment.app);
-        else if (segment.type === "commitMention") commitMentions.push(segment.commit);
-        else if (segment.type === "gitFileMention") gitFileMentions.push(segment.file);
-        else if (segment.type === "conversationMention")
-          conversationMentions.push(segment.conversation);
-        else if (segment.type === "codeMention") codeMentions.push(segment.reference);
-      }
-
-      const text = normalizeSerializedText(serializeDraftSegments(segments));
-      const textWithoutLargePastes = largePastes.length
-        ? normalizeSerializedText(
-            serializeDraftSegments(segments.filter((segment) => segment.type !== "largePaste")),
-          )
-        : text;
-      return {
-        segments,
-        text,
-        textWithoutLargePastes,
-        largePastes,
-        skillMentions,
-        appMentions,
-        commitMentions,
-        gitFileMentions,
-        conversationMentions,
-        codeMentions,
-        comments: pendingComments.slice(),
-        isEmpty: editorTextIsEmpty(el) && pendingComments.length === 0,
-      };
-    }, []);
+    const buildDraft = useCallback(
+      (): MentionComposerDraft =>
+        composerDraftFromEditor(editorRef.current, largePastesRef.current, commentsRef.current),
+      [],
+    );
 
     const createLargePaste = useCallback((text: string): MentionComposerLargePaste => {
       const normalizedText = normalizeLogicalLineEndings(text);
@@ -1024,32 +994,9 @@ export const MentionComposer = memo(
           { includeExistingChips: false },
         );
         for (const segment of sanitizedSegments) {
-          if (segment.type === "largePaste") {
-            largePastesRef.current.set(segment.paste.id, segment.paste);
-            el.appendChild(createLargePasteChip(segment.paste));
-          } else if (segment.type === "fileMention") {
-            const chip = createFileMentionChip(segment.reference.path, segment.reference.kind);
-            if (chip) el.appendChild(chip);
-          } else if (segment.type === "quote") {
-            const chip = createQuoteChip(segment.text);
-            if (chip) el.appendChild(chip);
-          } else if (segment.type === "skillMention") {
-            el.appendChild(createSkillMentionChip(segment.skill));
-          } else if (segment.type === "appMention") {
-            el.appendChild(createAppMentionChip(segment.app));
-          } else if (segment.type === "commitMention") {
-            el.appendChild(createCommitMentionChip(segment.commit));
-          } else if (segment.type === "gitFileMention") {
-            el.appendChild(createGitFileMentionChip(segment.file));
-          } else if (segment.type === "conversationMention") {
-            const chip = createConversationMentionChip(segment.conversation);
-            if (chip) el.appendChild(chip);
-          } else if (segment.type === "codeMention") {
-            const chip = createCodeMentionChip(segment.reference);
-            if (chip) el.appendChild(chip);
-          } else if (segment.type === "text" && segment.text) {
-            el.appendChild(document.createTextNode(normalizeLogicalLineEndings(segment.text)));
-          }
+          // Comments are restored above; every other segment becomes its text or chip.
+          const node = createComposerSegmentNode(segment, largePastesRef.current);
+          if (node) el.appendChild(node);
         }
         largePasteCounterRef.current = Math.max(
           largePasteCounterRef.current,
@@ -1469,6 +1416,11 @@ export const MentionComposer = memo(
           insertAppMentionChip(mentionCtx, suggestion.app);
           // 记入最近使用榜单：下次 @ 弹层把该应用排到应用分组最前。
           recordAppMentionUse(suggestion.app);
+        } else if (suggestion.type === "role") {
+          // Already named, or the ninth: the menu offers neither, a stale highlight inserts nothing.
+          const chip = roleMentionChipFor(editorRef.current, suggestion.role);
+          if (!chip) return;
+          insertMentionChipElement(mentionCtx, chip);
         } else {
           insertMentionChip(mentionCtx, suggestion.entry.path, suggestion.entry.kind);
         }

@@ -3,11 +3,30 @@ import {
   MAX_CHAT_TRANSCRIPT_WIDTH,
   MIN_CHAT_TRANSCRIPT_WIDTH,
 } from "@liveagent/ui/lib/transcript-width/transcriptWidthModel";
-import type { ChatTranscriptSettings, FontScaleSettings } from "./types";
+import type { ChatSidebarSettings, ChatTranscriptSettings, FontScaleSettings } from "./types";
 
 export function normalizeStringArray(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
   return input.map((item) => (typeof item === "string" ? item.trim() : "")).filter(Boolean);
+}
+
+const MAX_COLLAPSED_FAMILIES = 500;
+
+/**
+ * Folded sidebar families: unique trimmed IDs, newest kept when over the cap. IDs no longer
+ * in the list are pruned by the sidebar, which knows the list; settings do not.
+ */
+export function normalizeCollapsedFamilies(input: unknown): string[] {
+  return [...new Set(normalizeStringArray(input))].slice(-MAX_COLLAPSED_FAMILIES);
+}
+
+export function normalizeChatSidebarSettings(input: unknown): ChatSidebarSettings {
+  const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  return {
+    projectsCollapsed: obj.projectsCollapsed === true,
+    recentCollapsed: obj.recentCollapsed === true,
+    collapsedFamilies: normalizeCollapsedFamilies(obj.collapsedFamilies),
+  };
 }
 
 export function normalizePositiveInteger(input: unknown, fallback: number): number {
@@ -25,6 +44,11 @@ export function normalizeIntegerInRange(
 ): number {
   const value = normalizePositiveInteger(input, fallback);
   return Math.min(max, Math.max(min, value));
+}
+
+/** Running child sessions above which StartSession asks first: 1 to 20, default 5. */
+export function normalizeChildSessionLimit(input: unknown): number {
+  return normalizeIntegerInRange(input, 1, 20, 5);
 }
 
 export function normalizeFontScale(value: unknown): number {

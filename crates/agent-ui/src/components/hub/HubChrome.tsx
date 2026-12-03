@@ -36,6 +36,7 @@ export function HubHeader(props: {
   icon?: ReactNode;
   title: string;
   subtitle?: string;
+  wrapSubtitle?: boolean;
   tone?: "amber" | "violet" | "neutral";
   actions?: ReactNode;
   prominent?: boolean;
@@ -57,6 +58,7 @@ export function HubHeader(props: {
         className={cn(
           "mx-auto flex w-full max-w-1320px gap-4",
           prominent ? "items-end" : "items-center",
+          props.wrapSubtitle && "flex-wrap gap-y-2",
         )}
       >
         {icon ? (
@@ -69,7 +71,7 @@ export function HubHeader(props: {
             {icon}
           </div>
         ) : null}
-        <div className="min-w-0 flex-1">
+        <div className={cn("min-w-0 flex-1", props.wrapSubtitle && "basis-56")}>
           {!embedded ? (
             <h1
               className={cn(
@@ -83,7 +85,8 @@ export function HubHeader(props: {
           {subtitle ? (
             <p
               className={cn(
-                "truncate text-muted-foreground",
+                "text-muted-foreground",
+                props.wrapSubtitle ? "break-words" : "truncate",
                 prominent ? "mt-1.5 text-sm" : "mt-0.5 text-xs",
               )}
               title={subtitle}

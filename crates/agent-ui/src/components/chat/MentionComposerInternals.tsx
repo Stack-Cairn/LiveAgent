@@ -20,7 +20,6 @@ import {
   createCodeMentionReference,
   createConversationMentionReference,
   createFileMentionReference,
-  escapeMarkdownReferenceLabel,
   type FileMentionKind,
   fileMentionDisplayName,
   fileMentionTitle,
@@ -28,13 +27,24 @@ import {
   formatCodeMentionToken,
   formatConversationMentionToken,
   formatFileMentionToken,
-  formatMarkdownReferenceDestination,
+  formatRoleMentionToken,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
   buildComposerQuoteInsertion,
   normalizeQuoteText,
 } from "@liveagent/ui/lib/chat/transcriptQuote";
 import { copyTextToClipboard } from "@liveagent/ui/lib/shared/clipboard";
+import {
+  createRoleMentionChip,
+  ROLE_MENTION_ID_ATTR,
+  roleMentionClipboardSegment,
+  roleMentionSegment,
+} from "./MentionComposerRoles";
+import {
+  formatCommitMentionToken,
+  formatGitFileMentionToken,
+  formatSkillMentionToken,
+} from "./MentionComposerTokens";
 import { mentionChipClassName } from "./mentionChipStyles";
 
 export {
@@ -119,36 +129,6 @@ export { usesCustomComposerContextMenu };
 /* ------------------------------------------------------------------ */
 /*  DOM helpers                                                        */
 /* ------------------------------------------------------------------ */
-
-export function formatSkillMentionToken(skill: Pick<MentionComposerSkillMention, "name">) {
-  return `/${skill.name}`;
-}
-
-export function formatCommitMentionToken(
-  commit: Pick<MentionComposerCommitMention, "sha" | "shortSha" | "subject" | "githubUrl">,
-) {
-  const shortSha = commit.shortSha || commit.sha.slice(0, 7);
-  const subject = commit.subject.trim() || shortSha;
-  const label = `commit ${shortSha}: ${subject}`;
-  if (commit.githubUrl?.trim()) {
-    return `[${escapeMarkdownReferenceLabel(label)}](${formatMarkdownReferenceDestination(commit.githubUrl.trim())})`;
-  }
-  return `${label} (${commit.sha})`;
-}
-
-export function formatGitFileMentionToken(
-  file: Pick<
-    MentionComposerGitFileMention,
-    "path" | "commitSha" | "shortSha" | "refName" | "githubUrl"
-  >,
-) {
-  const refLabel = file.refName || file.shortSha || file.commitSha.slice(0, 7);
-  const label = `git file ${refLabel}: ${file.path}`;
-  if (file.githubUrl?.trim()) {
-    return `[${escapeMarkdownReferenceLabel(label)}](${formatMarkdownReferenceDestination(file.githubUrl.trim())})`;
-  }
-  return `${label} (${file.commitSha})`;
-}
 
 export { formatConversationMentionToken };
 
@@ -290,6 +270,9 @@ export function collectDraftSegments(
           childParts.push({ type: "appMention", app });
           childIsLogical = true;
         }
+      } else if (el.hasAttribute(ROLE_MENTION_ID_ATTR)) {
+        childParts.push(roleMentionSegment(el));
+        childIsLogical = true;
       } else {
         const largePasteId = el.getAttribute(LARGE_PASTE_TAG_ATTR);
         const largePaste = largePasteId ? largePastes.get(largePasteId) : undefined;
@@ -353,6 +336,7 @@ function serializeDraftSegment(
   if (segment.type === "conversationMention")
     return formatConversationMentionToken(segment.conversation);
   if (segment.type === "codeMention") return formatCodeMentionToken(segment.reference);
+  if (segment.type === "roleMention") return formatRoleMentionToken(segment.role);
   return segment.text;
 }
 
@@ -977,6 +961,7 @@ export function normalizeComposerClipboardSegment(
     });
     return reference ? { type, reference } : null;
   }
+  if (type === "roleMention") return roleMentionClipboardSegment(segment);
   return null;
 }
 
@@ -1087,6 +1072,9 @@ export function parseSerializedComposerText(
     } else if (segment.type === "codeRef") {
       segments.push({ type: "codeMention", reference: segment.reference });
       matched = true;
+    } else if (segment.type === "role") {
+      // Pasted text never names a role.
+      pushTextSegment(segments, `@${segment.reference.name}`);
     }
   }
   return matched ? segments : null;
@@ -1186,6 +1174,7 @@ export function isComposerChipElement(node: Node | null): node is HTMLElement {
       node.hasAttribute(CONVERSATION_MENTION_ID_ATTR) ||
       node.hasAttribute(GIT_FILE_MENTION_PATH_ATTR) ||
       node.hasAttribute(CODE_MENTION_PATH_ATTR) ||
+      node.hasAttribute(ROLE_MENTION_ID_ATTR) ||
       node.hasAttribute(LARGE_PASTE_TAG_ATTR))
   );
 }
@@ -1813,6 +1802,8 @@ export function createComposerSegmentNode(
   if (segment.type === "conversationMention") {
     return createConversationMentionChip(segment.conversation);
   }
+  // Only the composer's own drafts carry role segments; pastes turn them into text first.
+  if (segment.type === "roleMention") return createRoleMentionChip(segment.role);
   // Comments live in the chip row above the editor, never inline.
   if (segment.type === "comment") return null;
   return createCodeMentionChip(segment.reference);

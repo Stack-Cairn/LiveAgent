@@ -1,3 +1,5 @@
+import { readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
+import { readSessionRole } from "@liveagent/ui/lib/settings/roles";
 import { listPinnedSidebarConversations } from "@liveagent/ui/lib/sidebar/pinnedHistory";
 // Web-only SidebarBackend adapter over the gateway WebSocket client. NOT
 // byte-mirrored: everything gateway-specific (snake_case summaries, epoch
@@ -73,6 +75,50 @@ export function normalizeGatewayConversationSummary(
     pinnedAt: summary.is_pinned === true && pinnedAt > 0 ? pinnedAt : null,
     isShared: summary.is_shared === true,
     ...(summary.is_archived === true ? { isArchived: true } : {}),
+    ...normalizeGatewayChildRelation(summary),
+    ...normalizeGatewayChildReports(summary),
+    ...normalizeGatewaySessionRole(summary),
+  };
+}
+
+// The role snapshot: only present on rows with a role. A role never changes, so a merge keeps
+// the row's role when a summary leaves it out (reconcile.ts), as it keeps parentId.
+function normalizeGatewaySessionRole(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "role"> {
+  const raw = summary.role_json?.trim();
+  if (!raw) return {};
+  try {
+    const role = readSessionRole(JSON.parse(raw));
+    return role ? { role } : {};
+  } catch {
+    return {};
+  }
+}
+
+// Pending child reports and their hold: only present when set, so other rows keep their shape.
+// Any merge of a backend summary clears them when absent (reconcile.ts withSummaryChildReports).
+function normalizeGatewayChildReports(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "pendingChildReports" | "childReportsHeld"> {
+  const pendingChildReports = readChildReportRefs(summary.pending_child_reports);
+  return {
+    ...(pendingChildReports ? { pendingChildReports } : {}),
+    ...(summary.child_reports_held === true ? { childReportsHeld: true } : {}),
+  };
+}
+
+// Child-session fields: only present on children, so top-level rows keep their shape.
+function normalizeGatewayChildRelation(
+  summary: ConversationSummary,
+): Pick<SidebarConversation, "parentId" | "origin" | "depth"> {
+  const parentId = summary.parent_id?.trim();
+  if (!parentId || parentId === summary.id) return {};
+  const depth = summary.depth;
+  return {
+    parentId,
+    ...(summary.origin === "user" || summary.origin === "model" ? { origin: summary.origin } : {}),
+    ...(typeof depth === "number" && Number.isInteger(depth) && depth > 0 ? { depth } : {}),
   };
 }
 

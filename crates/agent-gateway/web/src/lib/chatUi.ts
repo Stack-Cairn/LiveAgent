@@ -8,6 +8,7 @@ import { createUuid } from "@liveagent/ui/lib/shared/id";
 export { hashText } from "@liveagent/ui/lib/shared/hash";
 
 import type { ToolCall, ToolResultMessage, Usage } from "@liveagent/ui/lib/chat/agentTypes";
+import { type ChildReportRef, readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import {
   type HostedSearchBlock,
   normalizeHostedSearchBlock,
@@ -18,6 +19,7 @@ import { isKBrainErrorMessageId, readTurnErrorDetail } from "@liveagent/ui/lib/c
 import {
   getUserMessageAttachments,
   getUserMessageDisplayText,
+  getUserMessageNamedRoleIds,
   getUserMessageReferencedConversations,
   type PendingUploadedFile,
 } from "@liveagent/ui/lib/chat/uploadedFiles";
@@ -25,6 +27,7 @@ import { hashText } from "@liveagent/ui/lib/shared/hash";
 import type { Message as WireMessage } from "@/lib/agentTypes";
 import type { HistoryMessageRef } from "@/lib/chat/conversationState";
 import { summarizeToolCall as summarizeDesktopToolCall, type UiRound } from "@/lib/chat/uiMessages";
+import { namedRolesField } from "./chat/transcript/liveUserMessage";
 
 import type { ChatCheckpointPayload, ChatEvent, ConversationSummary } from "./gatewayTypes";
 
@@ -50,8 +53,16 @@ type SharedGatewayChatEntry = SharedChatEntry<
     messageRef?: HistoryMessageRef;
     timestamp?: number;
     referencedConversations?: ConversationMentionReference[];
+    /** The roles the message named; its other role tokens show as text. */
+    namedRoleIds?: string[];
+    /** Roles this tab named that the desktop's table refused (live only). */
+    droppedRoles?: { id: string; name: string }[];
     /** A notice the backend delivered on its own; shown as a system line, not a user bubble. */
     backgroundNotice?: boolean;
+    /** The task a parent conversation handed to this child session. */
+    delegatedTask?: boolean;
+    /** The child sessions a background notice reports on (K-brain child_reports). */
+    childReports?: ChildReportRef[];
   },
   {
     timestamp?: number;
@@ -100,7 +111,16 @@ type StoredMessage = {
   summaryMeta?: unknown;
   liveAgentHistoryRef?: unknown;
   liveAgentBackgroundNotice?: unknown;
+  liveAgentDelegatedTask?: unknown;
+  liveAgentChildReports?: unknown;
 };
+
+// Child report refs count only on a background notice, and only in their validated shape.
+function historyChildReports(message: StoredMessage): { childReports?: ChildReportRef[] } {
+  if (message.liveAgentBackgroundNotice !== true) return {};
+  const refs = readChildReportRefs(message.liveAgentChildReports);
+  return refs ? { childReports: refs } : {};
+}
 
 function readMessageTimestamp(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
@@ -800,10 +820,13 @@ export function parseHistoryMessagesJson(raw: string): ChatEntry[] {
           text,
           attachments,
           referencedConversations,
+          ...namedRolesField(getUserMessageNamedRoleIds(userRecord)),
           messageId: messageRef?.messageId,
           messageRef,
           timestamp: readMessageTimestamp(message.timestamp),
           ...(message.liveAgentBackgroundNotice === true ? { backgroundNotice: true } : {}),
+          ...(message.liveAgentDelegatedTask === true ? { delegatedTask: true } : {}),
+          ...historyChildReports(message),
         });
       }
       continue;

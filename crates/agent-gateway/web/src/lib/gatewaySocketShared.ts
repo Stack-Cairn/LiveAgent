@@ -2,6 +2,8 @@ import { buildHistoryMessageRefPayload } from "@liveagent/ui/lib/chat/historyMes
 import {
   type ConversationMentionReference,
   normalizeConversationMentionReferences,
+  normalizeRoleMentionReferences,
+  type RoleMentionReference,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import type { GatewaySettingsSyncPayload } from "@liveagent/ui/lib/settings/sync";
@@ -34,7 +36,11 @@ import type {
   WorkspaceActivityEventPayload,
 } from "@liveagent/ui/lib/workspace-activity/types";
 import type { HistoryMessageRef } from "@/lib/chat/conversationState";
-import type { ChatCommandUpdate, ConversationActivityEvent } from "@/lib/chat/stream/streamTypes";
+import type {
+  ChatCommandAccepted,
+  ChatCommandUpdate,
+  ConversationActivityEvent,
+} from "@/lib/chat/stream/streamTypes";
 import { isGatewayLocalWorkspaceAgentId } from "./gatewayAgentSelection";
 import type {
   AgentStatus,
@@ -88,7 +94,7 @@ export type GatewayChatSystemSettings = {
 };
 
 export type GatewayChatCommandInput = {
-  type: "chat.submit" | "chat.edit_resend";
+  type: "chat.submit" | "chat.edit_resend" | "chat.resume";
   message: string;
   conversationId?: string;
   selectedModel?: GatewaySelectedModel;
@@ -105,6 +111,12 @@ export type GatewayChatCommandInput = {
   goalText?: string;
   promptCommand?: boolean;
   planCommand?: boolean;
+  /** First turn of a child conversation started from the WebUI. */
+  parentConversationId?: string;
+  /** First turn of a new conversation: the role it is created with (session_roles). */
+  roleId?: string;
+  /** Roles picked with @ for this message (agent_roles); only their IDs are sent. */
+  referencedRoles?: readonly RoleMentionReference[];
 };
 
 export type SkillListResponse = {
@@ -574,6 +586,11 @@ export function buildChatCommandPayload(input: GatewayChatCommandInput) {
       mcp_servers: systemSettings?.mcpServerIds
         ? { server_ids: [...systemSettings.mcpServerIds] }
         : undefined,
+      parent_conversation_id: input.parentConversationId?.trim() || "",
+      role_id: input.roleId?.trim() || "",
+      referenced_roles: normalizeRoleMentionReferences(input.referencedRoles).map(({ id }) => ({
+        id,
+      })),
       runtime_controls: input.runtimeControls
         ? {
             thinking_enabled: input.runtimeControls.thinkingEnabled,
@@ -595,6 +612,25 @@ export type RawChatCommandResponse = {
   conversation_id?: string;
   accepted_seq?: number;
 };
+
+export function normalizeChatCommandAccepted(
+  response: RawChatCommandResponse,
+  requestedConversationId?: string,
+): ChatCommandAccepted {
+  const runId = String(response.run_id ?? "").trim();
+  if (!runId) {
+    throw new Error("Gateway chat command returned no run_id");
+  }
+  return {
+    runId,
+    conversationId:
+      String(response.conversation_id ?? "").trim() || requestedConversationId?.trim() || "",
+    acceptedSeq:
+      typeof response.accepted_seq === "number" && Number.isFinite(response.accepted_seq)
+        ? response.accepted_seq
+        : 0,
+  };
+}
 
 export type RawChatQueueResponse = {
   accepted?: boolean;

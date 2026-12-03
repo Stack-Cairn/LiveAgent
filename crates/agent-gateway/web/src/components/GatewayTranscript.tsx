@@ -6,7 +6,9 @@ import { BackgroundNoticeMessage } from "@liveagent/ui/components/chat/Backgroun
 import { ChatEmptyState } from "@liveagent/ui/components/chat/ChatEmptyState";
 import { ChatFileLinkContextMenuHost } from "@liveagent/ui/components/chat/ChatFileLinkContextMenu";
 import { ContextCheckpointCard } from "@liveagent/ui/components/chat/ContextCheckpointCard";
+import { DelegatedTaskMessage } from "@liveagent/ui/components/chat/DelegatedTaskMessage";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
+import { PendingChildReports } from "@liveagent/ui/components/chat/PendingChildReports";
 import { ProcessDisclosureProvider } from "@liveagent/ui/components/chat/processDisclosure";
 import { RetryDetailsBlock } from "@liveagent/ui/components/chat/RetryDetailsBlock";
 import {
@@ -24,6 +26,7 @@ import {
 } from "@liveagent/ui/components/chat/TurnErrorNotice";
 import { UserMessageBubbleBody } from "@liveagent/ui/components/chat/UserMessageBubbleBody";
 import { Loader2 } from "@liveagent/ui/components/IconSet";
+import { DroppedRolesNote } from "@liveagent/ui/components/roles/DroppedRolesNote";
 import { useLocale } from "@liveagent/ui/i18n/LocaleContext";
 import {
   normalizeLiveToolStatus,
@@ -250,6 +253,8 @@ function CheckpointCard(props: {
 // others, and streaming flushes bail on every settled user row.
 const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props: {
   row: Extract<TranscriptRow, { kind: "user" }>;
+  /** The pane's own conversation: a delegated task links to its parent. */
+  conversationId?: string;
   isStreaming: boolean;
   readOnly?: boolean;
   isCopied: boolean;
@@ -268,6 +273,7 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
 }) {
   const {
     row,
+    conversationId,
     isStreaming,
     readOnly = false,
     isCopied,
@@ -286,7 +292,10 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
   const editTitle = missingStableRef ? t("chat.gatewayHistory.editUnavailable") : t("chat.edit");
 
   if (row.backgroundNotice) {
-    return <BackgroundNoticeMessage text={row.text} />;
+    return <BackgroundNoticeMessage text={row.text} childReports={row.childReports} />;
+  }
+  if (row.delegatedTask) {
+    return <DelegatedTaskMessage text={row.text} conversationId={conversationId} />;
   }
 
   if (isEditing && effectiveMessageRef) {
@@ -324,7 +333,9 @@ const GatewayUserMessageRowBody = memo(function GatewayUserMessageRowBody(props:
         imagePreviewMode="imageKind"
         loadCommitDetails={loadCommitDetails}
         legacyInlineFileMentions
+        namedRoleIds={row.namedRoleIds}
       />
+      {row.droppedRoles ? <DroppedRolesNote roles={row.droppedRoles} /> : null}
       <TranscriptUserMessageActions
         timestamp={row.timestamp}
         copied={isCopied}
@@ -930,6 +941,7 @@ const GatewayTranscriptListRegion = memo(function GatewayTranscriptListRegion(pr
             >
               <GatewayUserMessageRowBody
                 row={row}
+                conversationId={conversationId}
                 isStreaming={isStreaming}
                 readOnly={readOnly}
                 isCopied={copiedMessageId === row.key}
@@ -1210,6 +1222,9 @@ export function GatewayTranscript({
             redactToolContent={redactToolContent}
           />
         </ProcessDisclosureProvider>
+        {conversationId && !readOnly ? (
+          <PendingChildReports conversationId={conversationId} />
+        ) : null}
         {shouldShowInlineError ? (
           <div
             className={cn(

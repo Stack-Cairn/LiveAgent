@@ -506,10 +506,30 @@ fn system_value_with_defaults(raw: Option<Value>, default_workdir: &str) -> Valu
         SYSTEM_DEFAULT_TIME_ZONE_KEY.to_string(),
         normalize_default_time_zone_value(system.get(SYSTEM_DEFAULT_TIME_ZONE_KEY)),
     );
+    // Optional: stored only once the user changed it; the frontend defaults to 5.
+    if let Some(limit) = system.get(SYSTEM_CHILD_SESSION_LIMIT_KEY) {
+        let limit = normalize_child_session_limit_value(Some(limit));
+        system.insert(SYSTEM_CHILD_SESSION_LIMIT_KEY.to_string(), limit);
+    }
     // 派生只读键:无论调用方传入什么都不采信,由 load_system_with_defaults 重新注入。
     system.remove(SYSTEM_RESOLVED_TIME_ZONE_KEY);
 
     Value::Object(system)
+}
+
+/// Child session limit: a positive integer (number or numeric string) clamped to 1..=20; anything
+/// else is the default 5. Same rule as the frontend normalizeChildSessionLimit.
+fn normalize_child_session_limit_value(raw: Option<&Value>) -> Value {
+    let numeric = match raw {
+        Some(Value::Number(number)) => number.as_f64(),
+        Some(Value::String(text)) => text.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    let limit = numeric
+        .filter(|value| value.is_finite() && value.floor() > 0.0)
+        .map(|value| value.floor().min(20.0) as i64)
+        .unwrap_or(5);
+    Value::from(limit.max(1))
 }
 
 /// 默认时区:非字符串 / 空串 / chrono_tz 无法解析的名字一律收敛为 ""(自动)。
@@ -759,6 +779,7 @@ fn save_system_with_default_workdir(
         [
             SYSTEM_WORKSPACE_PROJECT_ORDER_KEY,
             SYSTEM_SIDEBAR_PINNED_ORDER_KEY,
+            SYSTEM_CHILD_SESSION_LIMIT_KEY,
         ]
         .into_iter()
         .filter(|key| system.contains_key(*key)),
@@ -796,4 +817,42 @@ fn refresh_system_proxy_state(conn: &Connection) -> Result<(), String> {
 pub fn initialize_system_proxy_from_db() -> Result<(), String> {
     let conn = open_db()?;
     refresh_system_proxy_state(&conn)
+}
+
+#[cfg(test)]
+mod child_session_limit_tests {
+    use super::*;
+
+    fn open_memory_db() -> Connection {
+        let conn = Connection::open_in_memory().expect("open in-memory sqlite");
+        initialize_schema(&conn).expect("initialize schema");
+        conn
+    }
+
+    #[test]
+    fn child_session_limit_is_clamped_with_default_five() {
+        let read = |raw: Option<Value>| normalize_child_session_limit_value(raw.as_ref());
+        assert_eq!(read(None), Value::from(5));
+        assert_eq!(read(Some(Value::from(3))), Value::from(3));
+        assert_eq!(read(Some(Value::from("12"))), Value::from(12));
+        assert_eq!(read(Some(Value::from(99))), Value::from(20));
+        assert_eq!(read(Some(Value::from(0))), Value::from(5));
+        assert_eq!(read(Some(Value::from(-2))), Value::from(5));
+        assert_eq!(read(Some(Value::from(2.7))), Value::from(2));
+        assert_eq!(read(Some(Value::from("many"))), Value::from(5));
+        assert_eq!(read(Some(Value::Bool(true))), Value::from(5));
+    }
+
+    #[test]
+    fn child_session_limit_is_saved_only_when_set() {
+        let mut conn = open_memory_db();
+        save_system_with_default_workdir(&mut conn, json!({ "executionMode": "tools" }), "/tmp/p")
+            .expect("save without a limit");
+        let loaded = load_system(&conn).expect("load").expect("system");
+        assert!(loaded.get(SYSTEM_CHILD_SESSION_LIMIT_KEY).is_none());
+        let payload = json!({ "executionMode": "tools", "childSessionLimit": 40 });
+        save_system_with_default_workdir(&mut conn, payload, "/tmp/p").expect("save with a limit");
+        let loaded = load_system(&conn).expect("load").expect("system");
+        assert_eq!(loaded.get(SYSTEM_CHILD_SESSION_LIMIT_KEY), Some(&Value::from(20)));
+    }
 }

@@ -20,6 +20,8 @@ import {
   parseMarkdownCodeMentionReference,
   parseMarkdownConversationMentionReference,
   parseMarkdownFileMentionReference,
+  parseMarkdownRoleMentionReference,
+  type RoleMentionReference,
   unescapeMarkdownReferenceLabel,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
@@ -71,6 +73,8 @@ export type UserMessageSegment =
   | { type: "gitFile"; file: GitFileDisplayReference }
   | { type: "codeRef"; reference: CodeMentionReference }
   | { type: "conversation"; reference: ConversationMentionReference }
+  /** Display only: whether the role was named for the run is the run option, not this text. */
+  | { type: "role"; reference: RoleMentionReference }
   | {
       type: "pastedText";
       reference: PastedTextDisplayReference;
@@ -79,6 +83,11 @@ export type UserMessageSegment =
 
 type UserMessageTokenizeOptions = {
   legacyInlineFileMentions?: boolean;
+  /**
+   * The roles the message named (its referenced_roles). Only their tokens become role chips;
+   * any other role token (resent, pasted or typed) reads as `@name` text.
+   */
+  namedRoleIds?: readonly string[];
 };
 
 export type CommitDisplayReference = {
@@ -480,11 +489,15 @@ function tokenizeMentions(text: string, options: UserMessageTokenizeOptions): Us
       gitFile || commit || codeRef
         ? null
         : parseMarkdownConversationMentionReference(label, destination);
-    const reference =
+    const role =
       gitFile || commit || codeRef || conversation
         ? null
+        : parseMarkdownRoleMentionReference(label, destination);
+    const reference =
+      gitFile || commit || codeRef || conversation || role
+        ? null
         : parseMarkdownFileMentionReference(label, destination);
-    if (!gitFile && !commit && !codeRef && !conversation && !reference) continue;
+    if (!gitFile && !commit && !codeRef && !conversation && !role && !reference) continue;
 
     if (matchIndex > cursor) {
       appendSegments(segments, tokenizeInlineMentions(text.slice(cursor, matchIndex), options));
@@ -497,6 +510,9 @@ function tokenizeMentions(text: string, options: UserMessageTokenizeOptions): Us
       segments.push({ type: "codeRef", reference: codeRef });
     } else if (conversation) {
       segments.push({ type: "conversation", reference: conversation });
+    } else if (role) {
+      if (options.namedRoleIds?.includes(role.id)) segments.push({ type: "role", reference: role });
+      else pushTextSegment(segments, `@${role.name}`);
     } else if (reference) {
       segments.push({ type: "mention", reference });
     }
@@ -562,6 +578,7 @@ function userMessageSegmentDisplayText(part: UserMessageSegment): string {
     return `${codeMentionDisplayName(part.reference)}:${codeMentionLineLabel(part.reference)}`;
   }
   if (part.type === "conversation") return part.reference.title;
+  if (part.type === "role") return `@${part.reference.name}`;
   return part.file.displayLabel || part.reference.label;
 }
 
@@ -597,7 +614,7 @@ function commentsBlockStart(text: string) {
 /**
  * Single-line plain-text projection of a submitted user message, for places
  * that cannot render chips (conversation titles, the title model's input).
- * Reference tokens become the text their chip shows: a conversation its title,
+ * Reference tokens become the text their chip shows: a conversation its title, a role `@name`,
  * a file or directory its name, a code reference `file:lines`, a commit its
  * short sha and subject, a git file `name@ref`, a skill or command `/name`, an
  * app its name, a pasted text its label. Markdown blockquotes and the trailing

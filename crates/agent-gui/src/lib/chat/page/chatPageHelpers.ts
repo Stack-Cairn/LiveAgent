@@ -182,6 +182,8 @@ export function createPendingHistoryItem(params: {
   cwd?: string;
   createdAt: number;
   updatedAt?: number;
+  /** Parent conversation of a child session started here. */
+  parentId?: string;
 }) {
   const {
     conversationId,
@@ -192,6 +194,7 @@ export function createPendingHistoryItem(params: {
     cwd,
     createdAt,
     updatedAt = Date.now(),
+    parentId,
   } = params;
   return {
     id: conversationId,
@@ -202,6 +205,8 @@ export function createPendingHistoryItem(params: {
     cwd,
     createdAt,
     updatedAt,
+    // Spread only when set: a local upsert without the key keeps an existing parent.
+    ...(parentId ? { parentId, origin: "user" as const } : {}),
     isPending: true,
   } satisfies ChatHistorySummary;
 }

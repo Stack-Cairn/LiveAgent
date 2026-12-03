@@ -43,5 +43,9 @@ test("WebUI memory switch travels as kbrainMemory and never touches LiveAgent or
 test("WebUI reports no memory switch when the gateway projection has none", async () => {
   const kbrain = loadAdapter({ getSettings: async () => ({ customProviders: [] }), updateSettings: async () => {} });
   assert.equal((await kbrain.getSettings()).memory, undefined);
-  assert.equal(kbrain.getCapabilities, undefined, "WebUI cannot reach /v1/health and relies on the document");
+  // WebUI cannot reach /v1/health: its capabilities are assumed, so the document decides.
+  const { loadMemorySwitch } = createWebModuleLoader({
+    rootDir: fileURLToPath(new URL("../", import.meta.url)),
+  }).loadModule("@liveagent/ui/pages/settings/memory/MemorySwitch.tsx");
+  assert.equal(await loadMemorySwitch(kbrain), null);
 });

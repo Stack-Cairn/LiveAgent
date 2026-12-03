@@ -1,9 +1,11 @@
 import type { AssistantMessage, Context, Message } from "@liveagent/app/lib/agentTypes";
+import { type ChildReportRef, readChildReportRefs } from "@liveagent/ui/lib/chat/childReports";
 import type { HistoryMessageRef } from "@liveagent/ui/lib/chat/historyMessageRef";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
 import {
   getUserMessageAttachments,
   getUserMessageDisplayText,
+  getUserMessageNamedRoleIds,
   getUserMessageReferencedConversations,
   type PendingUploadedFile,
   stripUploadedFilesMessageMetadata,
@@ -122,10 +124,16 @@ export type RenderUserMessage = {
   text: string;
   attachments: PendingUploadedFile[];
   referencedConversations: ConversationMentionReference[];
+  /** The roles the message named; its other role tokens show as text. */
+  namedRoleIds?: string[];
   timestamp: number;
   isFromCompactedSegment: boolean;
   /** A notice the backend delivered on its own; shown as a system line, not a user bubble. */
   backgroundNotice?: boolean;
+  /** The task a parent conversation handed to this child session. */
+  delegatedTask?: boolean;
+  /** The child sessions a background notice reports on (K-brain child_reports). */
+  childReports?: ChildReportRef[];
 };
 
 export type RenderAssistantGroup = {
@@ -645,6 +653,22 @@ export function isBackgroundNoticeMessage(message: Message | undefined): boolean
   );
 }
 
+function isDelegatedTaskMessage(message: Message | undefined): boolean {
+  return (
+    (message as { liveAgentDelegatedTask?: unknown } | undefined)?.liveAgentDelegatedTask === true
+  );
+}
+
+/** Child report refs the K-brain history adapter put on a background notice. */
+function backgroundNoticeChildReports(message: Message | undefined) {
+  const refs = isBackgroundNoticeMessage(message)
+    ? readChildReportRefs(
+        (message as { liveAgentChildReports?: unknown } | undefined)?.liveAgentChildReports,
+      )
+    : undefined;
+  return refs ? { childReports: refs } : {};
+}
+
 function readInjectedHistoryMessageRef(message: Message | undefined) {
   if (!message) return undefined;
   const candidate = (message as Message & { liveAgentHistoryRef?: unknown }).liveAgentHistoryRef;
@@ -736,9 +760,14 @@ function getTimelineGroupItems(
         referencedConversations: source
           ? getUserMessageReferencedConversations(source as Message & Record<string, unknown>)
           : [],
+        namedRoleIds: source
+          ? getUserMessageNamedRoleIds(source as Message & Record<string, unknown>)
+          : [],
         timestamp: getMessageTimestamp(source),
         isFromCompactedSegment: isCompacted,
         ...(isBackgroundNoticeMessage(source) ? { backgroundNotice: true } : {}),
+        ...(isDelegatedTaskMessage(source) ? { delegatedTask: true } : {}),
+        ...backgroundNoticeChildReports(source),
       });
       continue;
     }

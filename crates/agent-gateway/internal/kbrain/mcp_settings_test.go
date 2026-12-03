@@ -35,6 +35,11 @@ func TestRelayMCPSettingsReadSaveClearAndFailure(t *testing.T) {
 			_, _ = io.WriteString(w, `{"globalTemplates":[],"projectPrompts":{"opaque-id":{"workdir":"/canonical/project","sourceWorkdir":"/project","prompt":"persisted prompt","strategy":"replace"}}}`)
 			return
 		}
+		if r.URL.Path == "/v1/roles" {
+			// A backend without session_roles: the snapshot says so and still loads.
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path != "/v1/mcp" {
 			t.Errorf("path=%s", r.URL)
 			return
@@ -60,6 +65,13 @@ func TestRelayMCPSettingsReadSaveClearAndFailure(t *testing.T) {
 	}
 	if !strings.Contains(get.GetSettingsJson(), `"browserLocalSettings":["locale","theme","system","customSettings"]`) {
 		t.Fatalf("relay snapshot does not declare browser-local fields: %s", get.GetSettingsJson())
+	}
+	// The relay opens no child sessions, so its snapshot says @ cannot name roles.
+	if !strings.Contains(get.GetSettingsJson(), `"roleDispatch":false`) {
+		t.Fatalf("relay snapshot without roleDispatch:false: %s", get.GetSettingsJson())
+	}
+	if !strings.Contains(get.GetSettingsJson(), `"roles":[]`) || !strings.Contains(get.GetSettingsJson(), `"rolesRevision":null`) {
+		t.Fatalf("relay snapshot does not say the backend has no roles: %s", get.GetSettingsJson())
 	}
 	var snapshot struct {
 		Projects map[string]gatewayProjectPrompt `json:"projectPrompts"`

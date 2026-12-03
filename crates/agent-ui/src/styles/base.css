@@ -242,6 +242,12 @@
     animation-range:
       0px var(--_scroll-fade-reveal),
       calc(100% - var(--_scroll-fade-reveal)) 100%;
+    /* Nothing to scroll: the inactive timeline would otherwise keep the last
+       progress the list had, leaving a faded band nobody can scroll away. Set
+       by the list's owner (ChatHistorySidebarScrollContent). */
+    &[data-scroll-fade-idle] {
+      animation-name: none;
+    }
   }
 }
 

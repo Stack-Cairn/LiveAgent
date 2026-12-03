@@ -1,5 +1,6 @@
 import type { Message, ToolCall, ToolResultMessage, Usage } from "@liveagent/app/lib/agentTypes";
 import type { SharedChatEntry } from "@liveagent/ui/contracts/chatEntry";
+import type { ChildReportRef } from "@liveagent/ui/lib/chat/childReports";
 import {
   getUserMessageAttachments,
   getUserMessageDisplayText,
@@ -30,7 +31,7 @@ export type GatewayRuntimeSnapshotEntry = SharedChatEntry<
   ToolCall,
   ToolResultMessage,
   GatewayAssistantMeta,
-  { messageId: string; backgroundNotice?: boolean }
+  { messageId: string; backgroundNotice?: boolean; childReports?: ChildReportRef[] }
 >;
 
 export type GatewayRuntimeSnapshotInput = {
@@ -318,6 +319,8 @@ export function buildGatewayFinalProjectionEntries(
         attachments: item.attachments,
         messageId,
         backgroundNotice: true,
+        // The WebUI validates these refs again before showing the reports.
+        ...(item.childReports ? { childReports: item.childReports } : {}),
       });
       continue;
     }

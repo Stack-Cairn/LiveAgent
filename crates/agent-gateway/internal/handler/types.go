@@ -59,6 +59,15 @@ type ChatRequestBody struct {
 	// MCPServers is the project's MCP server choice; nil inherits the global
 	// MCP settings, an empty ServerIDs offers no MCP server.
 	MCPServers *ChatMCPServerSelectionBody `json:"mcp_servers,omitempty"`
+	// ParentConversationID marks the first turn of a child conversation started
+	// from the WebUI; the desktop records the relation before sending.
+	ParentConversationID string `json:"parent_conversation_id,omitempty"`
+	// RoleID is the role of a new conversation (K-brain session_roles); the
+	// first turn creates the session with it.
+	RoleID string `json:"role_id,omitempty"`
+	// ReferencedRoles are the roles the user named with the @ menu (K-brain
+	// agent_roles); see NormalizeChatRoleReferences.
+	ReferencedRoles []ChatRoleReferenceBody `json:"referenced_roles,omitempty"`
 }
 
 type ChatMCPServerSelectionBody struct {

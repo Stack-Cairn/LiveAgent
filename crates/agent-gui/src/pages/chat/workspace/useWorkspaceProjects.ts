@@ -753,6 +753,21 @@ export function useWorkspaceProjects(params: UseWorkspaceProjectsParams) {
     [setSettings],
   );
 
+  // Parent conversations whose child sessions are folded in the sidebar.
+  const handleSidebarCollapsedFamiliesChange = useCallback(
+    (collapsedFamilies: string[]) => {
+      setSettings((prev) =>
+        updateCustomSettings(prev, {
+          chatSidebar: {
+            ...prev.customSettings.chatSidebar,
+            collapsedFamilies,
+          },
+        }),
+      );
+    },
+    [setSettings],
+  );
+
   return {
     workspaceProjects,
     activeWorkspaceProjectId,
@@ -796,5 +811,6 @@ export function useWorkspaceProjects(params: UseWorkspaceProjectsParams) {
     handleSetWorkspaceProjectPinned,
     handleSidebarProjectsCollapsedChange,
     handleSidebarRecentCollapsedChange,
+    handleSidebarCollapsedFamiliesChange,
   };
 }

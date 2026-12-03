@@ -60,8 +60,8 @@ const env = await createDomTestEnv({
     "./ChatHistorySidebarRows": {
       HistoryRow: () => null,
       ProjectRow: () => null,
-      ProjectGroupHeader: () => null,
     },
+    "./ChatHistorySidebarGroupHeader": { ProjectGroupHeader: () => null },
     "./ConversationSearchDialog": {
       ConversationSearchDialog: (props) => {
         dialogProps = props;

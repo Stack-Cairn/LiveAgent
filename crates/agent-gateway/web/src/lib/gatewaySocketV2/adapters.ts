@@ -5,10 +5,7 @@
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import type {
   AgentEnvelope,
-  ChatQueueEvent,
-  ConversationSummary,
   GatewayEnvelope,
-  HistoryShareStatus,
   HistorySyncEvent,
   ManagedProcessResponse,
   ManagedProcessSnapshot,
@@ -32,7 +29,6 @@ import type {
 import {
   CancelChatRequestSchema,
   ChatCommandRequestSchema,
-  ChatConversationReferenceSchema,
   ChatFileOpenRequestSchema,
   ChatMcpServerSelectionSchema,
   ChatMessageRefSchema,
@@ -132,7 +128,13 @@ import {
   WorkspaceSubscribeRequestSchema,
   WorkspaceUnsubscribeRequestSchema,
 } from "@/lib/proto/gen/proto/v2/gateway_ws_pb";
+import { chatRequestReferences } from "./chatReferences";
 import { type GatewayErrorFrame, localErrorFields } from "./errorDetail";
+import {
+  chatQueueEventPayload,
+  conversationSummaryPayload,
+  historyShareStatusPayload,
+} from "./summaryPayloads";
 
 // v2 WebSocket 子协议名（服务端必须回显）。
 export const GATEWAY_V2_SUBPROTOCOL = "liveagent.v2.pb";
@@ -471,9 +473,6 @@ function buildChatCommand(body: J) {
   const inner = rec(body.payload);
   const selectedModel = rec(inner.selected_model);
   const uploadedFiles = Array.isArray(inner.uploaded_files) ? inner.uploaded_files : [];
-  const referencedConversations = Array.isArray(inner.referenced_conversations)
-    ? inner.referenced_conversations
-    : [];
   return create(ChatCommandRequestSchema, {
     type: str(body.type),
     request: create(ChatRequestSchema, {
@@ -499,15 +498,7 @@ function buildChatCommand(body: J) {
           sizeBytes: toI64(raw.size_bytes),
         });
       }),
-      referencedConversations: referencedConversations.map((reference) => {
-        const raw = rec(reference);
-        return create(ChatConversationReferenceSchema, {
-          id: str(raw.id),
-          title: str(raw.title),
-          cwd: str(raw.cwd),
-          updatedAt: toI64(raw.updated_at),
-        });
-      }),
+      ...chatRequestReferences(inner),
       clientRequestId: str(inner.client_request_id),
       runtimeControls: buildRuntimeControls(inner.runtime_controls),
       queuePolicy: str(inner.queue_policy),
@@ -520,6 +511,8 @@ function buildChatCommand(body: J) {
             serverIds: stringList(rec(inner.mcp_servers).server_ids),
           })
         : undefined,
+      parentConversationId: str(inner.parent_conversation_id),
+      roleId: str(inner.role_id),
     }),
     baseMessageRef: inner.base_message_ref
       ? buildMessageRef(rec(inner.base_message_ref))
@@ -1803,37 +1796,6 @@ function unmarshalJsonPayload(raw: string): unknown {
 // gatewaySocket 载荷塑形
 // ---------------------------------------------------------------------------
 
-// 对应 websocketConversationSummaryPayload：protojson UseProtoNames+EmitUnpopulated（全字段恒出现），
-// 64 位数字转 number。
-function conversationSummaryPayload(conversation: ConversationSummary): J {
-  return {
-    id: conversation.id,
-    title: conversation.title,
-    created_at: num(conversation.createdAt),
-    updated_at: num(conversation.updatedAt),
-    message_count: conversation.messageCount,
-    provider_id: conversation.providerId,
-    model: conversation.model,
-    session_id: conversation.sessionId,
-    cwd: conversation.cwd,
-    is_pinned: conversation.isPinned,
-    pinned_at: num(conversation.pinnedAt),
-    is_shared: conversation.isShared,
-    selected_model_json: conversation.selectedModelJson,
-  };
-}
-
-function historyShareStatusPayload(share: HistoryShareStatus): J {
-  return {
-    conversation_id: share.conversationId,
-    enabled: share.enabled,
-    token: share.token,
-    created_at: num(share.createdAt),
-    updated_at: num(share.updatedAt),
-    redact_tool_content: share.redactToolContent,
-  };
-}
-
 function historyEventPayload(event: HistorySyncEvent): J {
   const payload: J = {
     kind: event.kind.trim(),
@@ -1857,14 +1819,6 @@ function settingsEventPayload(event: SettingsSyncEvent): J | null {
   } catch {
     return null;
   }
-}
-
-function chatQueueEventPayload(event: ChatQueueEvent): J {
-  return {
-    conversation_id: event.conversationId.trim(),
-    snapshot_json: event.snapshotJson.trim(),
-    revision: num(event.revision),
-  };
 }
 
 function workspaceActivityPayload(event: WorkspaceActivityEvent): J {

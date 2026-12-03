@@ -2,10 +2,12 @@ import { CircleHelp, Keyboard, MonitorSmartphone } from "@liveagent/ui/component
 import { onDemand } from "@liveagent/ui/components/OnDemand";
 import { SettingsCard, SettingsSection } from "@liveagent/ui/components/settings/SettingsLayout";
 import type { SettingsSectionDefinition, UiExtensionSlots } from "@liveagent/ui/contracts/registry";
+import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "@liveagent/ui/lib/chat/startSession";
 import {
   type KBrainWebSearchSettings,
   type KBrainWebSearchUpdate,
   recordWebSearchFallbackState,
+  WEB_SEARCH_FALLBACK_CAPABILITY,
   webSearchFallbackStateFrom,
 } from "@liveagent/ui/lib/providers/webSearchFallback";
 import {
@@ -200,5 +202,20 @@ computerSettingsAdapter.deletePermissionRule = async (ref) => {
 // an old desktop is refused by the Gateway with an "update LiveAgent" message.
 computerSettingsAdapter.getUsageStats = (query) =>
   gatewayClient().usageStats({ days: query.days, timezone: query.timezone });
+
+// The WebUI cannot read K-brain's /v1/health capabilities (no Gateway channel carries them).
+// Unknown means configurable for the rows whose use the desktop or the Gateway gate anyway
+// (the desktop leaves the StartSession policy and child limit out of run options for a K-brain
+// without model_child_sessions; an old desktop is refused with "update LiveAgent"). These are
+// the rows shown before this adapter had getCapabilities. Sandboxed UI (plugins, previews)
+// stays off.
+const WEB_ASSUMED_CAPABILITIES: Readonly<Record<string, unknown>> = Object.freeze({
+  [KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY]: 1,
+  [WEB_SEARCH_FALLBACK_CAPABILITY]: 1,
+  memory_switch: 1,
+  memory_organizer_settings: 1,
+  permission_rules: 1,
+});
+computerSettingsAdapter.getCapabilities = () => Promise.resolve({ ...WEB_ASSUMED_CAPABILITIES });
 
 export const settingsHostAdapter = { isKbrain: true as const, kbrain: computerSettingsAdapter };

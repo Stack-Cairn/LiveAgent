@@ -27,6 +27,9 @@ const UPLOADED_READABLE_FILE_KINDS = new Set<string>([
 const DISPLAY_CONTENT_FIELD = "liveAgentDisplayContent";
 const ATTACHMENTS_FIELD = "liveAgentAttachments";
 const REFERENCED_CONVERSATIONS_FIELD = "liveAgentReferencedConversations";
+// The roles the message named (its referenced_roles). Kept out of the history hash: a message
+// without it (older, or reloaded from K-brain) shows its role tokens as text.
+const NAMED_ROLES_FIELD = "liveAgentNamedRoles";
 
 function createUserMessageId() {
   return `user-${createUuid()}`;
@@ -64,6 +67,7 @@ export type UploadedUserMessage = {
   [DISPLAY_CONTENT_FIELD]?: string;
   [ATTACHMENTS_FIELD]?: PendingUploadedFile[];
   [REFERENCED_CONVERSATIONS_FIELD]?: ConversationMentionReference[];
+  [NAMED_ROLES_FIELD]?: string[];
 };
 
 export function mergePendingUploadedFiles(
@@ -443,6 +447,19 @@ export function createUserMessageWithUploads(
   return message;
 }
 
+/** Records the roles a new user message named (its run's referenced_roles). */
+export function setUserMessageNamedRoleIds(message: object, namedRoleIds: readonly string[]) {
+  const record = message as Record<string, unknown>;
+  if (namedRoleIds.length > 0) record[NAMED_ROLES_FIELD] = [...namedRoleIds];
+  else delete record[NAMED_ROLES_FIELD];
+}
+
+/** The roles a user message named; empty when it has no record of them. */
+export function getUserMessageNamedRoleIds(message: Record<string, unknown>): string[] {
+  const raw = message[NAMED_ROLES_FIELD];
+  return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
+}
+
 function flattenUserContent(content: unknown) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -557,7 +574,8 @@ export function stripUploadedFilesMessageMetadata<TMessage extends { role: strin
   if (
     !(DISPLAY_CONTENT_FIELD in userMessage) &&
     !(ATTACHMENTS_FIELD in userMessage) &&
-    !(REFERENCED_CONVERSATIONS_FIELD in userMessage)
+    !(REFERENCED_CONVERSATIONS_FIELD in userMessage) &&
+    !(NAMED_ROLES_FIELD in userMessage)
   ) {
     return message;
   }
@@ -566,6 +584,7 @@ export function stripUploadedFilesMessageMetadata<TMessage extends { role: strin
   delete next[DISPLAY_CONTENT_FIELD];
   delete next[ATTACHMENTS_FIELD];
   delete next[REFERENCED_CONVERSATIONS_FIELD];
+  delete next[NAMED_ROLES_FIELD];
   return next as TMessage;
 }
 

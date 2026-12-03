@@ -119,7 +119,7 @@ export type ChatCommandUpdate = {
   runId: string;
   clientRequestId: string;
   conversationId: string | null;
-  phase: "bound" | "queued_in_gui" | "failed";
+  phase: "preparing" | "bound" | "queued_in_gui" | "failed";
   errorCode: string | null;
   message: string | null;
 };
@@ -236,7 +236,10 @@ export function normalizeCommandUpdate(raw: unknown): ChatCommandUpdate | null {
   const value = raw as Record<string, unknown>;
   const runId = readString(value.run_id).trim();
   const phase = readString(value.phase).trim();
-  if (!runId || (phase !== "bound" && phase !== "queued_in_gui" && phase !== "failed")) {
+  if (
+    !runId ||
+    (phase !== "preparing" && phase !== "bound" && phase !== "queued_in_gui" && phase !== "failed")
+  ) {
     return null;
   }
   return {

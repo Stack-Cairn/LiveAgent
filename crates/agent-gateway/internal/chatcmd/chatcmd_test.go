@@ -3,6 +3,7 @@ package chatcmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,45 @@ func TestConversationReferencesSurviveGatewayCommandRoundTrip(t *testing.T) {
 	}
 	if forwarded[1].GetId() != "conversation-b" || forwarded[2].GetId() != "conversation-c" {
 		t.Fatalf("forwarded reference ids = %q, %q", forwarded[1].GetId(), forwarded[2].GetId())
+	}
+}
+
+func TestRoleIDSurvivesGatewayCommandRoundTrip(t *testing.T) {
+	body := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-role", RoleId: " role-1 "})
+	if err := NormalizeRequestBody(&body); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if body.RoleID != "role-1" {
+		t.Fatalf("RoleID = %q", body.RoleID)
+	}
+	envelope := buildCommandEnvelope("run-role", "chat.submit", body, nil)
+	if got := envelope.GetChatCommand().GetRequest().GetRoleId(); got != "role-1" {
+		t.Fatalf("forwarded role_id = %q", got)
+	}
+}
+
+func TestReferencedRolesAreNormalizedAndForwarded(t *testing.T) {
+	roles := []*gatewayv2.ChatRoleReference{{Id: " backend "}, {Id: "backend"}, {Id: "bad id"}, {Id: ""}}
+	for index := 0; index < 10; index++ {
+		roles = append(roles, &gatewayv2.ChatRoleReference{Id: fmt.Sprintf("r%d", index)})
+	}
+	body := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-roles", ReferencedRoles: roles})
+	if err := NormalizeRequestBody(&body); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if len(body.ReferencedRoles) != handler.MaxChatRoleReferences || body.ReferencedRoles[0].ID != "backend" || body.ReferencedRoles[1].ID != "r0" {
+		t.Fatalf("ReferencedRoles = %+v", body.ReferencedRoles)
+	}
+	forwarded := buildCommandEnvelope("run-roles", "chat.submit", body, nil).GetChatCommand().GetRequest().GetReferencedRoles()
+	if len(forwarded) != handler.MaxChatRoleReferences || forwarded[0].GetId() != "backend" || forwarded[7].GetId() != "r6" {
+		t.Fatalf("forwarded roles = %+v", forwarded)
+	}
+	none := RequestBodyFromProto(&gatewayv2.ChatRequest{Message: "hi", ClientRequestId: "client-none"})
+	if err := NormalizeRequestBody(&none); err != nil {
+		t.Fatalf("NormalizeRequestBody() error = %v", err)
+	}
+	if got := buildCommandEnvelope("run-none", "chat.submit", none, nil).GetChatCommand().GetRequest().GetReferencedRoles(); len(got) != 0 {
+		t.Fatalf("forwarded roles without any = %+v", got)
 	}
 }
 
@@ -193,6 +233,40 @@ func TestDispatchAcceptedCommandUsesDeliveryTimeout(t *testing.T) {
 	if last.Type != session.StreamEventRunFinished ||
 		last.Payload["error_code"] != "desktop_runtime_unavailable" {
 		t.Fatalf("delivery timeout terminal = %s %#v", last.Type, last.Payload)
+	}
+}
+
+func TestRoleDraftWriteAcknowledgementLossRetainsRun(t *testing.T) {
+	sm, desktop := newCommandTestManager(t)
+	const agent, run, client = "desktop-agent", "role-write", "role-client"
+	start := sm.StartChatCommand(agent, run, "", "", client, nil, session.ChatCommandOptions{RoleDraft: true})
+	body := handler.ChatRequestBody{ClientRequestID: client, Message: "hello", RoleID: "writer"}
+	done := make(chan struct{})
+	go func() {
+		DispatchAcceptedCommand(context.Background(), nil, sm, agent, nil, start, body, nil, "")
+		close(done)
+	}()
+	outbound := <-desktop.Outbound()
+	outbound.Ack(errors.New("socket lost after write"))
+	<-done
+	sm.ExpireChatCommandStartup(agent, run)
+	sm.IngestRemoteChatControl(agent, run, &gatewayv2.ChatControlEvent{Type: "started", ConversationId: "canonical"})
+	if got, ok := sm.LookupChatCommand(agent, client); !ok || got.RunID != run || got.ConversationID != "canonical" {
+		t.Fatalf("ambiguous write discarded original identity: %+v", got)
+	}
+
+	sm.ClearSession(desktop)
+	start = sm.StartChatCommand(agent, "not-delivered", "", "", "offline-client", nil, session.ChatCommandOptions{RoleDraft: true})
+	DispatchAcceptedCommand(context.Background(), nil, sm, agent, nil, start, body, nil, "")
+	updates, cleanup := sm.WatchChatCommand(agent, start.RunID)
+	defer cleanup()
+	select {
+	case u := <-updates:
+		if u.Phase != "failed" || u.ErrorCode != "desktop_runtime_unavailable" {
+			t.Fatalf("definitive pre-enqueue failure = %+v", u)
+		}
+	default:
+		t.Fatal("undelivered role draft did not report failure")
 	}
 }
 

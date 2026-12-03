@@ -123,23 +123,30 @@ func (s *AgentSession) SendToAgent(env *gatewayv2.GatewayEnvelope) error {
 }
 
 func (s *AgentSession) SendToAgentContext(ctx context.Context, env *gatewayv2.GatewayEnvelope) error {
+	_, err := s.deliverToAgent(ctx, env)
+	return err
+}
+
+// deliverToAgent reports whether the envelope entered the outbound queue.
+// After enqueue, a missing write receipt does not prove the agent never received it.
+func (s *AgentSession) deliverToAgent(ctx context.Context, env *gatewayv2.GatewayEnvelope) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	result := make(chan error, 1)
 	if err := s.enqueueToAgent(ctx, env, result); err != nil {
-		return err
+		return false, err
 	}
 
 	select {
 	case err := <-result:
-		return err
+		return true, err
 	case <-ctx.Done():
 		// The envelope stays queued; the writer skips it once its context is
 		// expired. A congested-but-alive session must not be torn down here.
-		return ctx.Err()
+		return true, ctx.Err()
 	case <-s.done:
-		return ErrAgentOffline
+		return true, ErrAgentOffline
 	}
 }
 

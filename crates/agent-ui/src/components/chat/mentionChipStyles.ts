@@ -9,6 +9,7 @@ export type MentionChipVariant =
   | "gitFile"
   | "conversation"
   | "codeRef"
+  | "role"
   | "pastedText";
 
 type MentionChipClassOptions = {
@@ -34,6 +35,7 @@ const VARIANT_CLASS: Record<MentionChipVariant, string> = {
   gitFile: "bg-sky-500/15 text-sky-800 dark:text-sky-200",
   conversation: "text-blue-700 dark:text-blue-300",
   codeRef: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300",
+  role: "bg-mention-role/12 text-mention-role-foreground",
   pastedText: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
 };
 

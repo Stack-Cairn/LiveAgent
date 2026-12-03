@@ -19,6 +19,20 @@ func TestChatIngressWireFieldNumbers(t *testing.T) {
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_batch", 95},
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_resume", 96},
 		{(&AgentEnvelope{}).ProtoReflect().Descriptor(), "chat_ingress_fragment", 97},
+		// Child sessions: the summary relation and the WebUI's first-turn parent.
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "parent_id", 14},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "origin", 15},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "depth", 16},
+		{(&ChatRequest{}).ProtoReflect().Descriptor(), "parent_conversation_id", 18},
+		// Child reports: the parent's pending reports and their hold.
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "pending_child_reports", 17},
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "child_reports_held", 18},
+		// Session roles: the summary's role snapshot and the WebUI's first-turn role.
+		{(&ConversationSummary{}).ProtoReflect().Descriptor(), "role_json", 19},
+		{(&ChatRequest{}).ProtoReflect().Descriptor(), "role_id", 19},
+		// Role dispatch: the roles a WebUI message names with @.
+		{(&ChatRequest{}).ProtoReflect().Descriptor(), "referenced_roles", 20},
+		{(&ChatRoleReference{}).ProtoReflect().Descriptor(), "id", 1},
 	}
 
 	for _, test := range tests {

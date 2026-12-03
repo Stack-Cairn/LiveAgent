@@ -1362,6 +1362,7 @@ export function createSidebarStore(
       const merged = mergeSidebarConversation(
         options?.reveal && existing ? { ...existing, cwd: conversation.cwd } : existing,
         conversation,
+        { partial: true },
       );
       byId = new Map(byId);
       byId.set(merged.id, merged);

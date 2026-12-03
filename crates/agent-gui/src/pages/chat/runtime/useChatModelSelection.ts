@@ -268,7 +268,8 @@ export function useChatModelSelection(params: UseChatModelSelectionParams) {
   );
 
   const handleSelectModel = useCallback(
-    (selection: SelectedModel) => {
+    // fromRole: picked with a role (ComposerRoleControl), for this conversation only.
+    (selection: SelectedModel, options?: { fromRole?: boolean }) => {
       const conversationId = currentConversationIdRef.current;
       const currentSelection = activeSelectedModel;
       const currentControls = normalizeChatRuntimeControlsForProvider(
@@ -293,8 +294,11 @@ export function useChatModelSelection(params: UseChatModelSelectionParams) {
         "保存会话模型选择失败，请重新选择重试。",
       );
       // Also the default for new conversations. On K-brain this is saved as the backend
-      // default model, which is what the composer restores after a restart.
-      setSettings((prev) => setSelectedModel(prev, selection));
+      // default model, which is what the composer restores after a restart. A role's model
+      // is not: it belongs to the role, and new conversations keep the user's default.
+      if (!options?.fromRole || !conversationId) {
+        setSettings((prev) => setSelectedModel(prev, selection));
+      }
     },
     [
       activeSelectedModel,

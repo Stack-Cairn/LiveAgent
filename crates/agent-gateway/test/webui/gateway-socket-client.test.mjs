@@ -1536,6 +1536,29 @@ test("GatewayWebSocketClient reconnects once and retries chatCommand with the sa
   resetGatewayWebSocketClient();
 });
 
+test("GatewayWebSocketClient only looks up the original fresh role draft after a lost receipt", async () => {
+  installBrowser();
+  const { codec, getGatewayWebSocketClient, resetGatewayWebSocketClient } = loadGatewaySocket();
+  resetGatewayWebSocketClient();
+  const command = getGatewayWebSocketClient("token").chatCommand({
+    type: "chat.submit", message: "role draft", roleId: "writer", clientRequestId: "client-role",
+  });
+  const first = await connectAndAuth(codec, 0);
+  await waitFor(() => findFrame(codec, first, "chatCommand"), "original role request");
+  assert.equal(findFrame(codec, first, "chatCommand").json.chat_command.type, "chat.submit");
+  first.close({ code: 1006, wasClean: false });
+  const second = await connectAndAuth(codec, 1);
+  await waitFor(() => findFrame(codec, second, "chatCommand"), "role lookup");
+  const lookup = findFrame(codec, second, "chatCommand");
+  assert.equal(lookup.json.chat_command.type, "chat.resume");
+  assert.equal(lookup.json.chat_command.request.client_request_id, "client-role");
+  second.receiveBinary(codec.encodeServerFrame({
+    request_id: lookup.requestId, chat_accepted: { run_id: "role-original" },
+  }));
+  assert.deepEqual(await command, { runId: "role-original", conversationId: "", acceptedSeq: 0 });
+  resetGatewayWebSocketClient();
+});
+
 test("GatewayWebSocketClient uses a short ACK timeout and preserves a generated client id", async () => {
   const timers = createManualTimers();
   installBrowser({ ...timers });

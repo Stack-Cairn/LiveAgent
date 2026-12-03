@@ -528,6 +528,27 @@
     --compaction-foreground: var(--color-violet-800);
     --info: var(--color-sky-700);
     --info-foreground: var(--color-white);
+    /* Session role colors a user picks for an avatar: the hue (tinted avatar fills, the
+       role card's lanyard strip) and the shade of text on it. Dark mode lightens the text. */
+    --role-gray: var(--color-zinc-500);
+    --role-gray-foreground: var(--color-zinc-700);
+    --role-red: var(--color-red-500);
+    --role-red-foreground: var(--color-red-700);
+    --role-orange: var(--color-orange-500);
+    --role-orange-foreground: var(--color-orange-700);
+    --role-yellow: var(--color-yellow-500);
+    --role-yellow-foreground: var(--color-yellow-800);
+    --role-green: var(--color-green-500);
+    --role-green-foreground: var(--color-green-700);
+    --role-teal: var(--color-teal-500);
+    --role-teal-foreground: var(--color-teal-700);
+    --role-blue: var(--color-blue-500);
+    --role-blue-foreground: var(--color-blue-700);
+    --role-purple: var(--color-purple-500);
+    --role-purple-foreground: var(--color-purple-700);
+    /* A role named with @ in the composer and in sent messages. */
+    --mention-role: var(--color-rose-500);
+    --mention-role-foreground: var(--color-rose-700);
     /* Scrim behind dialogs, sheets and lightboxes. */
     --overlay: color-mix(in oklab, var(--color-black) 40%, transparent);
     /* Faint fill that lifts a row or tile off the surface it sits on. */
@@ -667,6 +688,15 @@
     --warning-foreground: var(--color-amber-950);
     --info: var(--color-sky-300);
     --info-foreground: var(--color-sky-950);
+    --role-gray-foreground: var(--color-zinc-300);
+    --role-red-foreground: var(--color-red-300);
+    --role-orange-foreground: var(--color-orange-300);
+    --role-yellow-foreground: var(--color-yellow-200);
+    --role-green-foreground: var(--color-green-300);
+    --role-teal-foreground: var(--color-teal-300);
+    --role-blue-foreground: var(--color-blue-300);
+    --role-purple-foreground: var(--color-purple-300);
+    --mention-role-foreground: var(--color-rose-300);
     --overlay: color-mix(in oklab, var(--color-black) 40%, transparent);
     --surface-subtle: color-mix(in oklab, var(--color-white) 3%, transparent);
     --glass: color-mix(in oklab, var(--color-white) 6%, transparent);

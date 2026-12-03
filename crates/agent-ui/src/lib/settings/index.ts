@@ -44,7 +44,9 @@ import {
 import { normalizeMcpBackendFields } from "./mcpServerFields";
 import { normalizeModelFailoverSettings } from "./modelFailover";
 import {
+  normalizeChatSidebarSettings,
   normalizeChatTranscriptSettings,
+  normalizeChildSessionLimit,
   normalizeFontScaleSettings,
   normalizeIntegerInRange,
   normalizePositiveInteger,
@@ -60,6 +62,7 @@ import {
   normalizeRightDockSettings,
   RIGHT_DOCK_SINGLETON_TAB_IDS,
 } from "./rightDockNormalization";
+import { normalizeRoleSettings } from "./roles";
 import { normalizeSidebarShortcuts } from "./sidebarShortcuts";
 import { normalizeTheme } from "./themeAndMemory";
 import type {
@@ -497,8 +500,7 @@ export function normalizeChatRuntimeControls(input: unknown): ChatRuntimeControl
   return {
     thinkingEnabled: obj.thinkingEnabled !== false,
     nativeWebSearchEnabled: obj.nativeWebSearchEnabled !== false,
-    // Plan mode 是限制性开关,归一化取向与联网/思考相反:仅显式 true 生效,
-    // 旧配置/远端缺失字段一律回落 false,绝不把历史会话意外锁进只读。
+    // Plan mode 是限制性开关:仅显式 true 生效,缺失字段回落 false,不把历史会话锁进只读。
     planModeEnabled: obj.planModeEnabled === true,
     reasoning,
     reasoningByProvider: normalizeChatRuntimeReasoningByProvider(
@@ -641,8 +643,7 @@ export function updateChatRuntimeControlsForProvider(
       },
     };
   }
-  // 无 modelId 的极端兜底(会话尚未选定模型):退回旧语义写供应商桶,
-  // 保证用户选择不静默丢失。
+  // 无 modelId 的兜底(会话尚未选定模型):退回旧语义写供应商桶,保证用户选择不丢失。
   return {
     ...controls,
     reasoning,
@@ -1642,6 +1643,7 @@ export function normalizeSystemSettings(input: unknown): SystemSettings {
     toolPolicies: normalizeToolPolicies(obj.toolPolicies),
     // 安全侧开关：任何非 true 的值都收敛成 false。
     cuaAllowSelfTargeting: obj.cuaAllowSelfTargeting === true,
+    childSessionLimit: normalizeChildSessionLimit(obj.childSessionLimit),
     commandSafetyMode: normalizeCommandSafetyMode(obj.commandSafetyMode),
     browserAutomationMode: normalizeBrowserAutomationMode(obj.browserAutomationMode),
     defaultTimeZone: normalizeDefaultTimeZone(obj.defaultTimeZone),
@@ -1839,9 +1841,6 @@ export function normalizeCustomSettings(
   customProviders: CustomProvider[],
 ): CustomSettings {
   const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-  const chatSidebar = (
-    obj.chatSidebar && typeof obj.chatSidebar === "object" ? obj.chatSidebar : {}
-  ) as Record<string, unknown>;
   return {
     conversationTitleModel: normalizeSelectedModelForProviders(
       normalizeSelectedModel(obj.conversationTitleModel),
@@ -1857,10 +1856,7 @@ export function normalizeCustomSettings(
       normalizeSelectedModel(obj.promptClarifyModel),
       customProviders,
     ),
-    chatSidebar: {
-      projectsCollapsed: chatSidebar.projectsCollapsed === true,
-      recentCollapsed: chatSidebar.recentCollapsed === true,
-    },
+    chatSidebar: normalizeChatSidebarSettings(obj.chatSidebar),
     sidebarShortcuts: normalizeSidebarShortcuts(obj.sidebarShortcuts),
     chatTranscript: normalizeChatTranscriptSettings(obj.chatTranscript),
     // 缺省开启：老配置无此字段时启用后台对话通知。
@@ -1915,6 +1911,7 @@ export function getDefaultSettings(): AppSettings {
       selected: [],
     },
     agents: [],
+    roles: [],
     ssh: {
       hosts: [],
       projectHostAssociations: {},
@@ -1970,6 +1967,7 @@ export function normalizeSettings(input?: Partial<AppSettings> | null): AppSetti
     customProviders,
     mcp: normalizeMcpSettings(obj.mcp ?? defaults.mcp),
     agents: normalizeAgentPromptTemplates(obj.agents ?? defaults.agents),
+    ...normalizeRoleSettings(obj),
     ssh: normalizeSshSettings(obj.ssh ?? defaults.ssh),
     remote: normalizeRemoteSettings(obj.remote ?? defaults.remote),
     stt: normalizeSttSettings(obj.stt ?? defaults.stt),
@@ -2029,10 +2027,7 @@ export function updateMcp(prev: AppSettings, patch: Partial<McpSettings>): AppSe
 }
 
 export function updateAgents(prev: AppSettings, agents: AgentPromptTemplate[]): AppSettings {
-  return normalizeSettings({
-    ...prev,
-    agents,
-  });
+  return normalizeSettings({ ...prev, agents });
 }
 
 export function updateSsh(prev: AppSettings, patch: Partial<SshSettings>): AppSettings {

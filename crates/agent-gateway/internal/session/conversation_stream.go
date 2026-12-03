@@ -239,11 +239,14 @@ type chatCommandDedupeRecord struct {
 // runs older than the dedupe retention), so they are reaped independently
 // instead of relying on a paired dedupe record.
 type chatCommandUpdateRecord struct {
-	update ChatCommandUpdate
-	at     time.Time
+	update      ChatCommandUpdate
+	at          time.Time
+	roleRefusal bool
 }
 
 type pendingChatRun struct {
+	roleDraft       bool
+	claimed         bool
 	composerCommand bool
 	runID           string
 	agentID         string
@@ -913,6 +916,7 @@ func (s *conversationStreamStore) fireCommandUpdateLocked(update ChatCommandUpda
 
 // ChatCommandStart is the accepted-command result returned to the transport.
 type ChatCommandStart struct {
+	RoleDraft      bool
 	AgentID        string
 	RunID          string
 	ConversationID string
@@ -944,7 +948,9 @@ func (s *conversationStreamStore) lookupChatCommandLocked(
 	if record == nil || strings.TrimSpace(record.runID) == "" {
 		return ChatCommandStart{}, false
 	}
+	pending := s.pendingRuns[agentScopedKey(agentID, record.runID)]
 	return ChatCommandStart{
+		RoleDraft:      pending != nil && pending.roleDraft,
 		AgentID:        agentID,
 		RunID:          record.runID,
 		ConversationID: record.conversationID,
@@ -986,6 +992,11 @@ func (s *conversationStreamStore) updateChatCommandDedupeLocked(
 	}
 }
 
+type ChatCommandOptions struct {
+	ComposerCommand bool
+	RoleDraft       bool
+}
+
 // StartChatCommand registers a webui-issued chat command. For a known
 // conversation the seeded payloads (rebased/user_message) are appended to the
 // log immediately; for a draft conversation they are buffered until the first
@@ -998,7 +1009,7 @@ func (m *Manager) StartChatCommand(
 	workdir string,
 	clientRequestID string,
 	seededPayloads []map[string]any,
-	composerCommand ...bool,
+	options ...ChatCommandOptions,
 ) ChatCommandStart {
 	s := m.convStreams
 	agentID = strings.TrimSpace(agentID)
@@ -1008,7 +1019,10 @@ func (m *Manager) StartChatCommand(
 	workdir = strings.TrimSpace(workdir)
 	clientRequestID = strings.TrimSpace(clientRequestID)
 	now := time.Now()
-	isComposerCommand := len(composerCommand) > 0 && composerCommand[0]
+	var opts ChatCommandOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
 
 	if agentID == "" || runID == "" {
 		return ChatCommandStart{}
@@ -1024,7 +1038,8 @@ func (m *Manager) StartChatCommand(
 
 	if conversationID == "" {
 		s.pendingRuns[key] = &pendingChatRun{
-			composerCommand: isComposerCommand,
+			roleDraft:       opts.RoleDraft,
+			composerCommand: opts.ComposerCommand,
 			runID:           runID,
 			agentID:         agentID,
 			clientRequestID: clientRequestID,
@@ -1032,7 +1047,7 @@ func (m *Manager) StartChatCommand(
 			seeded:          seededPayloads,
 			createdAt:       now,
 		}
-		return ChatCommandStart{AgentID: agentID, RunID: runID}
+		return ChatCommandStart{AgentID: agentID, RunID: runID, RoleDraft: opts.RoleDraft}
 	}
 
 	stream := s.streamLocked(agentID, conversationID, now)
@@ -1044,9 +1059,9 @@ func (m *Manager) StartChatCommand(
 	}
 	record := s.runRecordLocked(agentID, runID, conversationID)
 	record.clientRequestID = clientRequestID
-	record.composerCommand = isComposerCommand
+	record.composerCommand = opts.ComposerCommand
 
-	if stream.activity != nil || isComposerCommand {
+	if stream.activity != nil || opts.ComposerCommand {
 		// Defer seeds until execution: busy turns may queue, while composer
 		// commands may be rejected without ever entering conversation history.
 		record.deferredSeeds = seededPayloads
@@ -1151,136 +1166,6 @@ func seededPayloadsIncludeUserMessage(seededPayloads []map[string]any) bool {
 		}
 	}
 	return false
-}
-
-// FailChatCommand fails a command that never produced a bound run (agent
-// unreachable, startup watchdog) or force-finishes its run when bound.
-func (m *Manager) FailChatCommand(agentID string, runID string, errorCode string, message string) {
-	s := m.convStreams
-	agentID = strings.TrimSpace(agentID)
-	runID = strings.TrimSpace(runID)
-	if agentID == "" || runID == "" {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failChatCommandLocked(agentID, runID, errorCode, message, time.Now())
-}
-
-// failUnstartedChatCommand settles a command the desktop app refused before
-// its run started (model or provider config, busy conversation, invalid
-// command). An agent on the reliable chat ingress never mirrors such a run, so
-// the desktop's failed control is the only terminal signal it will ever get;
-// without it the startup watchdog would replace the real reason with a
-// timeout. Runs that started or that the reliable ingress owns are left to
-// the ingress.
-func (m *Manager) failUnstartedChatCommand(agentID string, runID string, errorCode string, message string) {
-	s := m.convStreams
-	agentID = strings.TrimSpace(agentID)
-	runID = strings.TrimSpace(runID)
-	if agentID == "" || runID == "" {
-		return
-	}
-	key := agentScopedKey(agentID, runID)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.reliableIngressOwnsRunLocked(agentID, runID) {
-		return
-	}
-	if record := s.runs[key]; record != nil && record.started {
-		return
-	}
-	s.failChatCommandLocked(agentID, runID, strings.TrimSpace(errorCode), strings.TrimSpace(message), time.Now())
-}
-
-func (s *conversationStreamStore) failChatCommandLocked(agentID string, runID string, errorCode string, message string, now time.Time) {
-	key := agentScopedKey(agentID, runID)
-	if pending := s.pendingRuns[key]; pending != nil {
-		delete(s.pendingRuns, key)
-		s.fireCommandUpdateLocked(ChatCommandUpdate{
-			AgentID:         agentID,
-			RunID:           runID,
-			ClientRequestID: pending.clientRequestID,
-			Phase:           "failed",
-			ErrorCode:       errorCode,
-			Message:         message,
-		})
-		return
-	}
-
-	record := s.runs[key]
-	if record == nil || record.conversationID == "" {
-		return
-	}
-	stream := s.streams[conversationStreamKey(agentID, record.conversationID)]
-	if stream == nil {
-		return
-	}
-	if record.composerCommand && !record.started {
-		s.rejectComposerCommandLocked(stream, runID, record, errorCode, message, now)
-		return
-	}
-	// Seeds deferred at accept time surface now so the failure has its user
-	// message for context; runFinishedLocked follows with the error.
-	s.flushDeferredSeedsLocked(stream, runID, record, now)
-	s.runFinishedLocked(stream, runID, "failed", errorCode, message, nil, now)
-}
-
-func (s *conversationStreamStore) rejectComposerCommandLocked(stream *conversationStream, runID string, record *chatRunRecord, errorCode, message string, now time.Time) {
-	if stream.runFinishedRecently(runID) {
-		return
-	}
-	record.deferredSeeds = nil
-	s.fireCommandUpdateLocked(ChatCommandUpdate{
-		AgentID: stream.agentID, RunID: runID, ClientRequestID: record.clientRequestID,
-		ConversationID: record.conversationID, Phase: "failed", ErrorCode: errorCode, Message: message,
-	})
-	stream.finishedRuns = append(stream.finishedRuns, runID)
-	if len(stream.finishedRuns) > conversationFinishedRunMemory {
-		evicted := stream.finishedRuns[0]
-		stream.finishedRuns = stream.finishedRuns[1:]
-		delete(s.runs, agentScopedKey(stream.agentID, evicted))
-	}
-	if stream.activity != nil && stream.activity.RunID == runID {
-		stream.activity = nil
-		s.publishActivityLocked(stream, now)
-	}
-}
-
-// ChatCommandSettled reports whether a command reached a state the startup
-// watchdog must not interfere with: its run started, finished, or was parked
-// in the desktop prompt queue.
-func (m *Manager) ChatCommandSettled(agentID string, runID string) bool {
-	s := m.convStreams
-	agentID = strings.TrimSpace(agentID)
-	runID = strings.TrimSpace(runID)
-	if agentID == "" || runID == "" {
-		return false
-	}
-	key := agentScopedKey(agentID, runID)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	record := s.runs[key]
-	if record == nil {
-		return false
-	}
-	if record.queuedInGUI {
-		return true
-	}
-	if record.conversationID == "" {
-		return false
-	}
-	stream := s.streams[conversationStreamKey(agentID, record.conversationID)]
-	if stream == nil {
-		return false
-	}
-	if stream.runFinishedRecently(runID) {
-		return true
-	}
-	return stream.activity != nil &&
-		stream.activity.RunID == runID &&
-		stream.activity.State != RunActivityQueued
 }
 
 // MarkConversationCancelling flips the active run into the cancelling state
@@ -1457,6 +1342,18 @@ func (s *conversationStreamStore) reap(now time.Time) {
 	}
 
 	for runID, pending := range s.pendingRuns {
+		if pending.roleDraft {
+			// Silence cannot distinguish an abandoned request from a lost 202 receipt.
+			// Retain its identity and replay phase until the desktop binds or refuses it.
+			if record := s.commandDedup[agentScopedKey(pending.agentID, pending.clientRequestID)]; record != nil {
+				record.createdAt = now
+			}
+			if record, ok := s.commandUpdates[runID]; ok {
+				record.at = now
+				s.commandUpdates[runID] = record
+			}
+			continue
+		}
 		if now.Sub(pending.createdAt) > pendingChatRunRetention {
 			delete(s.pendingRuns, runID)
 		}

@@ -45,7 +45,8 @@ import {
 import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
-import { createKBrainClient } from "./client";
+import { kbrainParentRunOf } from "./childReports";
+import { createKBrainClient, type PersistRoleDraftPost } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
 import { getKBrainSessionId, setKBrainSessionId } from "./mapping";
 import {
@@ -56,6 +57,7 @@ import {
   questionResultDetails,
 } from "./questions";
 import { aiReviewTitle, localizeAIReviewReason } from "./reviewNotice";
+import { createKBrainSessionFor } from "./sessionRoles";
 import { isSubagentEventType } from "./subagentEvents";
 import { displayImageResultDetails, kbrainToolImages } from "./toolImages";
 import type {
@@ -230,6 +232,8 @@ export type KBrainPermissionRequest = {
   suggestion?: { rules: string[]; default_scope?: string };
   /** The change a file tool will make; diff rows are "<line> <mark> <text>". */
   preview?: { path: string; diff?: string; new_file?: boolean; truncated?: boolean };
+  /** Tool-specific card content, e.g. kind "start_session" (read with its own reader). */
+  detail?: unknown;
 };
 
 /** The answer to a permission request: a bare decision, or one with the remember
@@ -279,6 +283,9 @@ export type KBrainTurnParams = {
   /** Every `subagent.*` and `trajectory.child.*` event, from any run of the session. */
   onSubagentEvent?: (event: KBrainEvent) => void;
   onStatus?: (status: string | null) => void;
+  /** A reclaimed Gateway draft may only be submitted by its current renderer. */
+  verifyRunLease?: () => Promise<void>;
+  persistRoleDraftPost?: PersistRoleDraftPost;
   /** Called only after the backend returns a valid accepted run identity. */
   onAccepted?: () => void;
   content?: KBrainContentBlock[];
@@ -327,7 +334,11 @@ export type KBrainTurnParams = {
   goal?: { action: "set"; goal: string } | { action: "resume" };
   /** 不发起新运行，挂接到后端按目标自动发起的这一轮（goal.updated 给出的请求标识）。 */
   attachClientRequestId?: string;
+  /** Wait limit for a run K-brain started outside a goal (a child session's task); no goal checks. */
+  attachTimeoutMs?: number;
   onGoalUpdate?: (state: KBrainGoalState) => void;
+  /** This run's end started a parent run to take its report (terminal `parent_run`). */
+  onParentRun?: (ref: { sessionId: string; clientRequestId: string }) => void;
 };
 
 const api = "kbrain.agent.v1" as AssistantMessage["api"];
@@ -638,11 +649,14 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   };
   reportProgress(progress);
   const baseUrl = params.baseUrl;
-  const client = createKBrainClient({
-    baseUrl,
-    token: params.token,
-    fetch: params.fetch,
-  });
+  const client = createKBrainClient(
+    {
+      baseUrl,
+      token: params.token,
+      fetch: params.fetch,
+    },
+    params.persistRoleDraftPost,
+  );
   const model = params.model;
   const promptContent = canonicalPromptContent(params);
   // The prompt being resumed sits under any stop marker a stopped run left.
@@ -661,11 +675,24 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     const history = contextToKBrainMessages(params.context);
     const last = history.at(-1);
     if (last && isCurrentPromptMessage(last, params.prompt, promptContent)) history.pop();
-    const created = await client.createSession({
+    // The parent and the picked role go with the create request; K-brain must keep both.
+    const created = await createKBrainSessionFor(client, params.conversationId, baseUrl, {
       cwd: params.cwd,
       model,
       messages: history,
     });
+    if (params.verifyRunLease) {
+      try {
+        await params.verifyRunLease();
+      } catch (error) {
+        // Another renderer can now create the session for this request. This one has
+        // never been attached or submitted and must not replace the winning mapping.
+        await client.deleteSession(created.id).catch((cleanupError) => {
+          console.warn("Failed to remove unused K-brain session", created.id, cleanupError);
+        });
+        throw error;
+      }
+    }
     setKBrainSessionId(params.conversationId, created.id, baseUrl);
     return created.id;
   };
@@ -675,14 +702,16 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   const clientRequestId = params.clientRequestId ?? fallbackRequestId(params);
   const attachRun = async () => {
     const requestId = params.attachClientRequestId ?? "";
-    const deadline = Date.now() + goalAttachTimeoutMs;
+    const deadline = Date.now() + (params.attachTimeoutMs ?? goalAttachTimeoutMs);
     for (let attempt = 1; ; attempt += 1) {
       const found = await client.lookupRun(kbrainSessionId, requestId, params.signal);
       if (found) return found;
+      if (Date.now() > deadline && params.attachTimeoutMs)
+        throw Object.assign(new Error("K-brain run not found"), { code: "run_not_found" });
       if (Date.now() > deadline) throw new Error("K-brain did not start the next goal round");
       // 后端启动续跑失败会把目标改成暂停；会话不存在时 getGoal 直接报错。定期核对
       // 目标状态，这两种情况立即结束，不必空等到超时。
-      if (attempt % goalAttachCheckEvery === 0) {
+      if (!params.attachTimeoutMs && attempt % goalAttachCheckEvery === 0) {
         const goal = await client.getGoal(kbrainSessionId, params.signal);
         params.onGoalUpdate?.(goal);
         if (goal.status !== "active" && goal.status !== "continuing") {
@@ -711,6 +740,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       : params.options;
   const startRun = async () => {
     if (params.attachClientRequestId) return attachRun();
+    if (params.verifyRunLease) await params.verifyRunLease();
     const run = {
       client_request_id: clientRequestId,
       ...(params.turnId ? { turn_id: params.turnId } : {}),
@@ -783,7 +813,12 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   try {
     accepted = await startRunWhenIdle();
   } catch (error) {
-    if ((error as { status?: number }).status !== 404 || !kbrainSessionId) throw error;
+    if (
+      params.persistRoleDraftPost ||
+      (error as { status?: number }).status !== 404 ||
+      !kbrainSessionId
+    )
+      throw error;
     kbrainSessionId = await createSession();
     accepted = await startRunWhenIdle();
   }
@@ -855,6 +890,8 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       reconnecting = false;
       params.onStatus?.(lastStatus);
     }
+    const parentRun = params.onParentRun && kbrainParentRunOf(event);
+    if (parentRun) params.onParentRun?.(parentRun);
     switch (event.type) {
       case "run.progress": {
         const next = parseRunProgress(eventPayload<unknown>(event));

@@ -89,6 +89,8 @@ export type MemorySettings = {
 export type ChatSidebarSettings = {
   projectsCollapsed: boolean;
   recentCollapsed: boolean;
+  /** Parent conversation IDs whose child sessions are folded away in the sidebar. */
+  collapsedFamilies?: string[];
 };
 
 export const RIGHT_DOCK_TOOL_KINDS = [
@@ -381,6 +383,8 @@ export type SystemSettings = {
    * 自动化测试 LiveAgent。实现见 `lib/tools/cuaSelfGuard.ts`。
    */
   cuaAllowSelfTargeting?: boolean;
+  /** Running child sessions above which the model's StartSession asks first (1 to 20, 5). */
+  childSessionLimit?: number;
   commandSafetyMode: CommandSafetyMode;
   /** Browser 工具的浏览器接入模式;缺省 auto(旧快照缺失该字段时同 auto)。 */
   browserAutomationMode: BrowserAutomationMode;
@@ -556,6 +560,32 @@ export type AgentPromptTemplate = {
   description: string;
   prompt: string;
   enabled: boolean;
+};
+
+/** Preset avatar colors; K-brain stores the name, never a color value. */
+export type RoleAvatarColor =
+  | "gray"
+  | "red"
+  | "orange"
+  | "yellow"
+  | "green"
+  | "teal"
+  | "blue"
+  | "purple";
+
+export type RoleAvatar = { glyph: string; color: RoleAvatarColor };
+
+/** A session role (K-brain capability session_roles). Several can be enabled at once. */
+export type Role = {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  enabled: boolean;
+  avatar?: RoleAvatar;
+  /** Model and reasoning a session started with this role uses; unset keeps the current one. */
+  model?: SelectedModel;
+  access?: "default" | "readonly";
 };
 
 export type SshAuthType = "password" | "privateKey" | "keyboardInteractive";
@@ -791,6 +821,12 @@ export type AppSettings = {
   customProviders: CustomProvider[];
   mcp: McpSettings;
   agents: AgentPromptTemplate[];
+  /** Session roles. The table lives in K-brain only; this is the loaded copy. */
+  roles: Role[];
+  /** K-brain's role table revision; absent when the backend has no roles (session_roles). */
+  rolesRevision?: number;
+  /** The backend can open a child session with a role (agent_roles): @ can name roles. */
+  roleDispatch?: boolean;
   ssh: SshSettings;
   remote: RemoteSettings;
   stt: SttSettings;

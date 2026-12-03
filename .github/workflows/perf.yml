@@ -8,29 +8,11 @@ name: Transcript Performance
 # gate in ci.yml (Code Rules) is the blocking performance check.
 #
 # Profiles (results are only compared within the same profile):
-#   quick: PRs touching the transcript/chat code and pushes to main; 1x CPU,
-#          a 6k-character stream. ~3 min.
+#   quick: relevant pushes to main; 1x CPU and a 6k-character stream. ~3 min.
 #   full:  nightly and on demand; 1x and 4x CPU throttling, the default
 #          24k-character stream. ~6 min.
 # See docs/testing/ci-checks.md.
 on:
-  pull_request:
-    paths:
-      - "crates/agent-gui/src/pages/chat/transcript/**"
-      - "crates/agent-gui/src/pages/chat/hooks/**"
-      - "crates/agent-gui/src/lib/chat/messages/**"
-      - "crates/agent-gui/src/index.css"
-      - "crates/agent-gui/perf/**"
-      - "crates/agent-ui/src/components/chat/**"
-      - "crates/agent-ui/src/components/markdown/**"
-      - "crates/agent-ui/src/components/Markdown.tsx"
-      - "crates/agent-ui/src/components/project-tools/git-review/**"
-      - "crates/agent-ui/src/lib/chat/**"
-      - "crates/agent-ui/src/lib/chat-scroll/**"
-      - "pnpm-lock.yaml"
-      - "scripts/report-perf-scenarios.mjs"
-      - ".github/actions/setup-playwright/**"
-      - ".github/workflows/perf.yml"
   push:
     branches:
       - main
@@ -56,10 +38,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: perf-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: true
 
 env:
   NODE_VERSION: 22.19.0

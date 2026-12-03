@@ -18,11 +18,17 @@ import {
   Plug,
   Settings2,
   ShieldCheck,
+  User,
   Wrench,
   Zap,
 } from "@liveagent/ui/components/IconSet";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SettingsSectionDefinition, UiExtensionRegistry } from "../../contracts/registry";
+import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "../../lib/chat/startSession";
+import {
+  canRequestResourceHub,
+  requestResourceHub,
+} from "../../lib/navigation/resourceHubRequests";
 import {
   KBRAIN_HTML_PREVIEWS_CAPABILITY,
   KBRAIN_PLUGIN_UI_CAPABILITY,
@@ -39,6 +45,7 @@ import { PluginsSection } from "./PluginsSection";
 import { ProvidersSection } from "./ProvidersSection";
 import { RemoteSection } from "./RemoteSection";
 import { ResourceHubSection } from "./ResourceHubSection";
+import { RolesSection } from "./RolesSection";
 import { SettingsShell } from "./SettingsShell";
 import { SshSection } from "./SshSection";
 import { SttSection } from "./SttSection";
@@ -111,6 +118,7 @@ export function SettingsPage(props: SettingsPageProps) {
             settings={settings}
             setSettings={setSettings}
             htmlPreviewsAvailable={sandboxedUi.htmlPreviews}
+            childSessionLimitAvailable={sandboxedUi.childSessions}
           />
         ),
       },
@@ -143,6 +151,34 @@ export function SettingsPage(props: SettingsPageProps) {
         icon: <BookOpen className={extension.iconClassName} />,
         render: () => <AgentsSection settings={settings} setSettings={setSettings} />,
       },
+      // Only when the backend has roles (K-brain session_roles): the settings carry the table's
+      // revision then. The WebUI learns it from the settings snapshot of its target.
+      ...(settings.rolesRevision !== undefined
+        ? [
+            {
+              id: "roles",
+              groupKey: "settings.groupGeneral",
+              groupOrder: 10,
+              order: 35,
+              labelKey: "settings.navRoles",
+              icon: <User className={extension.iconClassName} />,
+              render: () => (
+                <RolesSection
+                  settings={settings}
+                  setSettings={setSettings}
+                  onOpenPage={
+                    canRequestResourceHub()
+                      ? () => {
+                          requestResourceHub("roles");
+                          onBack();
+                        }
+                      : undefined
+                  }
+                />
+              ),
+            } satisfies SettingsSectionDefinition<void>,
+          ]
+        : []),
       // Only hosts that can reach K-brain's usage API get the page.
       ...(props.settingsHost?.kbrain?.getUsageStats
         ? [
@@ -235,7 +271,11 @@ export function SettingsPage(props: SettingsPageProps) {
         render: () => (
           <div className="space-y-7">
             {props.settingsHost?.kbrain && <AIApprovalSection kbrain={props.settingsHost.kbrain} />}
-            <SystemToolsSection settings={settings} setSettings={setSettings} />
+            <SystemToolsSection
+              settings={settings}
+              setSettings={setSettings}
+              childSessionsAvailable={sandboxedUi.childSessions}
+            />
           </div>
         ),
       },
@@ -346,6 +386,7 @@ export function SettingsPage(props: SettingsPageProps) {
       onRetryRejectedLegacyProviders,
       onDismissRejectedLegacyProviders,
       handleSttProviderChange,
+      onBack,
       pendingProviderId,
       saveState,
       setSettings,
@@ -375,11 +416,18 @@ export function SettingsPage(props: SettingsPageProps) {
   );
 }
 
-type SandboxedUiCapabilities = { plugins: boolean; pluginUi: boolean; htmlPreviews: boolean };
+type SandboxedUiCapabilities = {
+  plugins: boolean;
+  pluginUi: boolean;
+  htmlPreviews: boolean;
+  /** K-brain starts child sessions itself (capability model_child_sessions). */
+  childSessions: boolean;
+};
 const NO_SANDBOXED_UI: SandboxedUiCapabilities = {
   plugins: false,
   pluginUi: false,
   htmlPreviews: false,
+  childSessions: false,
 };
 
 /** K-brain's plugin and preview capabilities; none until (or unless) the read succeeds. */
@@ -401,11 +449,13 @@ function useSandboxedUiCapabilities(
           plugins: has(KBRAIN_PLUGINS_CAPABILITY),
           pluginUi: has(KBRAIN_PLUGIN_UI_CAPABILITY),
           htmlPreviews: has(KBRAIN_HTML_PREVIEWS_CAPABILITY),
+          childSessions: has(KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY),
         };
         setValue((current) =>
           current.plugins === next.plugins &&
           current.pluginUi === next.pluginUi &&
-          current.htmlPreviews === next.htmlPreviews
+          current.htmlPreviews === next.htmlPreviews &&
+          current.childSessions === next.childSessions
             ? current
             : next,
         );

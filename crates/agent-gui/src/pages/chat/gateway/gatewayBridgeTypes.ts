@@ -37,6 +37,8 @@ export type GatewayChatRequestEvent = {
   commandSafetyMode?: string;
   uploadedFiles?: PendingUploadedFile[];
   referencedConversations?: ConversationMentionReference[];
+  /** Roles the WebUI user picked with @; the desktop checks them again against its table. */
+  referencedRoles?: { id: string }[];
   queuePolicy?: "auto" | "append" | "interrupt" | string;
   /** WebUI 输入框“/”指令：set/resume 经 K-brain goal 接口开始本轮（Gateway 已校验）。 */
   goalAction?: string;
@@ -45,9 +47,15 @@ export type GatewayChatRequestEvent = {
   /** message 是提示词指令（"/name args"），由 K-brain 展开，历史保留原文。 */
   promptCommand?: boolean;
   planCommand?: boolean;
+  /** Parent of a child conversation started from the WebUI (first turn only). */
+  parentConversationId?: string;
+  /** Role of a new conversation started from the WebUI (first turn only; session_roles). */
+  roleId?: string;
 };
 
 export type GatewayChatClaimedRequest = {
+  rolePost?: string;
+  draftConversationId?: string;
   requestId: string;
   clientRequestId: string;
   conversationId: string;
@@ -63,6 +71,7 @@ export type GatewayChatRequestReadyEvent = {
 };
 
 export type EnsureGatewayBridgeConversationReadyOptions = {
+  draftConversationId?: string;
   rebased?: boolean;
 };
 
@@ -108,6 +117,7 @@ export type ActiveGatewayBridgeRequest = {
   // path and reported back to the Gateway with the failed request, so the
   // remote client sees the real reason instead of a generic rejection.
   rejection?: GatewayBridgeRejection;
+  awaitingRoleReceipt?: boolean;
 };
 
 export type GatewayBridgeRejection = {
@@ -130,10 +140,13 @@ export type SendChatAction = (overrides?: {
   preserveComposerOnStart?: boolean;
   beforeRuntimeStart?: () => Promise<void>;
   afterInitialHistoryPersist?: () => Promise<void>;
+  afterRunAccepted?: () => Promise<void>;
   // Edit-resend atomically replaces this user message and its following
   // history before the model runtime starts, then forwards the same anchor
   // so other connected clients can apply the rebase.
   editResendBaseMessageRef?: HistoryMessageRef;
+  /** Attach to this K-brain run (a child session's task) instead of sending a prompt. */
+  followClientRequestId?: string;
 }) => Promise<boolean>;
 
 export type GatewayBridgeRuntimeRefs = {

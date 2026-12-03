@@ -2,11 +2,13 @@ import type {
   MentionComposerDraft,
   MentionComposerHandle,
 } from "@liveagent/ui/components/chat/MentionComposer";
+import { movePendingRole, pendingRoleId } from "@liveagent/ui/lib/chat/composerRoles";
 import { normalizeLogicalLineEndings } from "@liveagent/ui/lib/chat/composerText";
 import { normalizeConversationMentionReferences } from "@liveagent/ui/lib/chat/mentionReferences";
 import { queuedChatTurnHasContent } from "@liveagent/ui/lib/chat/queuedChatTurn";
 import type { PendingUploadedFile } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { mergePendingUploadedFiles } from "@liveagent/ui/lib/chat/uploadedFiles";
+import { usableRoleMentions } from "@liveagent/ui/lib/chat/useRoleMentions";
 import type { ScrollFollowHandle } from "@liveagent/ui/lib/chat-scroll/useScrollFollow";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import type { SidebarStore } from "@liveagent/ui/lib/sidebar/store";
@@ -36,6 +38,7 @@ import {
 } from "./chatEventUtils";
 import { CHAT_RUNTIME_PREPARE_TIMEOUT_MS } from "./constants";
 import { createLocalDraftConversationId } from "./gatewayLocalDraft";
+import { gatewayChildConversationParent } from "./hooks/gatewayChildSessionSupport";
 import type { ModelProviderSource, SendChatFn, SendChatOptions } from "./types";
 
 export type QueuedEditSession = {
@@ -202,9 +205,19 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
     setChatError(null);
     if (isDisplayedConversation(activeConversationId)) transcriptFollow.stickToBottom();
     const turnSelectedModel = selectionForConversation(activeConversationId);
+    // A child started from the sidebar or /child: its first message names the parent.
+    const parentConversationId = startedAsDraftConversation
+      ? gatewayChildConversationParent(activeConversationId)
+      : undefined;
+    // The role picked in the draft creates the session with it (session_roles).
+    const roleId = startedAsDraftConversation ? pendingRoleId(activeConversationId) : undefined;
     if (startedAsDraftConversation) {
+      const placeholder = sidebarStore.peek(activeConversationId);
       draftClientRequestsRef.current.set(clientRequestId, activeConversationId);
       sidebarStore.upsertLocal({
+        ...(parentConversationId
+          ? { parentId: parentConversationId, origin: "user" as const, depth: placeholder?.depth }
+          : {}),
         id: activeConversationId,
         title: buildOptimisticConversationTitle(message),
         providerId: turnSelectedModel?.customProviderId ?? "",
@@ -228,10 +241,16 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       message,
       attachments: uploadedFiles,
       referencedConversations: sendOptions?.referencedConversations,
+      namedRoleIds: sendOptions?.referencedRoles?.map((role) => role.id),
       isEditResend: Boolean(sendOptions?.editMessageRef),
       baseMessageRef: sendOptions?.editMessageRef,
       optimistic: sendOptions?.optimisticEcho !== false,
-      waitForStart: sendOptions?.waitForStart,
+      // A role pick waits for the run to start: a refused role fails the send, so the draft,
+      // its text and its pick come back for the user to change.
+      waitForStart: sendOptions?.waitForStart || Boolean(roleId),
+      resume: roleId
+        ? () => api.chatCommand({ type: "chat.resume", message: "", clientRequestId })
+        : undefined,
       submit: async () => {
         await prepareChatRuntime("send", api, CHAT_RUNTIME_PREPARE_TIMEOUT_MS);
         return api.chatCommand({
@@ -242,6 +261,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           systemSettings: buildGatewaySystemSettings(settings, effectiveWorkdir),
           uploadedFiles,
           referencedConversations: sendOptions?.referencedConversations,
+          referencedRoles: sendOptions?.referencedRoles,
           clientRequestId,
           runtimeControls,
           baseMessageRef: sendOptions?.editMessageRef,
@@ -250,6 +270,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           goalText: sendOptions?.goalText,
           promptCommand: sendOptions?.promptCommand,
           planCommand: sendOptions?.planCommand,
+          parentConversationId,
+          roleId,
         });
       },
     });
@@ -264,6 +286,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
         acceptedId !== activeConversationId &&
         !isLocalDraftConversationId(acceptedId)
       ) {
+        // The composer shows the role until the new session's summary carries it.
+        movePendingRole(activeConversationId, acceptedId);
         chatCommandPipeline.handleCommandUpdate({
           runId: outcome.accepted.runId,
           clientRequestId,
@@ -275,6 +299,14 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       }
     } else if (outcome.kind === "failed") {
       draftClientRequestsRef.current.delete(clientRequestId);
+      // The pick stays on the draft; say why the send was refused.
+      if (roleId) setChatError(outcome.message);
+    } else if (roleId) {
+      // The run started: the pick follows the conversation until its summary shows the role.
+      movePendingRole(
+        activeConversationId,
+        chatCommandPipeline.resolveConversationId(activeConversationId),
+      );
     }
     return outcome;
   };
@@ -295,12 +327,15 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
   };
 
   const materializeComposerDraftForSend = async (
-    draft: MentionComposerDraft,
+    draft: MentionComposerDraft | null,
     files: PendingUploadedFile[],
     workdir: string,
     // 大段粘贴导入期间的"上传中"状态归属会话:多 Pane 下只禁用目标 Pane。
     targetConversationId?: string,
   ) => {
+    if (!draft) {
+      return { text: "", uploadedFiles: files, referencedConversations: [], referencedRoles: [] };
+    }
     let text = normalizeLogicalLineEndings(
       isAgentMode && draft.largePastes.length > 0
         ? draft.textWithoutLargePastes
@@ -333,6 +368,8 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
       text,
       uploadedFiles,
       referencedConversations: normalizeConversationMentionReferences(draft.conversationMentions),
+      // Only the picks of roles this host's table still has enabled (chips show the others).
+      referencedRoles: usableRoleMentions(draft.roleMentions),
     };
   };
 
@@ -395,6 +432,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
           systemSettings: buildGatewaySystemSettings(settings, workdir),
           uploadedFiles: materialized.uploadedFiles,
           referencedConversations: materialized.referencedConversations,
+          referencedRoles: materialized.referencedRoles,
           clientRequestId: createUuid(),
           runtimeControls: chatRuntimeControlsForCurrentProvider,
           queuePolicy,
@@ -406,6 +444,7 @@ export function createGatewayChatCommandActions(options: GatewayChatCommandActio
         conversationId: targetConversationId,
         uploadedFiles: materialized.uploadedFiles,
         referencedConversations: materialized.referencedConversations,
+        referencedRoles: materialized.referencedRoles,
         runtimeControls: chatRuntimeControlsForCurrentProvider,
         workdir,
         queuePolicy,

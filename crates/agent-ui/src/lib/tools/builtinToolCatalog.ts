@@ -271,6 +271,15 @@ export const BUILTIN_TOOL_CATALOG: readonly BuiltinToolCatalogEntry[] = [
     conditional: true,
   },
   {
+    id: "start_session",
+    toolName: "StartSession",
+    icon: "messageSquare",
+    categoryId: "intelligence",
+    isReadOnly: false,
+    runtimeScopes: CHAT_ONLY,
+    conditional: true,
+  },
+  {
     id: "agent",
     toolName: "Agent",
     icon: "bot",

@@ -1,4 +1,5 @@
 import { BackgroundNoticeMessage } from "@liveagent/ui/components/chat/BackgroundNoticeMessage";
+import { DelegatedTaskMessage } from "@liveagent/ui/components/chat/DelegatedTaskMessage";
 import { EditableUserMessageBubble } from "@liveagent/ui/components/chat/EditableUserMessageBubble";
 import { UserMessageBubbleBody } from "@liveagent/ui/components/chat/UserMessageBubbleBody";
 import type { ConversationMentionReference } from "@liveagent/ui/lib/chat/mentionReferences";
@@ -13,6 +14,8 @@ import type { UserRow } from "./rowModel";
 
 export type UserMessageRowProps = {
   row: UserRow;
+  /** The pane's own conversation: a delegated task links to ITS parent, not the focused one's. */
+  conversationId?: string;
   isEditing: boolean;
   workspaceRoot?: string;
   loadCommitDetails: CommitDetailsLoader;
@@ -29,6 +32,7 @@ export type UserMessageRowProps = {
 export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRowProps) {
   const {
     row,
+    conversationId,
     isEditing,
     workspaceRoot,
     loadCommitDetails,
@@ -42,7 +46,22 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
   const compactedClass = item.isFromCompactedSegment ? "opacity-70" : "";
 
   if (item.backgroundNotice) {
-    return <BackgroundNoticeMessage text={item.text} className={compactedClass} />;
+    return (
+      <BackgroundNoticeMessage
+        text={item.text}
+        className={compactedClass}
+        childReports={item.childReports}
+      />
+    );
+  }
+  if (item.delegatedTask) {
+    return (
+      <DelegatedTaskMessage
+        text={item.text}
+        conversationId={conversationId}
+        className={compactedClass}
+      />
+    );
   }
 
   if (isEditing && effectiveMessageRef) {
@@ -83,6 +102,7 @@ export const UserMessageRow = memo(function UserMessageRow(props: UserMessageRow
         workspaceRoot={workspaceRoot}
         onLoadUploadedImagePreview={loadComposerUploadedImagePreview}
         loadCommitDetails={loadCommitDetails}
+        namedRoleIds={item.namedRoleIds}
       />
       <UserRowFooter
         itemKey={item.key}

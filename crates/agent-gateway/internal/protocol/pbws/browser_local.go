@@ -171,6 +171,13 @@ func (c *browserConn) handleChatCommand(requestID, agentID string, cmd *gatewayv
 			_ = c.sendLocalError(requestID, err.Error())
 			return
 		}
+	case "chat.resume":
+		if existing, ok := c.sm.LookupChatCommand(agentID, body.ClientRequestID); ok {
+			c.respondChatCommandDeduped(requestID, existing)
+		} else {
+			_ = c.sendLocalError(requestID, "chat_command_unknown")
+		}
+		return
 	case "chat.cancel":
 		c.handleChatCancel(requestID, agentID, cmd.GetCancel())
 		return
@@ -195,6 +202,11 @@ func (c *browserConn) handleChatCommand(requestID, agentID string, cmd *gatewayv
 			_ = c.sendLocalError(requestID, errComposerGoalUnsupported)
 			return
 		}
+		// 直连 K-brain 的中继不建父子会话；WebUI 收到后在本次连接里隐藏入口。
+		if body.ParentConversationID != "" {
+			_ = c.sendLocalError(requestID, errChildSessionsUnsupported)
+			return
+		}
 		c.handleKBrainChatCommand(requestID, agentID, body)
 		return
 	}
@@ -215,35 +227,43 @@ func (c *browserConn) handleChatCommand(requestID, agentID string, cmd *gatewayv
 		)
 		return
 	}
-	probeCtx, probeCancel := context.WithTimeout(
-		context.Background(), chatcmd.PrepareTimeout(c.cfg),
-	)
+	roleDraft := body.ConversationID == "" && body.RoleID != ""
+	register := func() session.ChatCommandStart {
+		return c.sm.StartChatCommand(agentID, "chat-command-"+uuid.NewString(), body.ConversationID,
+			body.Workdir, body.ClientRequestID, chatcmd.BuildAcceptedCommandPayloads(body, baseMessageRef),
+			session.ChatCommandOptions{ComposerCommand: chatcmd.HasComposerCommand(body), RoleDraft: roleDraft})
+	}
+	var start session.ChatCommandStart
+	if roleDraft {
+		// A reconnect can ask about this role draft while the desktop probe is in flight.
+		start = register()
+		if start.Deduped {
+			c.respondChatCommandDeduped(requestID, start)
+			return
+		}
+	}
+	probeCtx, probeCancel := context.WithTimeout(context.Background(), chatcmd.PrepareTimeout(c.cfg))
 	probeErr := chatcmd.ProbeRuntimeForCommand(probeCtx, c.sm, agentID)
 	probeCancel()
 	if probeErr != nil {
+		if roleDraft {
+			c.sm.FailChatCommand(agentID, start.RunID, "desktop_runtime_unavailable", errorMessage(probeErr))
+		}
 		_ = c.sendLocalError(requestID, errorMessage(probeErr))
 		return
 	}
-
-	runID := "chat-command-" + uuid.NewString()
-	start := c.sm.StartChatCommand(
-		agentID,
-		runID,
-		body.ConversationID,
-		body.Workdir,
-		body.ClientRequestID,
-		chatcmd.BuildAcceptedCommandPayloads(body, baseMessageRef),
-		chatcmd.HasComposerCommand(body),
-	)
-	if start.Deduped {
-		c.respondChatCommandDeduped(requestID, start)
-		return
+	if !roleDraft {
+		start = register()
+		if start.Deduped {
+			c.respondChatCommandDeduped(requestID, start)
+			return
+		}
 	}
 	updates, cleanupWatch := c.sm.WatchChatCommand(start.AgentID, start.RunID)
 
 	_ = c.sendChatCommandAccepted(requestID, start)
 
-	go c.forwardChatCommandUpdates(updates, cleanupWatch)
+	go c.forwardChatCommandUpdates(updates, cleanupWatch, start.RoleDraft)
 	go chatcmd.DispatchAcceptedCommand(
 		context.Background(), c.cfg, c.sm, agentID, cleanupWatch, start, body, baseMessageRef, chatcmd.NewTraceID(),
 	)
@@ -254,16 +274,16 @@ func (c *browserConn) handleKBrainChatCommand(requestID, agentID string, body ha
 		body.ConversationID = uuid.NewString()
 	}
 	runID := "kbrain-command-" + uuid.NewString()
-	start := c.sm.StartChatCommand(agentID, runID, body.ConversationID, body.Workdir, body.ClientRequestID, chatcmd.BuildAcceptedCommandPayloads(body, nil), chatcmd.HasComposerCommand(body))
+	start := c.sm.StartChatCommand(agentID, runID, body.ConversationID, body.Workdir, body.ClientRequestID, chatcmd.BuildAcceptedCommandPayloads(body, nil), session.ChatCommandOptions{ComposerCommand: chatcmd.HasComposerCommand(body)})
 	if start.Deduped {
 		c.respondChatCommandDeduped(requestID, start)
 		return
 	}
-	if err := c.sendChatCommandAccepted(requestID, start); err != nil {
-		return
+	// Registration owns the run even if the submitting browser disconnects before its ACK.
+	if err := c.sendChatCommandAccepted(requestID, start); err == nil {
+		updates, cleanup := c.sm.WatchChatCommand(agentID, runID)
+		go c.forwardChatCommandUpdates(updates, cleanup, false)
 	}
-	updates, cleanup := c.sm.WatchChatCommand(agentID, runID)
-	go c.forwardChatCommandUpdates(updates, cleanup)
 	var model *kbrain.ModelRef
 	if body.SelectedModel != nil {
 		provider := strings.TrimSpace(body.SelectedModel.CustomProviderID)
@@ -273,7 +293,7 @@ func (c *browserConn) handleKBrainChatCommand(requestID, agentID string, body ha
 		model = &kbrain.ModelRef{Provider: provider, Model: body.SelectedModel.Model}
 	}
 	options := kbrainOptions(body)
-	prompt := kbrain.PromptRequest{Prompt: body.Message, PromptCommand: body.PromptCommand, Model: model, Options: options, HookPolicy: "backend", HookScopeID: start.ConversationID}
+	prompt := kbrain.PromptRequest{Prompt: body.Message, PromptCommand: body.PromptCommand, Model: model, Options: options, HookPolicy: "backend", HookScopeID: start.ConversationID, RoleID: body.RoleID}
 	if len(body.UploadedFiles) > 0 {
 		paths := make([]string, 0, len(body.UploadedFiles))
 		for _, file := range body.UploadedFiles {
@@ -406,8 +426,10 @@ func (s *Server) kbrainCallbacks(agentID string) kbrain.Callbacks {
 func (c *browserConn) respondChatCommandDeduped(requestID string, start session.ChatCommandStart) {
 	updates, cleanupWatch := c.sm.WatchChatCommand(start.AgentID, start.RunID)
 	_ = c.sendChatCommandAccepted(requestID, start)
-	go c.forwardChatCommandUpdates(updates, cleanupWatch)
-	cleanupChatCommandWatchAfter(c.cfg, cleanupWatch)
+	go c.forwardChatCommandUpdates(updates, cleanupWatch, start.RoleDraft)
+	if !start.RoleDraft {
+		cleanupChatCommandWatchAfter(c.cfg, cleanupWatch)
+	}
 }
 
 func (c *browserConn) sendChatCommandAccepted(requestID string, start session.ChatCommandStart) error {
@@ -431,6 +453,7 @@ func (c *browserConn) sendChatCommandAccepted(requestID string, start session.Ch
 func (c *browserConn) forwardChatCommandUpdates(
 	updates <-chan session.ChatCommandUpdate,
 	cleanup func(),
+	roleDraft bool,
 ) {
 	if cleanup != nil {
 		defer cleanup()
@@ -449,6 +472,9 @@ func (c *browserConn) forwardChatCommandUpdates(
 					ChatCommandUpdate: chatCommandUpdate(update),
 				},
 			}); err != nil {
+				return
+			}
+			if roleDraft && update.Phase != "preparing" {
 				return
 			}
 		}

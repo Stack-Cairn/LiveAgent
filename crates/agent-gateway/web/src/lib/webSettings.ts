@@ -8,7 +8,9 @@ export type WebSettingsSaveState =
   | { status: "saved" }
   // Kept in this browser only: the settings target does not store these fields.
   | { status: "savedOnDevice" }
-  | { status: "error"; message: string };
+  // Role edits sent, but the desktop never confirmed writing them to K-brain.
+  | { status: "unconfirmed" }
+  | { status: "error"; message: string; roles?: boolean };
 
 export function getWebDefaultSettings(token: string): AppSettings {
   const defaults = getDefaultSettings();

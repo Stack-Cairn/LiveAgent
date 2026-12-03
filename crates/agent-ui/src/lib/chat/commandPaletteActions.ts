@@ -2,17 +2,11 @@ import {
   Archive,
   ArrowLeft,
   ArrowRight,
-  Blend,
   Bot,
-  Brain,
-  Cable,
-  CalendarDays,
-  Clock3,
   Cpu,
   FolderOpen,
   FolderTree,
   GitBranch,
-  ImageIcon,
   Lightbulb,
   MessageSquare,
   MessageSquareText,
@@ -40,7 +34,8 @@ import {
   settingsSearchEntriesFor,
 } from "../settings/settingsSearchIndex";
 import { requestSettingsAnchor } from "../settings/settingsSearchNavigation";
-import type { SidebarShortcutId } from "../settings/sidebarShortcuts";
+import { SIDEBAR_SHORTCUT_ICONS } from "../settings/sidebarShortcutIcons";
+import { SIDEBAR_SHORTCUTS, type SidebarShortcutId } from "../settings/sidebarShortcuts";
 import { getNextTheme } from "../settings/themeAndMemory";
 import type { Theme } from "../settings/types";
 import { formatPaletteActionShortcut } from "../shortcuts/shortcutCommands";
@@ -66,18 +61,16 @@ export const SHARED_COMMAND_PALETTE_SETTINGS_SECTIONS: readonly CommandPaletteSe
   { id: "remote", labelKey: "settings.navRemote" },
 ];
 
+// Every hub the sidebar can show, in the sidebar's order and with its icon.
 const RESOURCE_HUB_ITEMS: readonly {
   id: SidebarShortcutId;
   labelKey: string;
   icon: CommandPaletteAction["icon"];
-}[] = [
-  { id: "skills", labelKey: "settings.navSkills", icon: Blend },
-  { id: "mcp", labelKey: "settings.navMcp", icon: Cable },
-  { id: "cron", labelKey: "settings.navCron", icon: Clock3 },
-  { id: "planning", labelKey: "settings.navPlanning", icon: CalendarDays },
-  { id: "image-studio", labelKey: "settings.navImageStudio", icon: ImageIcon },
-  { id: "memory", labelKey: "settings.navMemory", icon: Brain },
-];
+}[] = SIDEBAR_SHORTCUTS.map(({ id, labelKey }) => ({
+  id,
+  labelKey,
+  icon: SIDEBAR_SHORTCUT_ICONS[id],
+}));
 
 export type CommandPaletteModelOption = {
   value: string;

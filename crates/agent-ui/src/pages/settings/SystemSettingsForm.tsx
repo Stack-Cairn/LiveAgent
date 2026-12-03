@@ -58,6 +58,7 @@ import {
   SettingsRow,
 } from "@liveagent/ui/pages/settings/shared";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { ChildSessionLimitRow } from "./ChildSessionLimitRow";
 import { type DetectedProxy, DetectedProxyList } from "./DetectedProxyList";
 import { PlanningTimeZoneSetting } from "./PlanningTimeZoneSetting";
 import { SidebarShortcutsSection } from "./SidebarShortcutsSection";
@@ -133,6 +134,8 @@ export function SystemSettingsForm(
   props: SettingsSectionProps & {
     /** K-brain can save HTML previews (capability html_previews): show their switch. */
     htmlPreviewsAvailable?: boolean;
+    /** K-brain starts child sessions itself (capability model_child_sessions). */
+    childSessionLimitAvailable?: boolean;
   },
 ) {
   const { settings, setSettings, htmlPreviewsAvailable = false } = props;
@@ -423,6 +426,9 @@ export function SystemSettingsForm(
             </Select>
           }
         />
+        {props.childSessionLimitAvailable ? (
+          <ChildSessionLimitRow settings={settings} setSettings={setSettings} />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup title={t("settings.groupGeneral")}>

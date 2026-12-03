@@ -9,8 +9,10 @@ import type {
   ConversationMentionReference,
   FileMentionKind,
   FileMentionReference,
+  RoleMentionReference,
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import { MAX_CONVERSATION_MENTION_REFERENCES } from "@liveagent/ui/lib/chat/mentionReferences";
+import type { RoleAvatar } from "@liveagent/ui/lib/settings/types";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -49,6 +51,16 @@ export type MentionComposerConversation = ConversationMentionReference & {
 };
 
 export type MentionComposerConversationMention = ConversationMentionReference;
+
+/** A role the @ menu offers (enabled, and the conversation can open child sessions). */
+export type MentionComposerRole = {
+  id: string;
+  name: string;
+  description: string;
+  avatar?: RoleAvatar;
+  modelLabel?: string;
+  readonly?: boolean;
+};
 
 /**
  * 一条可被 @ 提及的已安装应用（computer use 的操作目标）。宿主负责枚举与
@@ -105,13 +117,21 @@ export type MentionSuggestion =
   | { type: "command"; command: ComposerCommand }
   | { type: "app"; app: MentionComposerApp }
   | { type: "conversation"; conversation: MentionComposerConversation }
+  | { type: "role"; role: MentionComposerRole }
   | {
       type: "category";
-      category: "apps" | "files" | "conversations" | "commands" | "skills";
+      category: "roles" | "apps" | "files" | "conversations" | "commands" | "skills";
     };
 
-/** "@" 用 apps/files/conversations 子菜单，"/" 用 commands/skills 子菜单。 */
-export type MentionMenuMode = "root" | "apps" | "files" | "conversations" | "commands" | "skills";
+/** "@" 用 roles/apps/files/conversations 子菜单，"/" 用 commands/skills 子菜单。 */
+export type MentionMenuMode =
+  | "root"
+  | "roles"
+  | "apps"
+  | "files"
+  | "conversations"
+  | "commands"
+  | "skills";
 
 export type ComposerContextMenuState = {
   x: number;
@@ -199,6 +219,8 @@ export type MentionComposerDraftSegment =
   | { type: "gitFileMention"; file: MentionComposerGitFileMention }
   | { type: "conversationMention"; conversation: MentionComposerConversationMention }
   | { type: "codeMention"; reference: CodeMentionReference }
+  /** A role picked from the @ menu; only such a pick names the role for the run. */
+  | { type: "roleMention"; role: RoleMentionReference }
   | { type: "quote"; text: string }
   /** Pending comment; always serialized after the rest of the draft. */
   | { type: "comment"; comment: ComposerComment };
@@ -215,6 +237,8 @@ export type MentionComposerDraft = {
   /** Optional for backward compatibility with drafts persisted before conversation mentions. */
   conversationMentions?: MentionComposerConversationMention[];
   codeMentions: CodeMentionReference[];
+  /** Roles picked from the @ menu (referenced_roles); absent in drafts built from text. */
+  roleMentions?: RoleMentionReference[];
   /** Optional for backward compatibility with drafts persisted before comments. */
   comments?: ComposerComment[];
   isEmpty: boolean;
@@ -258,6 +282,8 @@ export interface MentionComposerProps {
    * cua-driver 时非空；缺省/空数组时 @ 行为与从前完全一致。
    */
   mentionApps?: MentionComposerApp[];
+  /** Roles @ can name; empty hides the category (no capability, read-only or deep session). */
+  mentionRoles?: readonly MentionComposerRole[];
   /**
    * Slash-command host. When provided, a "/" at the start of the draft opens
    * the merged command + prompt + skill list and drafts starting with a

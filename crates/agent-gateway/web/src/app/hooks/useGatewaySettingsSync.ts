@@ -1,3 +1,5 @@
+// The role conflict message lives with the other role texts.
+import "@liveagent/ui/i18n/namespaces/roles";
 import {
   type CronSnapshot,
   feedCronSnapshot,
@@ -5,18 +7,22 @@ import {
   type HooksSnapshot,
   initAutomation,
 } from "@liveagent/ui/lib/automation/index";
+import { publishComposerRoles } from "@liveagent/ui/lib/chat/composerRoles";
 import { useCatalogLiveVersion } from "@liveagent/ui/lib/models/useThinkingLive";
 import { setPreferredMonacoNlsLocale } from "@liveagent/ui/lib/monacoNls";
 import {
   recordWebSearchFallbackState,
   webSearchFallbackStateFrom,
 } from "@liveagent/ui/lib/providers/webSearchFallback";
+import { explainRoleSaveError } from "@liveagent/ui/lib/settings/roles";
+import { publishSettingsSaveState } from "@liveagent/ui/lib/settings/settingsSaveStatus";
 import {
   applyGatewaySettingsSyncPayload,
   buildGatewaySettingsSyncUpdatePayload,
   type GatewaySettingsSyncUpdatePayload,
   type GatewaySettingsSyncVersion,
   redactSettingsForWebStorage,
+  withoutGatewayRoles,
 } from "@liveagent/ui/lib/settings/sync";
 import { applyFontFamilies } from "@liveagent/ui/lib/shared/fontFamily";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -35,6 +41,7 @@ import { webSttSettingsService } from "@/lib/stt/webSttSettingsService";
 import { loadWebSettings, persistWebSettings, type WebSettingsSaveState } from "@/lib/webSettings";
 
 import { asErrorMessage } from "../chatEventUtils";
+import { isLocalDraftConversationId } from "../gatewayLocalDraft";
 import { hasSettingsSyncChanged, resolveAppWorkspaceProjects } from "../historyUtils";
 import {
   type BrowserLocalSettingsField,
@@ -55,7 +62,28 @@ export function getGatewaySettingsErrorMessage(error: unknown, fallback: string,
   if (error instanceof GatewaySettingsUpdateError && error.code === "settings_changed") {
     return t("app.settingsSshSettingsChanged", locale);
   }
-  return asErrorMessage(error, fallback);
+  const message = asErrorMessage(error, fallback);
+  // The K-brain relay refuses a role edit made on a stale revision with this code.
+  if (message.includes("roles_changed")) return t("roles.conflict", locale);
+  return explainRoleSaveError(message, (key) => t(key, locale));
+}
+
+/**
+ * The role table belongs to the backend: the browser copy drops it (redactSettingsForWebStorage),
+ * the live settings keep the snapshot's.
+ */
+function withBackendRoles(redacted: AppSettings, source: AppSettings): AppSettings {
+  return {
+    ...redacted,
+    roles: source.roles,
+    rolesRevision: source.rolesRevision,
+    roleDispatch: source.roleDispatch,
+  };
+}
+
+/** A WebUI conversation takes a role while it is a local draft (no session, no messages). */
+function canChooseWebSessionRole(conversationId: string): boolean {
+  return isLocalDraftConversationId(conversationId.trim());
 }
 
 export function projectPromptSettingsUpdate(
@@ -129,6 +157,18 @@ export function useGatewaySettingsSync(params: {
     };
   }, [saveScope]);
   const [settings, setSettingsState] = useState<AppSettings>(() => loadWebSettings(loadToken()));
+  const [settingsScope, setSettingsScope] = useState(saveScope);
+  if (settingsScope !== saveScope) {
+    setSettingsScope(saveScope);
+    setSettingsState(withoutGatewayRoles(settings));
+  }
+  const isCurrentScope = useCallback(
+    () =>
+      saveScopeRef.current === saveScope &&
+      (!saveScope.api?.getActiveAgent ||
+        saveScope.api.getActiveAgent() === saveScope.activeAgentId),
+    [saveScope],
+  );
   const [settingsSyncReady, setSettingsSyncReady] = useState(() => token.trim() === "");
   const [settingsSyncError, setSettingsSyncError] = useState<string | null>(null);
   const [settingsSaveState, setSettingsSaveState] = useState<WebSettingsSaveState>({
@@ -164,6 +204,8 @@ export function useGatewaySettingsSync(params: {
   );
   const heldPushesRef = useRef<GatewaySettingsSyncUpdatePayload[]>([]);
   const savesInFlightRef = useRef(0);
+  // Role edits reach K-brain only when the desktop writes them: seq → its save's settle.
+  const roleAckWaitersRef = useRef(new Map<number, (error?: string) => void>());
   const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [systemThemeVersion, setSystemThemeVersion] = useState(0);
@@ -225,7 +267,10 @@ export function useGatewaySettingsSync(params: {
 
   const commitSyncedSettings = useCallback((rawNext: AppSettings) => {
     const prev = settingsRef.current;
-    const next = redactSettingsForWebStorage(resolveAppWorkspaceProjects(rawNext));
+    const next = withBackendRoles(
+      redactSettingsForWebStorage(resolveAppWorkspaceProjects(rawNext)),
+      rawNext,
+    );
     if (!hasSettingsSyncChanged(prev, next)) {
       return;
     }
@@ -257,6 +302,8 @@ export function useGatewaySettingsSync(params: {
     clearEchoTimers();
     pendingFieldsRef.current.clear();
     heldPushesRef.current = [];
+    // Their confirmation never comes; each waiter's timeout reports them unconfirmed.
+    roleAckWaitersRef.current.clear();
     echoAckSupportedRef.current = false;
     ackedSeqRef.current = 0;
     syncVersionRef.current = null;
@@ -351,9 +398,16 @@ export function useGatewaySettingsSync(params: {
         if (ack && typeof ack.seq === "number" && ack.seq > ackedSeqRef.current) {
           ackedSeqRef.current = ack.seq;
           releasePendingThrough(ack.seq);
-          if (typeof ack.error === "string" && ack.error.trim()) {
-            setSettingsSaveState({ status: "error", message: ack.error });
+          const error = typeof ack.error === "string" && ack.error.trim() ? ack.error : undefined;
+          const waiters = roleAckWaitersRef.current;
+          const roles = waiters.has(ack.seq);
+          // The desktop handles a tab's updates in order: an ack settles every earlier one.
+          for (const [seq, settle] of waiters) {
+            if (seq > ack.seq) continue;
+            waiters.delete(seq);
+            settle(seq === ack.seq ? error : undefined);
           }
+          if (error) setSettingsSaveState({ status: "error", message: error, roles });
         }
       }
       const prev = settingsRef.current;
@@ -379,20 +433,50 @@ export function useGatewaySettingsSync(params: {
   );
 
   const calibrateFromGateway = useCallback(() => {
-    if (!api) return;
+    if (!api || !isCurrentScope()) return;
     void api
       .getSettings()
-      .then((payload) => applyGatewaySettings(payload))
+      .then((payload) => {
+        if (isCurrentScope()) applyGatewaySettings(payload);
+      })
       .catch(() => undefined);
-  }, [api, applyGatewaySettings]);
+  }, [api, applyGatewaySettings, isCurrentScope]);
+
+  /**
+   * Settles a save whose role edits the desktop writes to K-brain after the Gateway took them:
+   * saved on its ack (an error ack is reported by the ack handler), unconfirmed when no ack
+   * came in time, and saved after all when the ack arrives later.
+   */
+  const settleRolesAck = useCallback(
+    async (
+      ack: Promise<string | undefined>,
+      inScope: () => boolean,
+      saved: () => WebSettingsSaveState | null,
+    ) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), SETTINGS_ECHO_ACK_TIMEOUT_MS);
+      });
+      const first = await Promise.race([ack, timedOut]);
+      clearTimeout(timer);
+      if (first !== "timeout") {
+        const state = first === undefined ? saved() : null;
+        if (state) setSettingsSaveState(state);
+        return;
+      }
+      // No later ack came either (an ack settles every earlier update), so even after later
+      // saves the roles are unconfirmed.
+      if (!inScope()) return;
+      setSettingsSaveState({ status: "unconfirmed" });
+      const late = await ack;
+      if (late !== undefined || !inScope()) return;
+      setSettingsSaveState((prev) => (prev.status === "unconfirmed" ? { status: "saved" } : prev));
+    },
+    [],
+  );
 
   const queueSettingsSave = useCallback(
     (prev: AppSettings, next: AppSettings, fallback: string, syncGateway: boolean) => {
-      const scope = saveScopeRef.current;
-      const isCurrentScope = () =>
-        scope !== null &&
-        saveScopeRef.current === scope &&
-        (!api?.getActiveAgent || api.getActiveAgent() === scope.activeAgentId);
       const saveSequence = ++settingsSaveSequenceRef.current;
       setSettingsSaveState({ status: "saving" });
       const redactedNext = redactSettingsForWebStorage(next);
@@ -400,6 +484,8 @@ export function useGatewaySettingsSync(params: {
         syncGateway && api
           ? buildGatewaySettingsSyncUpdatePayload(prev, next, {
               includeProviderApiKeyUpdates: true,
+              // The receiver writes this tab's role edits past its own earlier writes.
+              rolesWriter: syncClientIdRef.current ?? undefined,
             })
           : null;
       if (gatewayUpdate?.system && backendPromptResourcesRef.current) {
@@ -413,10 +499,20 @@ export function useGatewaySettingsSync(params: {
       }
       const sendsGatewayUpdate = gatewayUpdate !== null && Object.keys(gatewayUpdate).length > 0;
       const syncSeq = sendsGatewayUpdate ? ++syncSeqRef.current : 0;
+      const carriesRoles = Boolean(gatewayUpdate?.roles);
+      // Only desktops that already report appliedClientSeqs understand the
+      // marker; older desktops and the K-brain relay reject unknown fields.
+      const marked =
+        sendsGatewayUpdate && echoAckSupportedRef.current && syncClientIdRef.current !== null;
+      // Through the desktop, role edits are saved once it wrote them to K-brain (its ack);
+      // the relay writes them before it answers.
+      const rolesAck =
+        marked && carriesRoles
+          ? new Promise<string | undefined>((resolve) => {
+              roleAckWaitersRef.current.set(syncSeq, resolve);
+            })
+          : null;
       if (gatewayUpdate && sendsGatewayUpdate) {
-        // Only desktops that already report appliedClientSeqs understand the
-        // marker; older desktops and the K-brain relay reject unknown fields.
-        const marked = echoAckSupportedRef.current && syncClientIdRef.current !== null;
         for (const field of pendingFieldsForUpdate(gatewayUpdate)) {
           pendingFieldsRef.current.set(field, { seq: syncSeq, marked });
         }
@@ -443,22 +539,34 @@ export function useGatewaySettingsSync(params: {
         .then(async () => {
           if (isCurrentScope() && gatewayUpdate && sendsGatewayUpdate) {
             await api?.updateSettings(gatewayUpdate);
+            // A target without acknowledgements (the K-brain relay) pushes no snapshot back:
+            // read the table's new revision, or the next role edit would be refused as stale.
+            if (gatewayUpdate.roles && !echoAckSupportedRef.current) calibrateFromGateway();
           }
         })
         .then(() => {
-          if (isCurrentScope() && settingsSaveSequenceRef.current === saveSequence) {
-            setSettingsSaveState({ status: keptOnDevice ? "savedOnDevice" : "saved" });
+          const saved = { status: keptOnDevice ? "savedOnDevice" : "saved" } as const;
+          if (rolesAck) {
+            // Not awaited: later saves need not wait for the desktop's K-brain write.
+            void settleRolesAck(rolesAck, isCurrentScope, () =>
+              isCurrentScope() && settingsSaveSequenceRef.current === saveSequence ? saved : null,
+            );
+          } else if (isCurrentScope() && settingsSaveSequenceRef.current === saveSequence) {
+            setSettingsSaveState(saved);
           }
         })
         .catch((error) => {
+          if (syncSeq > 0) roleAckWaitersRef.current.delete(syncSeq);
           if (!isCurrentScope()) return;
           console.error("Failed to persist gateway settings", error);
           if (syncSeq > 0) releasePendingThrough(syncSeq);
           if (syncGateway && api) calibrateFromGateway();
-          if (isCurrentScope() && settingsSaveSequenceRef.current === saveSequence) {
+          // A refused role edit is reported even when later saves followed it.
+          if (settingsSaveSequenceRef.current === saveSequence || carriesRoles) {
             setSettingsSaveState({
               status: "error",
               message: getGatewaySettingsErrorMessage(error, fallback, settingsRef.current.locale),
+              roles: carriesRoles,
             });
           }
         })
@@ -468,21 +576,29 @@ export function useGatewaySettingsSync(params: {
           scheduleEchoSettle();
         });
     },
-    [api, calibrateFromGateway, releasePendingThrough, scheduleEchoSettle],
+    [
+      api,
+      calibrateFromGateway,
+      isCurrentScope,
+      releasePendingThrough,
+      scheduleEchoSettle,
+      settleRolesAck,
+    ],
   );
 
   const setSettings = useCallback(
     (updater: (prev: AppSettings) => AppSettings) => {
+      if (!isCurrentScope()) return;
       const prev = settingsRef.current;
       const updated = updater(prev);
       if (updated === prev) return;
       const rawNext = resolveAppWorkspaceProjects(normalizeSettings(updated));
-      const next = redactSettingsForWebStorage(rawNext);
+      const next = withBackendRoles(redactSettingsForWebStorage(rawNext), rawNext);
       settingsRef.current = next;
       setSettingsState(next);
       queueSettingsSave(prev, rawNext, t("app.webSettingsSaveFailed", next.locale), true);
     },
-    [queueSettingsSave],
+    [isCurrentScope, queueSettingsSave],
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: switching the active agent intentionally starts a fresh settings synchronization
@@ -592,6 +708,21 @@ export function useGatewaySettingsSync(params: {
     syncScreenMaxMs,
     token,
   ]);
+
+  // The WebUI cannot read K-brain's capabilities; the settings snapshot says whether the
+  // target has roles (rolesRevision is null without them, absent from older desktops) and
+  // whether @ can name them (roleDispatch: the desktop's agent_roles; false on the relay).
+  useEffect(() => {
+    publishComposerRoles({
+      supported: settings.rolesRevision !== undefined,
+      roles: settings.roles,
+      canChoose: canChooseWebSessionRole,
+      mentionable: settings.roleDispatch === true,
+    });
+  }, [settings.roles, settings.rolesRevision, settings.roleDispatch]);
+
+  // Pages that save from the workbench (the roles page) show the outcome of their change.
+  useEffect(() => publishSettingsSaveState(settingsSaveState), [settingsSaveState]);
 
   return {
     settings,

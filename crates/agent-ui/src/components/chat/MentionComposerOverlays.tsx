@@ -8,15 +8,19 @@ import {
   MessageSquareText,
   Paperclip,
   Terminal,
+  User,
 } from "@liveagent/ui/components/IconSet";
+import "@liveagent/ui/i18n/namespaces/roles";
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { Fragment, type RefObject, useEffect, useRef } from "react";
+import { RoleAvatar } from "../roles/RoleAvatar";
 import { Popover, PopoverContent } from "../ui/popover";
 import { PreviewCard, PreviewCardContent } from "../ui/preview-card";
 import {
   formatLargePasteCount,
   type MentionComposerCommitMention,
+  type MentionComposerRole,
   type MentionContext,
   type MentionMenuMode,
   type MentionSuggestion,
@@ -151,15 +155,17 @@ export function Popup({
             >
               <ArrowLeft className="size-3 shrink-0" />
               <span className="min-w-0 truncate">
-                {mode === "apps"
-                  ? t("chat.composer.mentionGroupApps")
-                  : mode === "files"
-                    ? t("chat.composer.filesAndFolders")
-                    : mode === "commands"
-                      ? t("chat.commands.groupCommands")
-                      : mode === "skills"
-                        ? t("chat.composer.skillsTitle")
-                        : t("chat.composer.conversations")}
+                {mode === "roles"
+                  ? t("roles.mention.category")
+                  : mode === "apps"
+                    ? t("chat.composer.mentionGroupApps")
+                    : mode === "files"
+                      ? t("chat.composer.filesAndFolders")
+                      : mode === "commands"
+                        ? t("chat.commands.groupCommands")
+                        : mode === "skills"
+                          ? t("chat.composer.skillsTitle")
+                          : t("chat.composer.conversations")}
               </span>
             </button>
           )}
@@ -174,11 +180,13 @@ export function Popup({
                 ? t("chat.composer.skillsTitle")
                 : mode === "root"
                   ? t("chat.composer.add")
-                  : mode === "apps"
-                    ? t("chat.composer.mentionGroupApps")
-                    : mode === "files"
-                      ? t("chat.composer.filesAndFolders")
-                      : t("chat.composer.conversations")
+                  : mode === "roles"
+                    ? t("roles.mention.category")
+                    : mode === "apps"
+                      ? t("chat.composer.mentionGroupApps")
+                      : mode === "files"
+                        ? t("chat.composer.filesAndFolders")
+                        : t("chat.composer.conversations")
           }
           className={cn(
             "relative flex min-h-0 max-h-60 flex-col gap-0.5 overflow-y-auto overscroll-contain",
@@ -265,6 +273,22 @@ export function Popup({
                 </Fragment>
               );
             }
+            if (suggestion.type === "role") {
+              return (
+                <RoleSuggestionRow
+                  key={`role:${suggestion.role.id}`}
+                  role={suggestion.role}
+                  highlighted={i === highlightIndex}
+                  rowRef={i === highlightIndex ? hlRef : undefined}
+                  onHover={() => {
+                    if (i === highlightIndex) return;
+                    skipScrollRef.current = true;
+                    onHighlight(i);
+                  }}
+                  onSelect={() => onSelect(suggestion)}
+                />
+              );
+            }
             const isCategory = suggestion.type === "category";
             const isSkill = suggestion.type === "skill";
             const conversation =
@@ -281,44 +305,52 @@ export function Popup({
             const category = suggestion.type === "category" ? suggestion.category : null;
             const title =
               app?.name ??
-              (category === "apps"
-                ? t("chat.composer.mentionGroupApps")
-                : category === "files"
-                  ? t("chat.composer.filesAndFolders")
-                  : category === "conversations"
-                    ? t("chat.composer.conversations")
-                    : category === "commands"
-                      ? t("chat.commands.groupCommands")
-                      : category === "skills"
-                        ? t("chat.composer.skillsTitle")
-                        : (conversation?.title ?? skill?.name ?? fileName));
+              (category === "roles"
+                ? t("roles.mention.category")
+                : category === "apps"
+                  ? t("chat.composer.mentionGroupApps")
+                  : category === "files"
+                    ? t("chat.composer.filesAndFolders")
+                    : category === "conversations"
+                      ? t("chat.composer.conversations")
+                      : category === "commands"
+                        ? t("chat.commands.groupCommands")
+                        : category === "skills"
+                          ? t("chat.composer.skillsTitle")
+                          : (conversation?.title ?? skill?.name ?? fileName));
             const updatedAtLabel = conversationUpdatedAtLabel(conversation?.updatedAt, locale);
             const subtitle =
-              category === "apps"
-                ? t("chat.composer.appsHint")
-                : category === "files"
-                  ? t("chat.composer.filesAndFoldersHint")
-                  : category === "conversations"
-                    ? t("chat.composer.conversationsHint")
-                    : category === "commands"
-                      ? t("chat.commands.categoryCommandsHint")
-                      : category === "skills"
-                        ? t("chat.commands.categorySkillsHint")
-                        : conversation
-                          ? conversation.searchPreview || (conversation.cwd ?? "")
-                          : (app?.bundleId ?? skill?.description ?? (dirPath ? `${dirPath}/` : ""));
+              category === "roles"
+                ? t("roles.mention.categoryHint")
+                : category === "apps"
+                  ? t("chat.composer.appsHint")
+                  : category === "files"
+                    ? t("chat.composer.filesAndFoldersHint")
+                    : category === "conversations"
+                      ? t("chat.composer.conversationsHint")
+                      : category === "commands"
+                        ? t("chat.commands.categoryCommandsHint")
+                        : category === "skills"
+                          ? t("chat.commands.categorySkillsHint")
+                          : conversation
+                            ? conversation.searchPreview || (conversation.cwd ?? "")
+                            : (app?.bundleId ??
+                              skill?.description ??
+                              (dirPath ? `${dirPath}/` : ""));
             const RowIcon =
-              category === "apps"
-                ? AppWindow
-                : category === "files"
-                  ? Paperclip
-                  : category === "conversations" || conversation
-                    ? MessageSquareText
-                    : category === "commands"
-                      ? Terminal
-                      : category === "skills"
-                        ? Blend
-                        : Icon;
+              category === "roles"
+                ? User
+                : category === "apps"
+                  ? AppWindow
+                  : category === "files"
+                    ? Paperclip
+                    : category === "conversations" || conversation
+                      ? MessageSquareText
+                      : category === "commands"
+                        ? Terminal
+                        : category === "skills"
+                          ? Blend
+                          : Icon;
             return (
               <button
                 type="button"
@@ -417,6 +449,67 @@ export function Popup({
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** A role in the @ menu: avatar, name, duties and model; the title carries all of them whole. */
+function RoleSuggestionRow(props: {
+  role: MentionComposerRole;
+  highlighted: boolean;
+  rowRef?: RefObject<HTMLButtonElement | null>;
+  onHover: () => void;
+  onSelect: () => void;
+}) {
+  const { t } = useLocale();
+  const { role } = props;
+  const details = [
+    role.description,
+    role.modelLabel,
+    role.readonly ? t("roles.composer.readonly") : "",
+  ].filter(Boolean);
+  return (
+    <button
+      type="button"
+      role="option"
+      aria-selected={props.highlighted}
+      data-role-mention-option={role.id}
+      title={[role.name, ...details].join("\n")}
+      ref={props.rowRef}
+      className={cn(
+        "group flex h-8 shrink-0 cursor-pointer items-center gap-2",
+        "rounded-md px-2 text-left text-xs leading-5 transition-colors",
+        props.highlighted
+          ? "bg-foreground/[0.07] text-foreground"
+          : "text-foreground/85 dark:text-foreground/90",
+      )}
+      onMouseMove={props.onHover}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        props.onSelect();
+      }}
+    >
+      <RoleAvatar name={role.name} avatar={role.avatar} size="sm" title="" />
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="min-w-0 max-w-[60%] shrink-0 truncate font-normal text-foreground/95">
+          {role.name}
+        </span>
+        {role.description ? (
+          <span className="min-w-0 flex-1 truncate text-tiny text-muted-foreground/75">
+            {role.description}
+          </span>
+        ) : null}
+      </span>
+      {role.readonly ? (
+        <span className="shrink-0 rounded bg-muted/60 px-1 py-px text-tiny text-muted-foreground">
+          {t("roles.composer.readonly")}
+        </span>
+      ) : null}
+      {role.modelLabel ? (
+        <span className="hidden max-w-28 shrink-0 truncate text-tiny text-muted-foreground/70 sm:inline">
+          {role.modelLabel}
+        </span>
+      ) : null}
+    </button>
   );
 }
 

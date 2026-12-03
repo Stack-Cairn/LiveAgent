@@ -163,7 +163,8 @@ export function useGatewayChatConfiguration({
     ? toModelValue(activeSelectedModel.customProviderId, activeSelectedModel.model)
     : undefined;
   const handleSelectModel = useCallback(
-    (selection: SelectedModel) => {
+    // fromRole: picked with a role (ComposerRoleControl), for this conversation only.
+    (selection: SelectedModel, options?: { fromRole?: boolean }) => {
       const targetConversationId = displayedConversationId.trim();
       if (targetConversationId) {
         setConversationModelOverrides((prev) => {
@@ -173,6 +174,8 @@ export function useGatewayChatConfiguration({
           return next;
         });
       }
+      // A role's model is not the default for new conversations.
+      if (options?.fromRole && targetConversationId) return;
       setSettings((prev) => setSelectedModel(prev, selection));
     },
     [activeSelectedModel, displayedConversationId, setConversationModelOverrides, setSettings],

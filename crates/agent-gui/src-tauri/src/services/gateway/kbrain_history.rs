@@ -16,9 +16,12 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         title: text("title"),
         provider_id: text("providerId"),
         model: text("model"),
-        // WebUI restores session_id as its next conversation target. Keep the
-        // desktop identity; backend session IDs belong to the desktop mapping.
-        session_id: text("id"),
+        // Sidebar rows carry the backend (K-brain) session ID, as the history sync rows do:
+        // child reports, StartSession cards and branch rows look rows up by it. history.get
+        // keeps the desktop ID instead (restore_summary).
+        session_id: Some(text("sessionId"))
+            .filter(|id| !id.trim().is_empty())
+            .unwrap_or_else(|| text("id")),
         cwd: text("cwd"),
         selected_model_json: text("selectedModelJson"),
         created_at: number("createdAt"),
@@ -27,6 +30,41 @@ fn summary(value: &Value) -> proto::ConversationSummary {
         is_pinned: value["isPinned"].as_bool().unwrap_or(false),
         pinned_at: number("pinnedAt"),
         is_shared: value["isShared"].as_bool().unwrap_or(false),
+        // Child-session relation; parentId is already a desktop conversation id.
+        parent_id: text("parentId"),
+        origin: text("origin"),
+        depth: number("depth").clamp(0, i32::MAX as i64) as i32,
+        // The child's backend session ID; the WebUI matches it against row session_id.
+        pending_child_reports: value["pendingChildReports"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| {
+                        let field = |key: &str| item[key].as_str().unwrap_or_default().trim();
+                        (!field("sessionId").is_empty()).then(|| proto::ChildReportRef {
+                            session_id: field("sessionId").to_string(),
+                            title: field("title").to_string(),
+                            state: field("state").to_string(),
+                        })
+                    })
+                    .take(256)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        child_reports_held: value["childReportsHeld"].as_bool().unwrap_or(false),
+        // Same shape as the history sync rows and the Gateway's direct path.
+        role_json: role_json(value.get("role")),
+    }
+}
+
+/// history.get's conversation: the WebUI saves its session_id as the target to reopen after a
+/// reload, so it keeps the desktop identity the sidebar row is keyed by.
+fn restore_summary(value: &Value) -> proto::ConversationSummary {
+    let summary = summary(value);
+    proto::ConversationSummary {
+        session_id: summary.id.clone(),
+        ..summary
     }
 }
 
@@ -139,6 +177,10 @@ fn archived_list_json(value: &Value) -> Value {
                         "is_pinned": s.is_pinned,
                         "is_shared": s.is_shared,
                         "is_archived": true,
+                        "parent_id": s.parent_id,
+                        "origin": s.origin,
+                        "depth": s.depth,
+                        "role_json": s.role_json,
                     })
                 })
                 .collect::<Vec<_>>()
@@ -359,7 +401,14 @@ impl GatewayController {
                 return Ok(true);
             }
         };
-        let conversation = value.get("conversation").map(summary);
+        let conversation =
+            value
+                .get("conversation")
+                .map(if matches!(action, "get" | "share_resolve") {
+                    restore_summary
+                } else {
+                    summary
+                });
         if matches!(action, "rename" | "pin" | "cwd" | "branch" | "share_set") {
             if let Some(conversation) = conversation.as_ref() {
                 self.publish_history_sync(build_history_sync_upsert_from_proto(conversation))
@@ -504,7 +553,7 @@ mod tests {
         assert_eq!(value["total_count"], 7);
         let first = &value["conversations"][0];
         assert_eq!(first["id"], "desktop-conversation");
-        assert_eq!(first["session_id"], "desktop-conversation");
+        assert_eq!(first["session_id"], "backend-session");
         assert_eq!(first["updated_at"], 20);
         assert_eq!(first["message_count"], 3);
         assert_eq!(first["is_archived"], true);
@@ -513,7 +562,7 @@ mod tests {
 
     #[test]
     fn webui_restore_keeps_desktop_identity_and_windows_workdir() {
-        let value = summary(&json!({
+        let value = restore_summary(&json!({
             "id": "desktop-conversation", "sessionId": "backend-session",
             "cwd": "C:\\Users\\Tester\\workspace", "messageCount": 4,
             "providerId": "backend", "model": "model"
@@ -522,6 +571,35 @@ mod tests {
         assert_eq!(value.session_id, value.id);
         assert_eq!(value.cwd, "C:\\Users\\Tester\\workspace");
         assert_eq!(value.message_count, 4);
+    }
+
+    #[test]
+    fn sidebar_summaries_carry_the_backend_session_id_like_sync_rows() {
+        let child = summary(&json!({
+            "id": "desktop-child", "sessionId": "kb-child", "parentId": "desktop-parent",
+            "origin": "model", "depth": 1
+        }));
+        assert_eq!(child.id, "desktop-child");
+        assert_eq!(child.session_id, "kb-child");
+        assert_eq!(child.parent_id, "desktop-parent");
+        // A row without a backend session yet (first turn pending) keeps its own id.
+        let draft = summary(&json!({"id": "desktop-draft", "sessionId": "  "}));
+        assert_eq!(draft.session_id, "desktop-draft");
+        assert_eq!(draft.role_json, "");
+    }
+
+    #[test]
+    fn sidebar_summaries_carry_the_role_like_sync_rows() {
+        let row = json!({
+            "id": "desktop-r", "sessionId": "kb-r",
+            "role": {"id": "role-1", "name": "Reviewer", "access": "readonly"}
+        });
+        // history.list rows and history.get use the same shape as the history sync.
+        assert_eq!(summary(&row).role_json, role_json(row.get("role")));
+        assert_eq!(restore_summary(&row).role_json, role_json(row.get("role")));
+        let role: Value = serde_json::from_str(&summary(&row).role_json).expect("role JSON");
+        assert_eq!(role["id"], "role-1");
+        assert_eq!(role["access"], "readonly");
     }
 
     #[test]

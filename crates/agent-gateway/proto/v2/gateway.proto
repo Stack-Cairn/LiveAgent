@@ -759,6 +759,19 @@ message ChatRequest {
   // means the project inherits the global MCP settings; present with no ids
   // means the run offers no MCP server.
   ChatMcpServerSelection mcp_servers = 17;
+  // Parent of a child conversation started from the WebUI. Only meaningful on
+  // the first turn of a new conversation; the desktop records the relation and
+  // K-brain creates the session under that parent.
+  string parent_conversation_id = 18;
+  // Role of a new conversation (K-brain session_roles), from /v1/roles. Only
+  // meaningful on the first turn; the session keeps the role it was created
+  // with, so later turns and existing conversations ignore it.
+  string role_id = 19;
+  // Roles the user named with the WebUI @ menu (K-brain agent_roles): only the
+  // structured picks, never role tokens in the text. The desktop checks them
+  // again against its role table; a desktop that does not know the field
+  // ignores it and the message names no role. At most 8, each ID once.
+  repeated ChatRoleReference referenced_roles = 20;
 }
 
 message ChatMcpServerSelection {
@@ -916,6 +929,29 @@ message ConversationSummary {
   int64 pinned_at = 11;
   bool is_shared = 12;
   string selected_model_json = 13;
+  // Child-session relation. parent_id uses the same id space as id; empty for
+  // top-level conversations. origin is "user" or "model"; depth is 0 at top.
+  string parent_id = 14;
+  string origin = 15;
+  int32 depth = 16;
+  // Child-session reports the parent's model has not seen yet (K-brain
+  // child_reports), without their text. child_reports_held: the reports wait
+  // for the user's next message instead of starting a run by themselves.
+  repeated ChildReportRef pending_child_reports = 17;
+  bool child_reports_held = 18;
+  // The role the session was created with (K-brain session_roles), as JSON
+  // {"id","name","avatar":{"glyph","color"}?,"access":"readonly"?}, without
+  // its prompt; empty when the session has none. It never changes.
+  string role_json = 19;
+}
+
+// One child-session report: session_id is the child's backend (K-brain)
+// session id; state is "completed", "failed" or "cancelled" (later backends
+// may add values).
+message ChildReportRef {
+  string session_id = 1;
+  string title = 2;
+  string state = 3;
 }
 
 message HistoryGetRequest {
@@ -1785,6 +1821,11 @@ message ChatConversationReference {
   string title = 2;
   string cwd = 3;
   int64 updated_at = 4;
+}
+
+// A role named in a chat request: its K-brain role ID (1-64 of [A-Za-z0-9_-]).
+message ChatRoleReference {
+  string id = 1;
 }
 
 // Planning payloads use the validated Rust/TypeScript domain contract.

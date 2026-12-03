@@ -1,6 +1,7 @@
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import { hasFrozenCapability } from "@liveagent/ui/lib/kbrain/health";
 import { KBRAIN_MCP_TOOL_SERVER_IDS_CAPABILITY } from "@liveagent/ui/lib/mcp/toolCall";
+import { normalizeChatSidebarSettings } from "@liveagent/ui/lib/settings/normalizers";
 import { normalizeSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import {
   buildGatewaySettingsSyncPayload,
@@ -71,6 +72,7 @@ import {
   writeRejectedLegacyProviders,
 } from "./legacyProviderImport";
 import { migrateLegacyMcpServerPolicies } from "./mcpPolicyMigration";
+import { loadKBrainRoleSettings, rolesChanged, saveKBrainRoleSettings } from "./roleStorage";
 
 const LOCAL_UI_SETTINGS_STORAGE_KEY = "liveagent.ui-settings.v1";
 const BROWSER_SETTINGS_STORAGE_KEY = "liveagent.kbrain-browser-settings.v1";
@@ -105,7 +107,8 @@ export type SettingsSaveState =
   | { status: "idle" }
   | { status: "saving" }
   | { status: "saved" }
-  | { status: "error"; message: string };
+  // roles: whether the failed save carried a role edit.
+  | { status: "error"; message: string; roles?: boolean };
 
 type SshPatchApplyResponse = {
   ssh?: unknown;
@@ -116,7 +119,12 @@ export type PersistSettingsResult = {
   customProviders?: AppSettings["customProviders"];
   ssh?: AppSettings["ssh"];
   stt?: AppSettings["stt"];
-  conflict?: "ssh_settings_changed";
+  /** K-brain's role table after a role save (or after it was refused); see roleStorage. */
+  roles?: AppSettings["roles"];
+  rolesRevision?: number;
+  /** K-brain refused the role table (validation); `roles` then holds K-brain's current table. */
+  rolesError?: SettingsStorageError;
+  conflict?: "ssh_settings_changed" | "roles_changed";
   /**
    * K-brain rejected the provider payload itself (validation, 4xx). Re-sending it can only fail
    * again, so it is not retried; customProviders then holds K-brain's current records so the UI
@@ -165,9 +173,6 @@ function readLocalUiSettings(): {
 
   function normalizeLocalCustomSettings(input: unknown): AppSettings["customSettings"] {
     const obj = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-    const chatSidebar = (
-      obj.chatSidebar && typeof obj.chatSidebar === "object" ? obj.chatSidebar : {}
-    ) as Record<string, unknown>;
     return {
       conversationTitleModel: normalizeSelectedModel(obj.conversationTitleModel),
       commitMessageModel: normalizeSelectedModel(obj.commitMessageModel),
@@ -175,10 +180,7 @@ function readLocalUiSettings(): {
       // 这里无 providers 上下文）：缺省开启，模型未选即跟随当前对话模型。
       promptClarifyEnabled: obj.promptClarifyEnabled !== false,
       promptClarifyModel: normalizeSelectedModel(obj.promptClarifyModel),
-      chatSidebar: {
-        projectsCollapsed: chatSidebar.projectsCollapsed === true,
-        recentCollapsed: chatSidebar.recentCollapsed === true,
-      },
+      chatSidebar: normalizeChatSidebarSettings(obj.chatSidebar),
       sidebarShortcuts: normalizeSidebarShortcuts(obj.sidebarShortcuts),
       chatTranscript: normalizeChatTranscriptSettings(obj.chatTranscript),
       runNotifications: obj.runNotifications !== false,
@@ -714,6 +716,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
       customProviders,
       selectedModel,
       agents: promptSettings.agents,
+      ...(await loadKBrainRoleSettings()),
       system: applyKBrainProjectPrompts(local.system, promptSettings.projects),
     });
     return {
@@ -766,6 +769,7 @@ export async function loadPersistedSettingsWithDefaults(): Promise<PersistedSett
       settings = normalizeSettings({
         ...settings,
         agents: promptSettings.agents,
+        ...(await loadKBrainRoleSettings()),
         system: applyKBrainProjectPrompts(settings.system, promptSettings.projects),
       });
     } catch (error) {
@@ -884,6 +888,8 @@ async function settleTasks(tasks: Promise<unknown>[]): Promise<void> {
 export async function persistSettings(
   prev: AppSettings,
   next: AppSettings,
+  // Who made a role edit (see roleStorage); omitted for this window's own edits.
+  options: { rolesWriter?: string | null } = {},
 ): Promise<PersistSettingsResult> {
   const tasks: Promise<unknown>[] = [];
   const result: PersistSettingsResult = {};
@@ -966,6 +972,22 @@ export async function persistSettings(
       persistKBrainPrompts(prev, next).catch((error) => {
         throw new SettingsStorageError("save_failed", error);
       }),
+    );
+  }
+
+  if (isKBrainBackendEnabled() && rolesChanged(prev, next)) {
+    tasks.push(
+      saveKBrainRoleSettings(next, options.rolesWriter).then(
+        // Reported after the reloaded table is merged, like a rejected provider payload.
+        ({ roles, rolesRevision, conflict, error }) => {
+          Object.assign(result, { roles, rolesRevision });
+          if (conflict) result.conflict = "roles_changed";
+          if (error) result.rolesError = new SettingsStorageError("save_failed", error);
+        },
+        (error) => {
+          throw new SettingsStorageError("save_failed", error);
+        },
+      ),
     );
   }
 

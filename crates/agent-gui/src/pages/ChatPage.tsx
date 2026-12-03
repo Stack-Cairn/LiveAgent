@@ -92,7 +92,7 @@ import {
 import { requestOnboarding } from "@liveagent/ui/lib/onboarding/onboardingState";
 import { releaseProjectToolFromDock } from "@liveagent/ui/lib/projectTools/releaseProjectToolFromDock";
 import { useRightDockSettings } from "@liveagent/ui/lib/projectTools/useRightDockSettings";
-import { normalizeSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
+import { visibleSidebarShortcuts } from "@liveagent/ui/lib/settings/sidebarShortcuts";
 import type { ChatRuntimeControls } from "@liveagent/ui/lib/settings/types";
 import { buildGatewayPublicBaseUrl } from "@liveagent/ui/lib/shared/gatewayPublicUrl";
 import { cn } from "@liveagent/ui/lib/shared/utils";
@@ -104,7 +104,6 @@ import {
   type ConversationOpenState,
   createConversationOpenController,
 } from "@liveagent/ui/lib/sidebar/openController";
-import { conversationMatchesScope } from "@liveagent/ui/lib/sidebar/scope";
 import {
   selectConversations,
   selectRunningConversationIds,
@@ -176,12 +175,7 @@ import {
   type RenderTimelineItem,
 } from "../lib/chat/conversation/conversationState";
 import type { ChatHistorySummary } from "../lib/chat/history/chatHistory";
-import {
-  buildFallbackConversationTitle,
-  createConversationIdentity,
-  createPendingHistoryItem,
-  getFirstUserMessageText,
-} from "../lib/chat/page/chatPageHelpers";
+import { createConversationIdentity } from "../lib/chat/page/chatPageHelpers";
 import { skillMentionInjection } from "../lib/chat/skills/mentionInjection";
 import { tauriGitClient } from "../lib/git/tauriGitClient";
 import { isKBrainBackendEnabled, isKBrainBrowserHost } from "../lib/host";
@@ -260,9 +254,11 @@ import type {
   ConversationSurfaceController,
 } from "./chat/conversations/conversationControllerTypes";
 import { createConversationSurfaceController } from "./chat/conversations/createConversationSurfaceController";
+import { useChatPageChildConversations } from "./chat/conversations/useChatPageChildConversations";
 import { useConversationHydrationPhase } from "./chat/conversations/useConversationHydrationPhase";
 import { useConversationPaneHostBridge } from "./chat/conversations/useConversationPaneHostBridge";
 import { useConversationRuntimeEntrySnapshot } from "./chat/conversations/useConversationRuntimeEntrySnapshot";
+import { useCurrentPendingHistoryItem } from "./chat/conversations/useCurrentPendingHistoryItem";
 import type {
   EnsureGatewayBridgeConversationReadyOptions,
   SendChatAction,
@@ -326,6 +322,7 @@ import {
 } from "./chat/surfaces/ConversationPaneHostEnvironment";
 import { ConversationTrajectorySurface } from "./chat/surfaces/ConversationTrajectorySurface";
 import { TerminalPaneHost } from "./chat/surfaces/TerminalPaneHost";
+import { createHubNavigation } from "./chat/workbench/hubNavigation";
 import { resolveWorkbenchPaneProject } from "./chat/workbench/paneProjectContext";
 import { sessionWorkbench } from "./chat/workbench/sessionWorkbench";
 import { commitTerminalDrop } from "./chat/workbench/terminalDropCommit";
@@ -497,6 +494,7 @@ function ChatPageContent(props: ChatPageProps) {
     handleSetWorkspaceProjectPinned,
     handleSidebarProjectsCollapsedChange,
     handleSidebarRecentCollapsedChange,
+    handleSidebarCollapsedFamiliesChange,
   } = useWorkspaceProjects({
     settings,
     setSettings,
@@ -1532,51 +1530,8 @@ function ChatPageContent(props: ChatPageProps) {
     // when its conversationId param changes.
   }, [currentConversationId, currentConversationIdRef]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: The runtime cache is a mutable registry sampled when the visible conversation summary inputs change.
-  useEffect(() => {
-    const currentItem = historyItems.find((item) => item.id === currentConversationId);
-    if (currentItem) {
-      return;
-    }
-
-    if (!currentConversationId || (!isSending && !isConversationRunning(currentConversationId))) {
-      return;
-    }
-
-    const runtimeEntry = conversationRuntimeCacheRef.current.get(currentConversationId);
-    const currentState = runtimeEntry?.state ?? conversationState;
-    const fallbackTitle = buildFallbackConversationTitle(
-      getFirstUserMessageText(buildRequestContext(currentState)),
-    );
-    const providerId =
-      activeSelectedModel?.customProviderId ??
-      sidebarStore.peek(currentConversationId)?.providerId ??
-      "pending";
-    const model =
-      activeSelectedModel?.model ?? sidebarStore.peek(currentConversationId)?.model ?? "pending";
-
-    const pendingConversationTitle = t("chat.pendingTitle");
-    const pendingItem = createPendingHistoryItem({
-      conversationId: currentConversationId,
-      title:
-        fallbackTitle && fallbackTitle !== pendingConversationTitle
-          ? fallbackTitle
-          : pendingConversationTitle,
-      providerId,
-      model,
-      sessionId: currentConversationSessionId,
-      cwd: displayedConversationWorkdir || undefined,
-      createdAt: currentConversationCreatedAt,
-      updatedAt: Date.now(),
-    });
-    // 会话不属于当前工作区作用域时（例如流式进行中切换了工作区），不往
-    // 侧栏强插 pending 行：它本就不该出现在新工作区的列表里，反复重插
-    // 会与作用域过滤互相打架，形成无限更新循环导致页面崩溃。
-    if (!conversationMatchesScope(pendingItem, sidebarScope)) {
-      return;
-    }
-    sidebarStore.upsertLocal(pendingItem);
-  }, [
+  // 发送中或运行中的当前会话在侧栏没有行时补一条占位行（子会话带上父会话）。
+  useCurrentPendingHistoryItem({
     conversationState,
     currentConversationCreatedAt,
     currentConversationId,
@@ -1589,7 +1544,8 @@ function ChatPageContent(props: ChatPageProps) {
     sidebarScope,
     sidebarStore,
     t,
-  ]);
+    conversationRuntimeCacheRef,
+  });
 
   useEffect(() => {
     const currentItem = sidebarStore.peek(currentConversationId);
@@ -1870,7 +1826,7 @@ function ChatPageContent(props: ChatPageProps) {
     if (!isAgentMode || activeWorkspaceProjectPath) clearSearchConversationWorkspace();
     openController.cancel();
     prepareComposerForConversationChange();
-    startNewConversationActionRef.current({
+    return startNewConversationActionRef.current({
       workdir: isAgentMode ? activeWorkspaceProjectPath || undefined : undefined,
     });
   }, [
@@ -1915,6 +1871,21 @@ function ChatPageContent(props: ChatPageProps) {
     modelOptions,
     runtimeControls: settings.chatRuntimeControls,
   };
+  // “开子会话”：侧栏菜单与 /child 的入口；连同子会话删除时先停掉运行中的子会话。
+  const childConversations = useChatPageChildConversations({
+    sidebarStore,
+    sidebarScope,
+    pendingTitle: t("chat.pendingTitle"),
+    selectedModel: activeSelectedModel,
+    startNewConversation,
+    currentConversationId,
+    currentConversation: sidebarConversationsById.get(currentConversationId),
+    isConversationBusy: isComposerConversationBusy,
+    focusComposer: () => window.requestAnimationFrame(() => composerRef.current?.focus()),
+    stopConversation,
+    isConversationRunning,
+    followRuns: { kBrainBackendEnabled, sendActionRef, ensureGatewayBridgeConversationReadyRef },
+  });
   const kBrainClient = useMemo(
     () => (kBrainBackendEnabled ? createKBrainClient() : undefined),
     [kBrainBackendEnabled],
@@ -2027,8 +1998,16 @@ function ChatPageContent(props: ChatPageProps) {
         compact: () => manualCompactActionRef.current({ conversationId: currentConversationId }),
         getModelOptions: () => composerCommandLatestRef.current.modelOptions,
         selectModel: (selection) => composerCommandLatestRef.current.handleSelectModel(selection),
+        startChildConversation: childConversations.startChildFor(currentConversationId),
       }),
-    [currentConversationId, displayedConversationWorkdir, folderTrustRevision, kBrainClient, t],
+    [
+      childConversations.currentCanStartChild,
+      currentConversationId,
+      displayedConversationWorkdir,
+      folderTrustRevision,
+      kBrainClient,
+      t,
+    ],
   );
 
   const activeViewRef = useRef(activeView);
@@ -2554,9 +2533,7 @@ function ChatPageContent(props: ChatPageProps) {
         project: activeWorkspaceProject ?? null,
         disabled: !currentConversationId || isSending,
         onRewound: (info) => {
-          // 显式回退通知:让用户明确知道工作区刚被回退过。文件工具缓存
-          // 无需手动失效——注册表与 fileState 每用户轮都会重建。
-          //
+          // 显式回退通知:让用户知道工作区刚被回退过。文件工具缓存每轮重建,无需手动失效。
           // 已知残留:压缩摘要里的 fileLedger 是持久化在历史里的,不随轮次
           // 重建,回退后仍会列出那些路径。账本语义是"曾被触碰的路径",不断言
           // 当前内容,所以不算失真;真正会过时的是摘要正文里模型写的完成情况,
@@ -3717,6 +3694,7 @@ function ChatPageContent(props: ChatPageProps) {
         compact: () => manualCompactActionRef.current({ conversationId }),
         getModelOptions: () => composerCommandLatestRef.current.modelOptions,
         selectModel: (selection) => entry.latest.selectModel(selection),
+        startChildConversation: childConversations.startChildFor(conversationId),
       }),
     };
     cache.set(conversationId, entry);
@@ -4484,6 +4462,13 @@ function ChatPageContent(props: ChatPageProps) {
     }
   };
 
+  const hubNavigation = createHubNavigation({
+    cacheComposerDraft: cacheActiveComposerDraft,
+    setRightDockOpen,
+    setActiveView,
+    startConversation: handleNewConversation,
+    focusComposer: () => composerRef.current?.focus(),
+  });
   // Back / forward through the conversations and full-page views the main
   // area showed. Unsent drafts are not recorded: there is nothing to return to.
   const navigationHistory = useNavigationHistory({
@@ -4495,15 +4480,12 @@ function ChatPageContent(props: ChatPageProps) {
     isValid: (location) =>
       isWorkbenchNavigationLocationOpenable(location, {
         hasConversation: (id) => sidebarConversationsById.has(id),
-        visibleHubs: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
+        visibleHubs: visibleSidebarShortcuts(settings),
       }),
     navigate: (location) => {
       const target = parseNavigationLocation(location);
-      if (target?.kind === "view") {
-        cacheActiveComposerDraft();
-        setRightDockOpen(false);
-        setActiveView(target.view);
-      } else if (target) {
+      if (target?.kind === "view") hubNavigation.openView(target.view);
+      else if (target) {
         setActiveView("chat");
         if (target.conversationId !== currentConversationIdRef.current) {
           handleSelectConversation(target.conversationId);
@@ -4560,12 +4542,8 @@ function ChatPageContent(props: ChatPageProps) {
           }
         : undefined,
       resourceHubs: {
-        visible: normalizeSidebarShortcuts(settings.customSettings.sidebarShortcuts),
-        onOpen: (resource) => {
-          cacheActiveComposerDraft();
-          setRightDockOpen(false);
-          setActiveView(`${resource}-hub`);
-        },
+        visible: visibleSidebarShortcuts(settings),
+        onOpen: hubNavigation.openResource,
       },
       conversationView:
         activeView === "chat" && hasConversationReply && !workbenchHasMultiplePanes
@@ -4806,6 +4784,11 @@ function ChatPageContent(props: ChatPageProps) {
           }}
           onConversationDeleted={handleConversationDeleted}
           onConversationCwdChanged={handleConversationCwdChanged}
+          collapsedFamilies={settings.customSettings.chatSidebar.collapsedFamilies}
+          onCollapsedFamiliesChange={handleSidebarCollapsedFamiliesChange}
+          canStartChild={childConversations.canStartChild}
+          onStartChild={childConversations.startChild}
+          onStopConversation={childConversations.stopForDelete}
           onConversationWorkbenchDragIntent={
             sessionWorkbench.enabled ? handleConversationWorkbenchDragIntent : undefined
           }
@@ -4819,14 +4802,10 @@ function ChatPageContent(props: ChatPageProps) {
           sharedConversationCount={sharedHistoryItems.length}
           onShareConversation={handleOpenShareModal}
           onOpenSharedConversations={handleOpenSharedHistoryManager}
-          sidebarShortcuts={settings.customSettings.sidebarShortcuts}
+          sidebarShortcuts={visibleSidebarShortcuts(settings)}
           onOpenSettings={onOpenSettings}
           appUpdate={appUpdate}
-          onOpenResourceHub={(resource) => {
-            cacheActiveComposerDraft();
-            setRightDockOpen(false);
-            setActiveView(`${resource}-hub`);
-          }}
+          onOpenResourceHub={hubNavigation.openResource}
         />
 
         <WorkspacePanelGroup
@@ -4924,6 +4903,7 @@ function ChatPageContent(props: ChatPageProps) {
                 }
                 chat={{ content: chatContent }}
                 onOpenView={setActiveView}
+                onStartConversationWithRole={hubNavigation.startWithRole}
                 workspaceOverlays={
                   <WorkspaceOverlayHost
                     locale={settings.locale}

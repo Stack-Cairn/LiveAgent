@@ -42,6 +42,7 @@ type Relay struct {
 	historyWatching bool
 	historyState    *relayHistoryState
 	interactive     *interactiveState
+	roleWrites      roleWriteLog
 }
 
 type runState struct {
@@ -230,6 +231,9 @@ func (r *Relay) SettingsGet(ctx context.Context, request *gatewayv2.SettingsGetR
 		return nil, err
 	}
 	snapshot["projectPrompts"] = projectJSON
+	snapshot["roles"], snapshot["rolesRevision"] = r.settingsRoles(ctx)
+	// The relay starts no child sessions, so @ cannot name roles here.
+	snapshot["roleDispatch"] = json.RawMessage(`false`)
 	projected, err = json.Marshal(snapshot)
 	if err != nil {
 		return nil, err
@@ -319,6 +323,11 @@ func (r *Relay) SettingsUpdate(ctx context.Context, request *gatewayv2.SettingsU
 	for workdir, project := range projects {
 		var result json.RawMessage
 		if err := r.commandResource(ctx, "PUT", "/v1/prompts/project", map[string]string{"workdir": workdir, "prompt": project.Prompt, "strategy": project.Strategy}, &result); err != nil {
+			return nil, err
+		}
+	}
+	if roles, ok := fields["roles"]; ok {
+		if err := r.updateRoles(ctx, roles, fields["rolesRevision"], fields["rolesWriter"]); err != nil {
 			return nil, err
 		}
 	}
@@ -690,10 +699,14 @@ func (r *Relay) execute(ctx context.Context, state *runState, cwd string, prompt
 		r.finish(state)
 	}()
 
-	sessionID, err := r.session(ctx, conversationID, prompt.Model, cwd)
+	sessionID, err := r.session(ctx, conversationID, prompt.Model, cwd, prompt.RoleID)
 	if err != nil {
 		if !errors.Is(ctx.Err(), context.Canceled) {
-			r.emitTerminal(gatewayRunID, conversationID, cb, "failed", "kbrain_relay_error", err.Error())
+			code := "kbrain_relay_error"
+			if errors.Is(err, errSessionRoleUnavailable) {
+				code = sessionRoleUnavailableCode
+			}
+			r.emitTerminal(gatewayRunID, conversationID, cb, "failed", code, err.Error())
 		}
 		return
 	}
@@ -839,7 +852,7 @@ func (r *Relay) emitTerminal(gatewayRunID, conversationID string, cb Callbacks, 
 	cb.OnControl(gatewayRunID, &gatewayv2.ChatControlEvent{RequestId: gatewayRunID, ConversationId: conversationID, Type: status, ErrorCode: errorCode, Message: message})
 }
 
-func (r *Relay) session(ctx context.Context, conversationID string, model *ModelRef, cwd string) (string, error) {
+func (r *Relay) session(ctx context.Context, conversationID string, model *ModelRef, cwd, roleID string) (string, error) {
 	r.mu.Lock()
 	if id := r.sessions[conversationID]; id != "" {
 		r.mu.Unlock()
@@ -853,7 +866,12 @@ func (r *Relay) session(ctx context.Context, conversationID string, model *Model
 	if strings.TrimSpace(cwd) == "" {
 		cwd = r.createCWD
 	}
-	id, err := r.client.CreateSession(ctx, cwd, selected)
+	// Only a new session takes the role; an existing one keeps the role it has. A picked role
+	// on a backend without roles fails the turn instead of creating a session without it.
+	if err := r.client.requireSessionRoles(ctx, roleID); err != nil {
+		return "", err
+	}
+	id, err := r.client.CreateSessionWithRole(ctx, cwd, selected, roleID)
 	if err != nil {
 		return "", err
 	}

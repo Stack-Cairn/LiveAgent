@@ -92,7 +92,7 @@ func (r *Relay) startBackendQueuedRun(ctx context.Context, gatewayRunID, convers
 	// Serialize session mapping before the backend acceptance; no local FIFO is created.
 	r.backendSubmitMu.Lock()
 	defer r.backendSubmitMu.Unlock()
-	sessionID, err := r.session(ctx, conversationID, prompt.Model, cwd)
+	sessionID, err := r.session(ctx, conversationID, prompt.Model, cwd, prompt.RoleID)
 	if err != nil {
 		return false, err
 	}

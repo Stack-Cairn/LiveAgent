@@ -24,6 +24,9 @@ const ImageStudioPage = lazy(() =>
 const PlanningPage = lazy(() =>
   import("../pages/planning/PlanningPage").then((m) => ({ default: m.PlanningPage })),
 );
+const RolesPage = lazy(() =>
+  import("../pages/roles/RolesPage").then((m) => ({ default: m.RolesPage })),
+);
 const SkillsHubPage = lazy(() =>
   import("../pages/skills-hub/SkillsHubPage").then((m) => ({ default: m.SkillsHubPage })),
 );
@@ -62,6 +65,11 @@ type ApplicationViewProps = {
   workspaceOverlays?: ReactNode;
   /** Lets hub pages jump to another view (e.g. schedule → scheduled tasks). */
   onOpenView?: (view: ApplicationViewId) => void;
+  /**
+   * The roles page's "start a conversation with it": the host opens a new draft with the role
+   * picked (lib/roles/startWithRole) and shows the chat. Omitted hosts hide the menu item.
+   */
+  onStartConversationWithRole?: (roleId: string) => void;
 };
 
 export function ApplicationView(props: ApplicationViewProps) {
@@ -81,6 +89,7 @@ export function ApplicationView(props: ApplicationViewProps) {
     chat,
     workspaceOverlays,
     onOpenView,
+    onStartConversationWithRole,
   } = props;
 
   const { t } = useLocale();
@@ -96,6 +105,14 @@ export function ApplicationView(props: ApplicationViewProps) {
           {t("settings.imageStudioUnsupported")}
         </p>
       </section>
+    );
+  } else if (activeView === "roles-hub") {
+    content = (
+      <RolesPage
+        settings={settings}
+        setSettings={setSettings}
+        onStartConversationWithRole={onStartConversationWithRole}
+      />
     );
   } else if (activeView === "planning-hub") {
     content = <PlanningPage onOpenCron={onOpenView ? () => onOpenView("cron-hub") : undefined} />;

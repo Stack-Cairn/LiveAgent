@@ -231,9 +231,9 @@ test("sidebar shortcuts survive a local save and reload without changing resourc
   }, async ({ storage, fixture, loader }) => {
     const initial = await storage.loadPersistedSettings();
     assert.deepEqual(initial.customSettings.sidebarShortcuts, {
-      skills: true, mcp: true, cron: true, planning: true, memory: true, "image-studio": true,
+      roles: true, skills: true, mcp: true, cron: true, planning: true, memory: true, "image-studio": true,
     });
-    const hidden = { skills: false, mcp: true, cron: false, planning: false, memory: false, "image-studio": false };
+    const hidden = { roles: false, skills: false, mcp: true, cron: false, planning: false, memory: false, "image-studio": false };
     const settingsApi = loader.loadModule("src/lib/settings/index.ts");
     const next = settingsApi.updateCustomSettings(initial, { sidebarShortcuts: hidden });
     await storage.persistSettings(initial, next);
@@ -241,7 +241,9 @@ test("sidebar shortcuts survive a local save and reload without changing resourc
     assert.deepEqual(loaded.customSettings.sidebarShortcuts, hidden);
     for (const key of ["skills", "mcp", "memory"]) assert.deepEqual(loaded[key], initial[key]);
     assert.deepEqual(commands, []);
-    assert.deepEqual(fixture.requests.map((request) => request.method), ["GET", "GET", "GET", "GET"]);
+    // Each load also reads /v1/health for session_roles (this fixture has no roles).
+    const settingsRequests = fixture.requests.filter((request) => request.path !== "/v1/health");
+    assert.deepEqual(settingsRequests.map((request) => request.method), ["GET", "GET", "GET", "GET"]);
   });
 });
 

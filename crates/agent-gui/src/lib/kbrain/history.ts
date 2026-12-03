@@ -5,6 +5,7 @@ import type {
   Message,
   TextContent,
 } from "@liveagent/app/lib/agentTypes";
+import { setPendingRole } from "@liveagent/ui/lib/chat/composerRoles";
 import {
   type HostedSearchBlock,
   normalizeHostedSearchBlock,
@@ -16,7 +17,8 @@ import { withToolRunInfo } from "@liveagent/ui/lib/chat/toolRunInfo";
 import { isKBrainErrorMessageId, readTurnErrorDetail } from "@liveagent/ui/lib/chat/turnError";
 import { parseUserMessageContentWithUploads } from "@liveagent/ui/lib/chat/uploadedFiles";
 import { capabilityAtLeast } from "@liveagent/ui/lib/kbrain/health";
-import type { SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
+import { readSessionRole } from "@liveagent/ui/lib/settings/roles";
+import type { SidebarConversation, SidebarExternalRun } from "@liveagent/ui/lib/sidebar/types";
 import {
   type ConversationViewState,
   getHistoryMessageContentHash,
@@ -33,6 +35,8 @@ import type {
   ConversationPersistenceCursor,
 } from "../chat/history/chatHistory";
 import { linkKBrainSubagentToolCalls } from "../subagents/kbrainSubagentStore";
+import { kbrainMessageChildReports, kbrainSessionChildReports } from "./childReports";
+import { childConversationRelation, clearChildConversation } from "./childSessionRelations";
 import { createKBrainClient } from "./client";
 import { historyErrorStatus, recoverLegacyHistory } from "./historyMigration";
 import {
@@ -42,6 +46,7 @@ import {
   getKBrainSessionId,
   setKBrainSessionId,
 } from "./mapping";
+import { withNamedRoles } from "./namedRoles";
 import {
   kbrainToolResultName,
   normalizeKBrainQuestionToolCall,
@@ -152,6 +157,8 @@ function toHostedSearch(value: KBrainMessage["hosted_search"]): HostedSearchBloc
 }
 
 export const KBRAIN_ORIGIN_BACKGROUND = "background";
+/** The task a parent conversation handed to a child session (its first message). */
+const KBRAIN_ORIGIN_DELEGATED = "delegated";
 
 // Legacy backends returned runtime notices without origin or identity. This
 // fallback applies only to those unidentified, unauthored records. Identified
@@ -203,12 +210,24 @@ function toMessage(
     // 后端自己送来的通知（wait 结果、进程退出、后台任务报告）不是用户写的，
     // 标出来让对话按系统通知显示，而不是用户气泡。
     if (isBackgroundNotice(message, rawText)) {
+      // Child session reports: only K-brain's child_reports field marks one, never the text.
+      const childReports = kbrainMessageChildReports(message);
       return {
         role: "user",
         content,
         timestamp,
         ...(message.id ? { id: message.id } : {}),
         liveAgentBackgroundNotice: true,
+        ...(childReports ? { liveAgentChildReports: childReports } : {}),
+      } as Message;
+    }
+    if (message.origin === KBRAIN_ORIGIN_DELEGATED) {
+      return {
+        role: "user",
+        content,
+        timestamp,
+        ...(message.id ? { id: message.id } : {}),
+        liveAgentDelegatedTask: true,
       } as Message;
     }
     // K-brain 只存文本。带附件的消息落库时正文与附件指令拼在一起，历史回读
@@ -217,21 +236,18 @@ function toMessage(
     if (parsed.parsed) {
       // content 保持原样（仍是给模型的完整文本），只补展示用元数据：正文给
       // 界面显示，附件列表给卡片/chip 与后续编辑重发、分支复用。
-      return {
+      const user = {
         role: "user",
         content,
         timestamp,
         ...(message.id ? { id: message.id } : {}),
         liveAgentDisplayContent: parsed.displayText,
         liveAgentAttachments: parsed.attachments,
-      } as Message;
+      };
+      return withNamedRoles(user, message.id) as Message;
     }
-    return {
-      role: "user",
-      content,
-      timestamp,
-      ...(message.id ? { id: message.id } : {}),
-    } as Message;
+    const user = { role: "user", content, timestamp, ...(message.id ? { id: message.id } : {}) };
+    return withNamedRoles(user, message.id) as Message;
   }
   if (message.role === "tool") {
     const converted = userContent(message);
@@ -412,6 +428,11 @@ export function summaryForSession(
   conversationId: string,
 ): ChatHistorySummary {
   const createdAt = epoch(session.created_at);
+  const parentSessionId = session.parent_session_id?.trim();
+  // An unmapped parent has never been listed here; the row shows as a root until it is.
+  const parentId = parentSessionId
+    ? getKBrainConversationId(parentSessionId, baseUrl())
+    : undefined;
   return {
     id: conversationId,
     title: session.title?.trim() || "K-brain session",
@@ -427,9 +448,41 @@ export function summaryForSession(
     isShared: session.shared === true,
     ...(session.archived === true ? { isArchived: true } : {}),
     ...(session.forked_from?.trim() ? { forkedFromSessionId: session.forked_from.trim() } : {}),
+    ...(parentId ? { parentId } : {}),
+    ...(session.origin === "user" || session.origin === "model" ? { origin: session.origin } : {}),
+    ...(typeof session.depth === "number" && session.depth > 0 ? { depth: session.depth } : {}),
     // Always present so a cleared run replaces the previous summary's value.
     externalRun: externalRunOf(session),
+    activeRun: activeRunOf(session),
+    delegationState: delegationStateOf(session),
+    ...kbrainSessionChildReports(session),
+    // Only K-brain's own field marks a role; absent means none, and a role never changes.
+    ...sessionRoleOf(session),
   };
+}
+
+function sessionRoleOf(session: Pick<KBrainSession, "role">): Pick<SidebarConversation, "role"> {
+  const role = readSessionRole(session.role);
+  return role ? { role } : {};
+}
+
+/** K-brain's delegation state; unknown values read as interrupted. */
+function delegationStateOf(
+  session: Pick<KBrainSession, "delegation">,
+): SidebarConversation["delegationState"] {
+  const state = session.delegation?.state;
+  if (state === undefined) return undefined;
+  const known = ["running", "finished", "reported"] as const;
+  return known.find((value) => value === state) ?? "interrupted";
+}
+
+/** The turn K-brain runs in the session itself (capability model_child_sessions). */
+function activeRunOf(session: Pick<KBrainSession, "active_run">): SidebarConversation["activeRun"] {
+  const clientRequestId = session.active_run?.client_request_id?.trim();
+  if (!clientRequestId) return undefined;
+  return session.active_run?.awaiting_user
+    ? { clientRequestId, awaitingUser: true }
+    : { clientRequestId };
 }
 
 /** Another process's running turn; only K-brain with `session_external_runs` reports one. */
@@ -651,12 +704,7 @@ export async function listKBrainArchivedHistory(
   pageSize: number,
 ): Promise<ChatHistoryListPage> {
   const result = await client().listSessions({ page, pageSize, archived: "only" });
-  const items = result.sessions.map((session) => {
-    const localId = ensureKBrainConversationId(session.id, baseUrl());
-    setKBrainSessionId(localId, session.id, baseUrl());
-    return summaryForSession(session, localId);
-  });
-  return { items, totalCount: result.total_count };
+  return { items: summariesForPage(result.sessions), totalCount: result.total_count };
 }
 
 /**
@@ -687,12 +735,17 @@ export async function listKBrainHistory(
     cwdEmpty: filter?.cwdEmpty,
     shared,
   });
-  const items = result.sessions.map((session) => {
+  return { items: summariesForPage(result.sessions), totalCount: result.total_count };
+}
+
+/** Maps every session of a page first, so a child listed before its parent resolves parentId. */
+function summariesForPage(sessions: readonly KBrainSession[]): ChatHistorySummary[] {
+  const ids = sessions.map((session) => {
     const localId = ensureKBrainConversationId(session.id, baseUrl());
     setKBrainSessionId(localId, session.id, baseUrl());
-    return summaryForSession(session, localId);
+    return localId;
   });
-  return { items, totalCount: result.total_count };
+  return sessions.map((session, index) => summaryForSession(session, ids[index]));
 }
 
 export async function getKBrainHistoryWindow(
@@ -845,6 +898,13 @@ export async function setKBrainHistoryCwd(id: string, cwd: string): Promise<Chat
 export async function deleteKBrainHistory(id: string): Promise<void> {
   const localId = id.trim();
   const backendId = getKBrainSessionId(localId, baseUrl());
+  // A role picked in an unsent draft goes with the draft.
+  if (!backendId) setPendingRole(localId, null);
+  if (!backendId && childConversationRelation(localId)) {
+    // An unsent child draft has no K-brain session: abandon it locally.
+    clearChildConversation(localId);
+    return;
+  }
   if (!backendId) throw new Error(`K-brain session mapping not found for conversation ${localId}`);
   const result = await client().deleteSession(backendId);
   if (result.ok !== true) throw new Error("K-brain session deletion was not confirmed");

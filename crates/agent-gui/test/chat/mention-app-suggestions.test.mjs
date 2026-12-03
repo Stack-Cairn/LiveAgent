@@ -95,8 +95,11 @@ test("app suggestions ride the @ trigger and are host-gated by the mentionApps p
 test("the root popup folds available installed apps into a dedicated submenu", () => {
   // 根级只呈现类别入口；应用候选和文件、会话候选一样，进入二级菜单后
   // 才生成。应用子菜单沿用统一的 30 项上限，不再为根级混排而裁到 3 项。
-  assert.match(model, /category: "apps" \| "files" \| "conversations"/);
-  assert.match(model, /MentionMenuMode = "root" \| "apps" \| "files" \| "conversations"/);
+  assert.match(model, /category: "roles" \| "apps" \| "files" \| "conversations"/);
+  assert.match(
+    model,
+    /MentionMenuMode =\s*\|?\s*"root"\s*\|\s*"roles"\s*\|\s*"apps"\s*\|\s*"files"\s*\|\s*"conversations"/,
+  );
   assert.match(composer, /\{ type: "category", category: "apps" \}/);
   assert.match(composer, /if \(mentionMenuMode === "apps"\)/);
   assert.match(
@@ -254,7 +257,8 @@ test("user bubbles tokenize app mention tokens back into chips", () => {
 test("the send path serializes appMention segments in both draft pipelines", () => {
   // buildDraft（组件内）与 buildTextFromComposerDraft（发送路径）各有一份
   // 序列化，两边都必须有 app 臂。
-  assert.match(composer, /appMentions\.push\(segment\.app\)/);
+  // The component's draft is built in MentionComposerDraft.ts.
+  assert.match(source(chatComponentsRoot, "MentionComposerDraft.ts"), /appMentions\.push\(segment\.app\)/);
   const composerDraft = source(agentUiRoot, "lib/chat/composerDraft.ts");
   assert.match(
     composerDraft,

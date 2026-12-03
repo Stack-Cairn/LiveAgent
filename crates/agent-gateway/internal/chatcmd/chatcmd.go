@@ -71,7 +71,12 @@ func NormalizeRequestBody(body *handler.ChatRequestBody) error {
 		body.ReferencedConversations,
 		body.ConversationID,
 	)
+	body.ReferencedRoles = handler.NormalizeChatRoleReferences(body.ReferencedRoles)
 	body.RuntimeControls = handler.NormalizeChatRuntimeControls(body.RuntimeControls)
+	body.ParentConversationID = strings.TrimSpace(body.ParentConversationID)
+	if body.ParentConversationID == body.ConversationID {
+		body.ParentConversationID = ""
+	}
 	selectedModel, err := handler.NormalizeChatSelectedModel(body.SelectedModel)
 	if err != nil {
 		return err
@@ -148,7 +153,7 @@ func DispatchAcceptedCommand(
 	baseMessageRef *MessageRef,
 	traceID string,
 ) {
-	if cleanupWatch != nil {
+	if cleanupWatch != nil && !start.RoleDraft {
 		defer cleanupWatch()
 	}
 	timeout := DeliveryTimeout(cfg)
@@ -159,7 +164,22 @@ func DispatchAcceptedCommand(
 	if baseMessageRef != nil {
 		commandType = "chat.edit_resend"
 	}
-	if err := sm.SendToAgentContext(ctx, agentID, buildCommandEnvelope(start.RunID, commandType, body, baseMessageRef)); err != nil {
+	env := buildCommandEnvelope(start.RunID, commandType, body, baseMessageRef)
+	var err error
+	if start.RoleDraft {
+		var enqueued bool
+		enqueued, err = sm.DeliverRoleDraft(ctx, agentID, env)
+		if enqueued {
+			// A late renderer can still claim this draft. Only a desktop outcome can release it.
+			if err == nil {
+				LogCommandSpan(traceID, "command_delivered", start.RunID, start.ConversationID, body.ClientRequestID, commandType)
+			}
+			return
+		}
+	} else {
+		err = sm.SendToAgentContext(ctx, agentID, env)
+	}
+	if err != nil {
 		message := "chat command failed"
 		if err != nil && strings.TrimSpace(err.Error()) != "" {
 			message = strings.TrimSpace(err.Error())
@@ -240,11 +260,7 @@ func WatchAcceptedCommandStartup(
 	if !waitCommandWatchdog(parent, RenderStartTimeout(cfg)) {
 		return
 	}
-	if sm.ChatCommandSettled(agentID, runID) {
-		return
-	}
-	sm.FailChatCommand(agentID, runID, "startup_timeout",
-		"The desktop app did not start the remote chat request. Please retry.")
+	sm.ExpireChatCommandStartup(agentID, runID)
 }
 
 func waitCommandWatchdog(ctx context.Context, timeout time.Duration) bool {
@@ -380,6 +396,9 @@ func buildProtoRequest(body handler.ChatRequestBody) *gatewayv2.ChatRequest {
 		PromptCommand:           body.PromptCommand,
 		PlanCommand:             body.PlanCommand,
 		McpServers:              protoMCPServerSelection(body.MCPServers),
+		ParentConversationId:    body.ParentConversationID,
+		RoleId:                  body.RoleID,
+		ReferencedRoles:         handler.ToProtoChatRoleReferences(body.ReferencedRoles),
 	}
 }
 
@@ -423,9 +442,15 @@ func RequestBodyFromProto(req *gatewayv2.ChatRequest) handler.ChatRequestBody {
 		GoalText:          req.GetGoalText(),
 		PromptCommand:     req.GetPromptCommand(),
 		PlanCommand:       req.GetPlanCommand(),
+
+		ParentConversationID: req.GetParentConversationId(),
+		RoleID:               strings.TrimSpace(req.GetRoleId()),
 	}
 	if selection := req.GetMcpServers(); selection != nil {
 		body.MCPServers = &handler.ChatMCPServerSelectionBody{ServerIDs: append([]string{}, selection.GetServerIds()...)}
+	}
+	for _, role := range req.GetReferencedRoles() {
+		body.ReferencedRoles = append(body.ReferencedRoles, handler.ChatRoleReferenceBody{ID: role.GetId()})
 	}
 	for _, reference := range req.GetReferencedConversations() {
 		body.ReferencedConversations = append(

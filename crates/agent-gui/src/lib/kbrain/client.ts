@@ -8,7 +8,11 @@ import {
   type McpElicitationContent,
   type McpElicitationSubmitOutcome,
 } from "@liveagent/ui/lib/chat/mcpElicitation";
-import { KBRAIN_CONVERSATION_REFERENCES_CAPABILITY } from "@liveagent/ui/lib/chat/mentionReferences";
+import {
+  KBRAIN_AGENT_ROLES_CAPABILITY,
+  KBRAIN_CONVERSATION_REFERENCES_CAPABILITY,
+} from "@liveagent/ui/lib/chat/mentionReferences";
+import { KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY } from "@liveagent/ui/lib/chat/startSession";
 import {
   hasFrozenCapability,
   type KBrainHealth,
@@ -19,10 +23,14 @@ import {
 } from "@liveagent/ui/lib/kbrain/health";
 import { KBRAIN_HTML_PREVIEWS_CAPABILITY } from "@liveagent/ui/lib/plugins/types";
 import { createKBrainQueueClient } from "./queueClient";
+import { getKBrainRuntimeConnection, resolveKBrainClientOptions } from "./runtimeConnection";
 import { createSseRecordSplitter } from "./sseRecords";
+import { withoutStartSessionPolicy } from "./toolPolicies";
 import { fetchKBrain, KBrainTransportError } from "./transport";
 import {
+  KBRAIN_CHILD_SESSIONS_CAPABILITY,
   KBRAIN_PROTOCOL_VERSION,
+  KBRAIN_SESSION_ROLES_CAPABILITY,
   type KBrainBranchRequest,
   type KBrainClientOptions,
   type KBrainClientToolResult,
@@ -237,13 +245,52 @@ function discoveryFailureReason(body: Record<string, unknown>): Record<string, s
   };
 }
 
-export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
+export type RoleDraftPost = {
+  scope: string;
+  sessionId: string;
+  clientRequestId: string;
+  endpoint: "runs" | "goal";
+  body: string;
+};
+
+export type PersistRoleDraftPost = (post: RoleDraftPost) => Promise<void>;
+
+export function isDefinitiveRoleDraftRefusal(error: unknown) {
+  const status = (error as { status?: number } | null)?.status;
+  return (
+    status === 400 ||
+    status === 422 ||
+    (status === 409 && (error as Error).message === "session already has a running turn")
+  );
+}
+
+function roleDraftBackendScope(baseUrl: string | undefined) {
+  const connection = getKBrainRuntimeConnection();
+  return connection?.managedLocal && connection.storageId && connection.baseUrl === baseUrl
+    ? `managed:${connection.storageId}`
+    : (baseUrl ?? "");
+}
+
+export function roleDraftConnection(post: RoleDraftPost, inputOptions: KBrainClientOptions = {}) {
+  const options = resolveKBrainClientOptions(inputOptions);
+  if (!post.scope || post.scope !== roleDraftBackendScope(options.baseUrl)) {
+    throw new Error("Waiting for the original role draft backend");
+  }
+  return options;
+}
+
+export function createKBrainClient(
+  options: KBrainClientOptions = {},
+  persistRoleDraftPost?: PersistRoleDraftPost,
+) {
+  const inputOptions = persistRoleDraftPost ? resolveKBrainClientOptions(options) : options;
   async function request<T>(
     path: string,
     init: RequestInit = {},
     runAcknowledgement = false,
+    options = inputOptions,
   ): Promise<T> {
-    const response = await fetchKBrain(path, init, inputOptions);
+    const response = await fetchKBrain(path, init, options);
     if (!response.ok) throw await readError(response);
     try {
       return (await response.json()) as T;
@@ -253,6 +300,58 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       if (!runAcknowledgement) throw error;
       if (init.signal?.aborted) throw init.signal.reason;
       throw new KBrainTransportError(error);
+    }
+  }
+
+  async function postRunRequest<T>(
+    sessionId: string,
+    clientRequestId: string,
+    endpoint: RoleDraftPost["endpoint"],
+    body: string,
+    signal?: AbortSignal,
+  ) {
+    const path = `/v1/sessions/${encodeURIComponent(sessionId)}/${endpoint}`;
+    const options = persistRoleDraftPost ? resolveKBrainClientOptions(inputOptions) : inputOptions;
+    if (persistRoleDraftPost) {
+      await persistRoleDraftPost({
+        scope: roleDraftBackendScope(options.baseUrl),
+        sessionId,
+        clientRequestId,
+        endpoint,
+        body,
+      });
+    }
+    return request<T>(path, { method: "POST", body, signal }, true, options);
+  }
+
+  async function reconcileRoleDraftPost(
+    post: RoleDraftPost,
+    verifyLease: () => Promise<void>,
+    signal?: AbortSignal,
+  ): Promise<KBrainRunAccepted> {
+    const options = roleDraftConnection(post, inputOptions);
+    // Pin both requests even if the configured connection changes during the lookup.
+    const existing = await createKBrainClient(options).lookupRun(
+      post.sessionId,
+      post.clientRequestId,
+      signal,
+    );
+    if (existing) return validateRunAcceptance(post.sessionId, existing);
+    await verifyLease();
+    const path = `/v1/sessions/${encodeURIComponent(post.sessionId)}/${post.endpoint}`;
+    const init = { method: "POST", body: post.body, signal };
+    try {
+      const receipt =
+        post.endpoint === "goal"
+          ? (await request<KBrainGoalState>(path, init, true, options)).run
+          : await request<KBrainRunAccepted>(path, init, true, options);
+      if (!receipt) throw new Error("Missing role draft receipt");
+      return validateRunAcceptance(post.sessionId, receipt);
+    } catch (error) {
+      // Only the response to the exact POST can refuse the draft.
+      if (isDefinitiveRoleDraftRefusal(error))
+        throw Object.assign(error as Error, { roleDraftRefused: true });
+      throw error;
     }
   }
 
@@ -276,9 +375,26 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
   }
 
   async function createSession(input: KBrainCreateSessionRequest): Promise<KBrainSession> {
+    let body = input;
+    // Older backends reject the parent fields; without the capability the session is top level.
+    if (input.parent_session_id || input.origin) {
+      const health = await readRunCapabilities();
+      if (!(health && hasFrozenCapability(health, KBRAIN_CHILD_SESSIONS_CAPABILITY))) {
+        const { parent_session_id: _parent, origin: _origin, ...rest } = input;
+        body = rest;
+      }
+    }
+    // Older backends reject role_id; without session_roles the session has no role.
+    if (body.role_id) {
+      const health = await readRunCapabilities();
+      if (!(health && hasFrozenCapability(health, KBRAIN_SESSION_ROLES_CAPABILITY))) {
+        const { role_id: _role, ...rest } = body;
+        body = rest;
+      }
+    }
     return request<KBrainSession>("/v1/sessions", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify(body),
     });
   }
 
@@ -738,7 +854,9 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
    * Run options with review_scope "per_run" when the backend reviews per permission mode, and
    * without mcp_elicitation when the backend cannot relay form elicitations, without
    * html_previews when it cannot save previews, and without referenced_conversations when it
-   * cannot read referenced conversations.
+   * cannot read referenced conversations, without child_sessions/child_session_limit and the
+   * StartSession tool policy when it cannot start child sessions itself, and without
+   * agent_roles/referenced_roles when it cannot open child sessions with a role.
    */
   async function scopedRunOptions<T extends KBrainRunOptions | undefined>(
     options: T,
@@ -769,6 +887,15 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       !(health && hasFrozenCapability(health, KBRAIN_CONVERSATION_REFERENCES_CAPABILITY))
     ) {
       const { referenced_conversations: _unsupported, ...rest } = scoped;
+      scoped = rest;
+    }
+    if (!(health && hasFrozenCapability(health, KBRAIN_MODEL_CHILD_SESSIONS_CAPABILITY))) {
+      const { child_sessions: _off, child_session_limit: _limit, ...rest } = scoped;
+      scoped = withoutStartSessionPolicy(rest);
+    }
+    // Older backends refuse both fields (400): without agent_roles the message names no role.
+    if (!(health && hasFrozenCapability(health, KBRAIN_AGENT_ROLES_CAPABILITY))) {
+      const { agent_roles: _declared, referenced_roles: _named, ...rest } = scoped;
       scoped = rest;
     }
     return scoped as T;
@@ -804,17 +931,14 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
       }
     }
     const body = { ...input, options: await scopedRunOptions(input.options, signal) };
-    const path = `/v1/sessions/${encodeURIComponent(input.conversation_id)}/runs`;
     let accepted: KBrainRunAccepted;
     try {
-      accepted = await request<KBrainRunAccepted>(
-        path,
-        {
-          method: "POST",
-          body: JSON.stringify(body),
-          signal,
-        },
-        true,
+      accepted = await postRunRequest<KBrainRunAccepted>(
+        input.conversation_id,
+        input.client_request_id,
+        "runs",
+        JSON.stringify(body),
+        signal,
       );
     } catch (error) {
       return recoverRunAcceptance(error, input.conversation_id, input.client_request_id, signal);
@@ -900,11 +1024,19 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
             },
           }
         : input;
-    const state = await request<KBrainGoalState>(
-      `/v1/sessions/${encodeURIComponent(conversationId)}/goal`,
-      { method: "POST", body: JSON.stringify(body), signal },
-      input.action === "set" || input.action === "resume",
-    );
+    const state =
+      input.action === "set" || input.action === "resume"
+        ? await postRunRequest<KBrainGoalState>(
+            conversationId,
+            input.run.client_request_id,
+            "goal",
+            JSON.stringify(body),
+            signal,
+          )
+        : await request<KBrainGoalState>(
+            `/v1/sessions/${encodeURIComponent(conversationId)}/goal`,
+            { method: "POST", body: JSON.stringify(body), signal },
+          );
     if (state.version !== KBRAIN_PROTOCOL_VERSION || state.conversation_id !== conversationId) {
       throw new Error("Malformed K-brain goal response");
     }
@@ -1273,6 +1405,7 @@ export function createKBrainClient(inputOptions: KBrainClientOptions = {}) {
     updateSession,
     startRun,
     recoverRunAcceptance,
+    reconcileRoleDraftPost,
     lookupRun,
     getGoal,
     postGoal,

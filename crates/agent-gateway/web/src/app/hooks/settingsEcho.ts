@@ -26,6 +26,8 @@ const SIDECAR_FIELDS: Partial<
   providerApiKeyUpdates: "customProviders",
   providerUsageQuerySecretUpdates: "customProviders",
   sttSecretUpdate: "stt",
+  // The revision a role edit was made on rides along; the echo's newer revision is taken.
+  rolesRevision: "roles",
 };
 
 const SETTINGS_FIELDS = new Set<string>([
@@ -33,6 +35,7 @@ const SETTINGS_FIELDS = new Set<string>([
   "customProviders",
   "mcp",
   "agents",
+  "roles",
   "ssh",
   "remote",
   "stt",

@@ -166,6 +166,18 @@ export type ChatHistorySidebarProps = {
     ids: readonly string[],
     options?: SidebarBatchDeleteOptions,
   ) => Promise<SidebarBatchDeleteResult>;
+  /**
+   * Stops a running conversation before its parent is deleted together with it; resolves true
+   * once the run has ended. Without it a running child stops the family delete.
+   */
+  onStopConversation?: (id: string) => Promise<boolean>;
+  /** Parent conversation IDs whose child sessions are folded (chatSidebar.collapsedFamilies). */
+  collapsedFamilies?: readonly string[];
+  /** Saves the folded set; without it rows show no fold button. */
+  onCollapsedFamiliesChange?: (next: string[]) => void;
+  /** Whether "Start child session" is offered for a row; the entry is hidden without it. */
+  canStartChild?: (item: SidebarConversation) => boolean;
+  onStartChild?: (parentId: string) => void;
   onLoadMore: () => void;
   sidebarShortcuts?: SidebarShortcuts;
   onOpenSettings: () => void;

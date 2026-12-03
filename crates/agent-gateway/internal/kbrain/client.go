@@ -55,6 +55,42 @@ type Session struct {
 	Archived          bool      `json:"archived,omitempty"`
 	Messages          []Message `json:"messages,omitempty"`
 	TotalMessageCount int32     `json:"total_message_count,omitempty"`
+	// Child-session relation (K-brain child_sessions capability). Top-level
+	// sessions omit all three; depth 0 is the top level.
+	ParentSessionID string `json:"parent_session_id,omitempty"`
+	Origin          string `json:"origin,omitempty"`
+	Depth           int32  `json:"depth,omitempty"`
+	// Child reports the model has not seen yet and whether they wait for the
+	// user's next run (K-brain child_reports capability).
+	PendingChildReports []ChildReportRef `json:"pending_child_reports,omitempty"`
+	ChildReportsHeld    bool             `json:"child_reports_held,omitempty"`
+	// Role is the role the session was created with, without its prompt
+	// (K-brain session_roles capability). It never changes.
+	Role *SessionRole `json:"role,omitempty"`
+}
+
+// SessionRole is a session's role snapshot as summaries carry it. Access is
+// "readonly" for a read-only role; any other non-empty value is read as
+// read-only too (roleJSON).
+type SessionRole struct {
+	ID     string      `json:"id"`
+	Name   string      `json:"name"`
+	Avatar *RoleAvatar `json:"avatar,omitempty"`
+	Access string      `json:"access,omitempty"`
+}
+
+// RoleAvatar is a role's glyph and preset color name.
+type RoleAvatar struct {
+	Glyph string `json:"glyph"`
+	Color string `json:"color"`
+}
+
+// ChildReportRef names one child-session report: the child's session id, its
+// title and how its run ended ("completed", "failed", "cancelled").
+type ChildReportRef struct {
+	SessionID string `json:"session_id"`
+	Title     string `json:"title"`
+	State     string `json:"state"`
 }
 
 type SessionPage struct {
@@ -137,6 +173,8 @@ type Message struct {
 	// (a wait result, a process exit, a background task report).
 	Origin   string `json:"origin,omitempty"`
 	Authored bool   `json:"authored,omitempty"`
+	// ChildReports names the child sessions a background message reports on.
+	ChildReports []ChildReportRef `json:"child_reports,omitempty"`
 }
 
 // ErrorDetail classifies a failed run: kind is a stable code (invalid_api_key,
@@ -149,6 +187,9 @@ type ErrorDetail struct {
 
 // OriginBackground marks a user-role message the user did not write.
 const OriginBackground = "background"
+
+// OriginDelegated marks the task a parent conversation handed to a child session.
+const OriginDelegated = "delegated"
 
 type ContentBlock struct {
 	Type     string `json:"type"`
@@ -249,6 +290,10 @@ type PromptRequest struct {
 	PromptCommand bool        `json:"prompt_command,omitempty"`
 	Model         *ModelRef   `json:"model,omitempty"`
 	Options       *RunOptions `json:"options,omitempty"`
+	// RoleID is the role a new conversation's session is created with (WebUI
+	// ChatRequest.role_id). It belongs to session creation, not to the run, so
+	// it is never sent with the run or stored with a queued run.
+	RoleID string `json:"-"`
 }
 
 type RunAccepted struct {
@@ -466,18 +511,68 @@ func (c *Client) getHistoryPage(ctx context.Context, sessionID string, maxMessag
 }
 
 func (c *Client) CreateSession(ctx context.Context, cwd string, model ModelRef) (string, error) {
-	var out struct {
-		ID string `json:"id"`
+	return c.CreateSessionWithRole(ctx, cwd, model, "")
+}
+
+// sessionRoleUnavailableCode is the error code of a turn refused because its
+// picked role cannot be used; the WebUI and the desktop use the same code.
+const sessionRoleUnavailableCode = "session_role_unavailable"
+
+// errSessionRoleUnavailable: the picked role cannot be used (the backend has no
+// roles, or K-brain refused the role). The turn fails; a session is never
+// created without the role the user picked.
+var errSessionRoleUnavailable = errors.New(sessionRoleUnavailableCode)
+
+// requireSessionRoles fails when a role is picked and the backend does not
+// report session_roles.
+func (c *Client) requireSessionRoles(ctx context.Context, roleID string) error {
+	if strings.TrimSpace(roleID) == "" {
+		return nil
 	}
-	resp, err := c.request(ctx, http.MethodPost, "/v1/sessions", map[string]any{"cwd": cwd, "model": model}, &out)
+	health, err := c.verifiedHealth(ctx, handshakeCapabilityMaxAge)
+	if err != nil {
+		return err
+	}
+	if !health.FrozenCapability("session_roles") {
+		return fmt.Errorf("%w: the role %q was picked, but the backend has no session roles; remove the role to send without it", errSessionRoleUnavailable, strings.TrimSpace(roleID))
+	}
+	return nil
+}
+
+// CreateSessionWithRole creates a session with the role from /v1/roles (K-brain
+// session_roles); a role with a model replaces model. The session must carry
+// the role back; one created without it is deleted again.
+func (c *Client) CreateSessionWithRole(ctx context.Context, cwd string, model ModelRef, roleID string) (string, error) {
+	var out struct {
+		ID    string       `json:"id"`
+		Role  *SessionRole `json:"role,omitempty"`
+		Error string       `json:"error,omitempty"`
+	}
+	body := map[string]any{"cwd": cwd, "model": model}
+	roleID = strings.TrimSpace(roleID)
+	if roleID != "" {
+		body["role_id"] = roleID
+	}
+	resp, err := c.request(ctx, http.MethodPost, "/v1/sessions", body, &out)
 	if err != nil {
 		return "", err
+	}
+	if resp.StatusCode == http.StatusBadRequest && roleID != "" &&
+		(strings.Contains(out.Error, "role_id") || strings.Contains(out.Error, strconv.Quote(roleID))) {
+		return "", fmt.Errorf("%w: K-brain refused the role %q: %s", errSessionRoleUnavailable, roleID, out.Error)
 	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("kbrain create session: %s", resp.Status)
 	}
 	if strings.TrimSpace(out.ID) == "" {
 		return "", errors.New("kbrain create session returned no id")
+	}
+	if roleID != "" && (out.Role == nil || out.Role.ID != roleID) {
+		if err := c.DeleteSession(ctx, out.ID); err != nil {
+			// Never mapped to the conversation; say it is left behind.
+			return "", fmt.Errorf("kbrain did not create the session with role %q, and deleting session %s failed: %v", roleID, out.ID, err)
+		}
+		return "", fmt.Errorf("kbrain did not create the session with role %q", roleID)
 	}
 	return out.ID, nil
 }
