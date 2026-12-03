@@ -90,6 +90,7 @@ import {
   type ManagedProcessLogPayload,
   type ManagedProcessStatePayload,
   type MentionListResponse,
+  normalizeChatCommandAccepted,
   normalizeChatQueueResponse,
   normalizeHistoryListPage,
   normalizeHistoryListPageSize,
@@ -382,19 +383,7 @@ export class GatewayWebSocketRpcClient extends GatewayWebSocketTransport {
       if (input.roleId && !input.conversationId) command = { ...payload, type: "chat.resume" };
       response = await request();
     }
-    const runId = String(response.run_id ?? "").trim();
-    if (!runId) {
-      throw new Error("Gateway chat command returned no run_id");
-    }
-    return {
-      runId,
-      conversationId:
-        String(response.conversation_id ?? "").trim() || input.conversationId?.trim() || "",
-      acceptedSeq:
-        typeof response.accepted_seq === "number" && Number.isFinite(response.accepted_seq)
-          ? response.accepted_seq
-          : 0,
-    };
+    return normalizeChatCommandAccepted(response, input.conversationId);
   }
 
   // Persistent per-conversation stream subscription with built-in resume.

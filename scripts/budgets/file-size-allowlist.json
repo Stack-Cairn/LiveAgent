@@ -5,7 +5,7 @@
     "crates/agent-gateway/web/src/app/GatewayApp.tsx": 2576,
     "crates/agent-gateway/web/src/app/GatewayAppView.tsx": 2475,
     "crates/agent-gateway/web/src/lib/chat/transcript/transcriptStore.ts": 1524,
-    "crates/agent-gateway/web/src/lib/gatewaySocketRpc.ts": 1609,
+    "crates/agent-gateway/web/src/lib/gatewaySocketRpc.ts": 1601,
     "crates/agent-gateway/web/src/lib/gatewaySocketTransport.ts": 1540,
     "crates/agent-gateway/web/src/lib/gatewaySocketV2/adapters.ts": 2398,
     "crates/agent-gateway/web/src/pages/StatusDashboardPage.tsx": 1634,

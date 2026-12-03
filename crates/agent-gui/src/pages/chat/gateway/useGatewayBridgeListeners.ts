@@ -7,7 +7,11 @@ import { createUuid } from "@liveagent/ui/lib/shared/id";
 import { useEffect, useRef } from "react";
 import type { HistoryMessageRef } from "../../../lib/chat/conversation/conversationState";
 import { isKBrainBackendEnabled, isTauriHost } from "../../../lib/host";
-import { createKBrainClient, type RoleDraftPost, roleDraftConnection } from "../../../lib/kbrain/client";
+import {
+  createKBrainClient,
+  type RoleDraftPost,
+  roleDraftConnection,
+} from "../../../lib/kbrain/client";
 import { publishGoalState } from "../../../lib/kbrain/goalStore";
 import { getKBrainSessionId, setKBrainSessionId } from "../../../lib/kbrain/mapping";
 import { SESSION_ROLE_UNAVAILABLE } from "../../../lib/kbrain/sessionRoles";
@@ -388,36 +392,51 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
     const recoverRoleDraft = async (claimed: GatewayChatClaimedRequest, post: RoleDraftPost) => {
       const runId = claimed.requestId;
       const conversationId = claimed.draftConversationId;
-      if (!conversationId || !post.clientRequestId || (claimed.clientRequestId && post.clientRequestId !== claimed.clientRequestId)) {
+      if (
+        !conversationId ||
+        !post.clientRequestId ||
+        (claimed.clientRequestId && post.clientRequestId !== claimed.clientRequestId)
+      ) {
         throw new Error("Stored role draft identity mismatch");
       }
       const connection = roleDraftConnection(post);
       const client = createKBrainClient(connection);
       const signal = recoveryLifetime.signal;
-      const verifyLease = () => invoke<void>("gateway_chat_heartbeat", {
-        request_id: runId, worker_id: workerId, require_current_lease: true,
-      });
+      const verifyLease = () =>
+        invoke<void>("gateway_chat_heartbeat", {
+          request_id: runId,
+          worker_id: workerId,
+          require_current_lease: true,
+        });
       const receipt = await client.reconcileRoleDraftPost(post, verifyLease, signal);
       await verifyLease();
       setKBrainSessionId(conversationId, post.sessionId, connection.baseUrl);
       // Keep the durable command claimable on renderer loss until the terminal checkpoint exists.
-      await invoke("gateway_chat_mark_local_started", { request_id: runId, conversation_id: conversationId });
+      await invoke("gateway_chat_mark_local_started", {
+        request_id: runId,
+        conversation_id: conversationId,
+      });
       cancelRecoveredRuns.set(runId, () => client.cancelRun(post.sessionId, receipt.run_id));
       const end = new AbortController();
       const terminal: { state?: "completed" | "failed" | "cancelled"; error?: string } = {};
       try {
-        await client.subscribe(post.sessionId, receipt.accepted_seq, {
-          onEvent(event) {
-            if (event.run_id !== receipt.run_id) return;
-            if (event.type === "run.completed") terminal.state = "completed";
-            if (event.type === "run.cancelled") terminal.state = "cancelled";
-            if (event.type === "run.failed") {
-              terminal.state = "failed";
-              terminal.error = (event.payload as { error?: string } | null)?.error;
-            }
-            if (terminal.state) end.abort();
+        await client.subscribe(
+          post.sessionId,
+          receipt.accepted_seq,
+          {
+            onEvent(event) {
+              if (event.run_id !== receipt.run_id) return;
+              if (event.type === "run.completed") terminal.state = "completed";
+              if (event.type === "run.cancelled") terminal.state = "cancelled";
+              if (event.type === "run.failed") {
+                terminal.state = "failed";
+                terminal.error = (event.payload as { error?: string } | null)?.error;
+              }
+              if (terminal.state) end.abort();
+            },
           },
-        }, AbortSignal.any([signal, end.signal]));
+          AbortSignal.any([signal, end.signal]),
+        );
       } catch (error) {
         if (!terminal.state) throw error;
       } finally {
@@ -425,13 +444,29 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
       }
       if (!terminal.state || signal.aborted) return;
       await verifyLease();
-      const checkpoint = await invoke<{ durablyPersisted: boolean }>("gateway_commit_chat_checkpoint", {
-        input: { runId, conversationId, entriesJson: "[]", revision: 1, kind: "terminal", state: terminal.state,
-          errorCode: terminal.state === "failed" ? "provider_error" : "", errorMessage: terminal.error ?? "",
-          contentComplete: false, historyRequired: true },
-      });
+      const checkpoint = await invoke<{ durablyPersisted: boolean }>(
+        "gateway_commit_chat_checkpoint",
+        {
+          input: {
+            runId,
+            conversationId,
+            entriesJson: "[]",
+            revision: 1,
+            kind: "terminal",
+            state: terminal.state,
+            errorCode: terminal.state === "failed" ? "provider_error" : "",
+            errorMessage: terminal.error ?? "",
+            contentComplete: false,
+            historyRequired: true,
+          },
+        },
+      );
       if (checkpoint.durablyPersisted) {
-        await invoke("gateway_chat_complete", { request_id: runId, conversation_id: conversationId, worker_id: workerId });
+        await invoke("gateway_chat_complete", {
+          request_id: runId,
+          conversation_id: conversationId,
+          worker_id: workerId,
+        });
       }
     };
 
@@ -893,7 +928,9 @@ export function useGatewayBridgeListeners(params: UseGatewayBridgeListenersParam
       const requestId = event.payload.requestId.trim();
       const cancelRecovered = cancelRecoveredRuns.get(requestId);
       if (cancelRecovered) {
-        void cancelRecovered().catch((error) => console.warn("Cancel recovered role run failed", error));
+        void cancelRecovered().catch((error) =>
+          console.warn("Cancel recovered role run failed", error),
+        );
         return;
       }
       const explicitConversationId = event.payload.conversationId.trim();

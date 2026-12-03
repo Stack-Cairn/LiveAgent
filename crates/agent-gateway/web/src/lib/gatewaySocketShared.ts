@@ -36,7 +36,11 @@ import type {
   WorkspaceActivityEventPayload,
 } from "@liveagent/ui/lib/workspace-activity/types";
 import type { HistoryMessageRef } from "@/lib/chat/conversationState";
-import type { ChatCommandUpdate, ConversationActivityEvent } from "@/lib/chat/stream/streamTypes";
+import type {
+  ChatCommandAccepted,
+  ChatCommandUpdate,
+  ConversationActivityEvent,
+} from "@/lib/chat/stream/streamTypes";
 import { isGatewayLocalWorkspaceAgentId } from "./gatewayAgentSelection";
 import type {
   AgentStatus,
@@ -608,6 +612,25 @@ export type RawChatCommandResponse = {
   conversation_id?: string;
   accepted_seq?: number;
 };
+
+export function normalizeChatCommandAccepted(
+  response: RawChatCommandResponse,
+  requestedConversationId?: string,
+): ChatCommandAccepted {
+  const runId = String(response.run_id ?? "").trim();
+  if (!runId) {
+    throw new Error("Gateway chat command returned no run_id");
+  }
+  return {
+    runId,
+    conversationId:
+      String(response.conversation_id ?? "").trim() || requestedConversationId?.trim() || "",
+    acceptedSeq:
+      typeof response.accepted_seq === "number" && Number.isFinite(response.accepted_seq)
+        ? response.accepted_seq
+        : 0,
+  };
+}
 
 export type RawChatQueueResponse = {
   accepted?: boolean;

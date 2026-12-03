@@ -5,7 +5,7 @@
 // same graph the bundler turns into startup chunks.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -65,11 +65,11 @@ function staticClosure(entry) {
   return { files, packages };
 }
 
-const relative = (file) => file.slice(crates.length + 1);
+const sourceKey = (file) => relative(crates, file).split(sep).join("/");
 
 test("the startup entry reaches the login page but not the app shell", () => {
   const { files, packages } = staticClosure(join(webSrc, "main.tsx"));
-  const reached = [...files].map(relative);
+  const reached = [...files].map(sourceKey);
   assert.ok(reached.includes("agent-gateway/web/src/pages/LoginPage.tsx"));
   for (const shellModule of [
     "agent-gateway/web/src/app/GatewayApp.tsx",
@@ -88,7 +88,7 @@ test("the startup entry reaches the login page but not the app shell", () => {
 
 test("the app shell loads its heavy parts on first use", () => {
   const { files, packages } = staticClosure(join(webSrc, "app/GatewayApp.tsx"));
-  const reached = new Set([...files].map(relative));
+  const reached = new Set([...files].map(sourceKey));
   for (const heavyPackage of ["@streamdown/math", "katex", "@streamdown/code", "@git-diff-view/file"]) {
     assert.ok(!packages.has(heavyPackage), `${heavyPackage} is imported statically`);
   }
@@ -123,7 +123,7 @@ test("each lazy part is still imported dynamically", () => {
     ],
   ];
   for (const [file, specifier] of expectations) {
-    assert.ok(dynamicImports(file).includes(specifier), `${relative(file)} lazy-loads ${specifier}`);
+    assert.ok(dynamicImports(file).includes(specifier), `${sourceKey(file)} lazy-loads ${specifier}`);
   }
 });
 

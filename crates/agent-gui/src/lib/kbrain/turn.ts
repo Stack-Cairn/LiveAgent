@@ -649,11 +649,14 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   };
   reportProgress(progress);
   const baseUrl = params.baseUrl;
-  const client = createKBrainClient({
-    baseUrl,
-    token: params.token,
-    fetch: params.fetch,
-  }, params.persistRoleDraftPost);
+  const client = createKBrainClient(
+    {
+      baseUrl,
+      token: params.token,
+      fetch: params.fetch,
+    },
+    params.persistRoleDraftPost,
+  );
   const model = params.model;
   const promptContent = canonicalPromptContent(params);
   // The prompt being resumed sits under any stop marker a stopped run left.
@@ -810,7 +813,12 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   try {
     accepted = await startRunWhenIdle();
   } catch (error) {
-    if (params.persistRoleDraftPost || (error as { status?: number }).status !== 404 || !kbrainSessionId) throw error;
+    if (
+      params.persistRoleDraftPost ||
+      (error as { status?: number }).status !== 404 ||
+      !kbrainSessionId
+    )
+      throw error;
     kbrainSessionId = await createSession();
     accepted = await startRunWhenIdle();
   }
