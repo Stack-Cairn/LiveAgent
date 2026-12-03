@@ -200,4 +200,3 @@ test("ancestor approvals retain request identity across a reconnect and a cancel
     sync([]);
   }
 });
-

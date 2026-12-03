@@ -1176,7 +1176,6 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.toolApproval.approveAll": "Allow all",
   "chat.toolApproval.denyAll": "Deny all",
   "chat.toolApproval.body": "Allow this {tool} operation to run?",
-  "chat.toolApproval.source": "From child conversation · {source}",
   "chat.toolApproval.terminal": "Terminal",
   "chat.toolApproval.approve": "Allow once",
   "chat.toolApproval.approveSession": "Always allow {tool} in this chat",

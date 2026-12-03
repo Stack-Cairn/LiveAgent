@@ -118,4 +118,3 @@ test("an owner's checkpoint restores a permission that arrived without a tool ca
     setApprovalConversations([]);
   }
 });
-

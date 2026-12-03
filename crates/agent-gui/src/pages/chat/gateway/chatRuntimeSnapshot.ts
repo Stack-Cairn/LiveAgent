@@ -206,7 +206,9 @@ function appendRoundEntries(
         block.item.toolCall,
         `${prefix}-tool-${round.round}-${toolIndex}`,
       );
-      entries.push(buildToolCallEntry(prefix, round.round, toolIndex, block.item.toolCall, conversationId));
+      entries.push(
+        buildToolCallEntry(prefix, round.round, toolIndex, block.item.toolCall, conversationId),
+      );
       if (block.item.toolResult) {
         entries.push(
           buildToolResultEntry(prefix, round.round, toolIndex, toolCall, block.item.toolResult),
@@ -284,7 +286,13 @@ export function buildGatewayRuntimeSnapshotEntries(
         arguments: {},
       };
       entries.push(
-        buildToolCallEntry("runtime-approval", liveRounds.at(-1)?.round ?? 1, 0, call, input.conversationId),
+        buildToolCallEntry(
+          "runtime-approval",
+          liveRounds.at(-1)?.round ?? 1,
+          0,
+          call,
+          input.conversationId,
+        ),
       );
     }
   }
@@ -350,7 +358,12 @@ export function buildGatewayFinalProjectionEntries(
       continue;
     }
     for (const round of item.rounds) {
-      appendRoundEntries(entries, round, `run-${input.runId}-assistant-${assistantGroupIndex}`, input.conversationId);
+      appendRoundEntries(
+        entries,
+        round,
+        `run-${input.runId}-assistant-${assistantGroupIndex}`,
+        input.conversationId,
+      );
       assistantGroupIndex += 1;
     }
   }

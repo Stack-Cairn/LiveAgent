@@ -87,7 +87,6 @@ import {
   pruneSubagentRunsForConversation,
   type SubagentStoreManager,
 } from "../../../lib/subagents";
-import type { AdditionalProjectRoot } from "../../../lib/tools/additionalProjectRoots";
 import type { SkillAccessPolicy } from "../../../lib/tools/skillAccessPolicy";
 import type { TaskStateStore } from "../../../lib/tools/taskTools";
 import {
@@ -100,7 +99,7 @@ import {
   resolveTrajectoryTurnNumber,
   trajectorySlotCapture,
 } from "../../../lib/trajectory/recorderRegistry";
-import { listWorkspaceRootGrants } from "../../../lib/workspaceRootGrants";
+import { listActiveProjectRoots } from "../../../lib/workspaceRootGrants";
 import { asErrorMessage } from "../chatPageUtils";
 import {
   buildTextFromComposerDraft,
@@ -387,24 +386,11 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     const effectiveProject = workspaceProjects.find(
       (project) => workspaceProjectPathKey(project.path) === effectiveProjectPathKey,
     );
-    let additionalRoots: AdditionalProjectRoot[] = [];
     // Desktop owns the project grants even when K-brain executes the file tools.
-    if (isTauriHost() && effectiveIsAgentMode && effectiveProject) {
-      try {
-        additionalRoots = (await listWorkspaceRootGrants(effectiveProject))
-          .filter((grant) => grant.state === "active")
-          .map((grant) => ({
-            id: grant.id,
-            alias: grant.alias,
-            path: grant.canonicalPath,
-            access: grant.access,
-          }));
-      } catch (error) {
-        // Fail closed: unavailable or stale grants must not widen this turn's
-        // structured file-tool capability.
-        console.warn("Failed to load workspace root grants", error);
-      }
-    }
+    const additionalRoots =
+      isTauriHost() && effectiveIsAgentMode && effectiveProject
+        ? await listActiveProjectRoots(effectiveProject)
+        : [];
     const effectiveAssociatedSshHostIds = getSshProjectHostIds(
       settings.ssh,
       effectiveProjectPathKey,

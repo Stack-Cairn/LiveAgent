@@ -366,7 +366,8 @@ export function parseToolApprovalRequestJson(
   const scope = normalizeToolApprovalScope(record?.scope);
   const reason = normalizeToolApprovalReason(record?.reason);
   const approvalId = record?.approvalId;
-  if (approvalId !== undefined && (typeof approvalId !== "string" || !approvalId.trim())) return null;
+  if (approvalId !== undefined && (typeof approvalId !== "string" || !approvalId.trim()))
+    return null;
   return {
     decision,
     ...(typeof approvalId === "string" ? { approvalId } : {}),

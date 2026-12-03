@@ -35,7 +35,9 @@ export function collectConversationApprovals(
             ...item,
             sourceConversationId,
             sourceConversationTitle:
-              sourceConversationId === rootId ? undefined : summary?.title.trim() || sourceConversationId,
+              sourceConversationId === rootId
+                ? undefined
+                : summary?.title.trim() || sourceConversationId,
             sourceWorkdir: sourceConversationId === rootId ? rootWorkdir : summary?.cwd,
           });
         }

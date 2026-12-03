@@ -7,9 +7,8 @@ import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const source = (name) => path.join(root, "src", name);
-const capabilities = createTsModuleLoader()
-  .loadModule("src/lib/host.ts")
-  .liveAgentRuntimeCapabilities();
+const host = createTsModuleLoader().loadModule("src/lib/host.ts");
+const capabilities = host.liveAgentRuntimeCapabilities();
 
 test("K-brain capabilities disable the replaced desktop runtime", () => {
   assert.deepEqual(capabilities, {
@@ -38,18 +37,19 @@ test("the desktop host can mirror K-brain runs to the Gateway", () => {
   }
 });
 
-for (const executionMode of ["agent", "chat"]) {
+for (const executionMode of ["tools", "text"]) {
   // local: no Gateway paired; remote: a WebUI request; paired: a desktop run with a
   // paired Gateway, mirrored so a WebUI can watch it.
   for (const workdir of ["/workspace", "C:\\Users\\Tester\\workspace"]) {
     const modes = ["local", "remote", "paired"];
-    if (executionMode === "agent" && workdir === "/workspace") {
+    if (executionMode === "tools" && workdir === "/workspace") {
       modes.push("browser", "grants-unavailable");
     }
     for (const mode of modes) {
       const remote = mode === "remote";
       const mirrors = remote || mode === "paired";
       const desktop = mode !== "browser";
+      const expectedCwd = executionMode === "tools" || remote ? workdir : undefined;
       test(`shipped useSendChatTurn ${executionMode} ${mode} ${workdir} runs only K-brain`, async () => {
         const ipc = [];
         const forbidden = (name) => () => {
@@ -66,25 +66,24 @@ for (const executionMode of ["agent", "chat"]) {
           mocks: {
             react: { useCallback: (callback) => callback },
             [source("lib/host.ts")]: {
+              ...host,
               liveAgentRuntimeCapabilities: () => ({ ...capabilities, gatewayMirror: desktop }),
               isKBrainBackendEnabled: () => true,
               isKBrainBrowserHost: () => !desktop,
               isTauriHost: () => desktop,
             },
-            [source("lib/workspaceRootGrants.ts")]: {
-              listWorkspaceRootGrants: async (requested) => {
-                grantQueries.push(requested);
-                if (mode === "grants-unavailable") throw new Error("grant store unavailable");
-                return [
-                  { id: "r1", alias: "docs", canonicalPath: reference, access: "read", state: "active" },
-                  { id: "r2", alias: "gone", canonicalPath: "/gone", access: "write", state: "missing" },
-                  { id: "r3", alias: "moved", canonicalPath: "/moved", access: "write", state: "changed" },
-                ];
-              },
-            },
             "@tauri-apps/api/core": {
               // A mirrored desktop run tells the Gateway it started (and if it was cancelled).
-              invoke: async (command) => {
+              invoke: async (command, args) => {
+                if (command === "workspace_root_grants_list") {
+                  grantQueries.push(args);
+                  if (mode === "grants-unavailable") throw new Error("grant store unavailable");
+                  return [
+                    { id: "r1", alias: "docs", canonicalPath: reference, access: "read", state: "active" },
+                    { id: "r2", alias: "gone", canonicalPath: "/gone", access: "write", state: "missing" },
+                    { id: "r3", alias: "moved", canonicalPath: "/moved", access: "write", state: "changed" },
+                  ];
+                }
                 if (mode === "paired" && command.startsWith("gateway_chat_mark_local_")) {
                   nativeMirror.push(command);
                   return null;
@@ -169,7 +168,7 @@ for (const executionMode of ["agent", "chat"]) {
               sent = true;
               wireRoots = canonicalRunOptions({ ...params, getToolPolicies: () => ({}) }).workspace_roots;
               assert.equal(params.runtime.backend, "kbrain");
-              assert.equal(params.conversationCwd, workdir);
+              assert.equal(params.conversationCwd, expectedCwd);
               if (remote) assert.equal(params.clientRequestId, "browser-request");
               const context = params.buildPreparedContext(params.getNextConversationState());
               assert.equal(context.systemPrompt, undefined);
@@ -181,7 +180,7 @@ for (const executionMode of ["agent", "chat"]) {
                 "hello",
               );
               assert.equal(params.trajectory, undefined);
-              if (executionMode === "agent") assert.equal(params.effectiveSkillsEnabled, false);
+              if (executionMode === "tools") assert.equal(params.effectiveSkillsEnabled, false);
             },
           },
           subagentStoresRef: { current: { get: () => ({}) } },
@@ -254,13 +253,13 @@ for (const executionMode of ["agent", "chat"]) {
         if (mirrors) assert(mirrored.some((event) => event.type === "user_message"));
         if (mode === "paired") assert.deepEqual(nativeMirror, ["gateway_chat_mark_local_started"]);
         assert.equal(sent, true);
-        const readsGrants = desktop && executionMode === "agent";
-        assert.deepEqual(grantQueries, readsGrants ? [project] : []);
-        const expectedRoots = [{ path: workdir, access: "write" }];
+        const readsGrants = desktop && executionMode === "tools";
+        assert.deepEqual(grantQueries, readsGrants ? [{ projectId: project.id, projectPath: workdir }] : []);
+        const expectedRoots = expectedCwd ? [{ path: expectedCwd, access: "write" }] : [];
         if (readsGrants && mode !== "grants-unavailable") {
           expectedRoots.push({ path: reference, access: "read" });
         }
-        assert.deepEqual(wireRoots, expectedRoots);
+        assert.deepEqual(wireRoots, expectedRoots.length ? expectedRoots : undefined);
         assert.deepEqual(ipc, []);
       });
     }

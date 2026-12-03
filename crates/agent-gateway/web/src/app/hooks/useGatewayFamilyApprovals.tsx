@@ -22,14 +22,20 @@ export function useGatewayFamilyApprovals(
     return [rootId, ...childIds].map((id) => ({ id, store: registry.get(id) }));
   }, [byId, registry, rootId]);
   // Keep existing wire subscriptions (and their resume cursors) when a sibling is added.
-  const streams = useMemo(() => ({
-    api,
-    retained: new Map<string, { store: TranscriptStore; release: () => void }>(),
-  }), [api]);
-  useEffect(() => () => {
-    for (const { release } of streams.retained.values()) release();
-    streams.retained.clear();
-  }, [streams]);
+  const streams = useMemo(
+    () => ({
+      api,
+      retained: new Map<string, { store: TranscriptStore; release: () => void }>(),
+    }),
+    [api],
+  );
+  useEffect(
+    () => () => {
+      for (const { release } of streams.retained.values()) release();
+      streams.retained.clear();
+    },
+    [streams],
+  );
   useEffect(() => {
     if (!streams.api) return;
     const desired = new Set<string>();
@@ -88,21 +94,22 @@ export function useGatewayFamilyApprovals(
     () => new Set(pending.map((item) => item.sourceConversationId)),
     [pending],
   );
-  const approvalBar = pending.length > 0 ? (
-    <ToolApprovalBar
-      pending={pending}
-      workdir={workdir}
-      onDecide={(_toolCallId, decision, options, item) =>
-        answerFamilyApproval(item ?? pending[0], decision, rootId, options)
-      }
-      onDecideAll={async (decision) => {
-        const outcomes = await Promise.all(
-          pending.map((item) => answerFamilyApproval(item, decision, rootId)),
-        );
-        const failure = outcomes.find((outcome) => !outcome.ok);
-        if (failure) throw new Error(failure.message || "Failed to submit the decision.");
-      }}
-    />
-  ) : null;
+  const approvalBar =
+    pending.length > 0 ? (
+      <ToolApprovalBar
+        pending={pending}
+        workdir={workdir}
+        onDecide={(_toolCallId, decision, options, item) =>
+          answerFamilyApproval(item ?? pending[0], decision, rootId, options)
+        }
+        onDecideAll={async (decision) => {
+          const outcomes = await Promise.all(
+            pending.map((item) => answerFamilyApproval(item, decision, rootId)),
+          );
+          const failure = outcomes.find((outcome) => !outcome.ok);
+          if (failure) throw new Error(failure.message || "Failed to submit the decision.");
+        }}
+      />
+    ) : null;
   return { approvalBar, approvalConversationIds };
 }

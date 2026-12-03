@@ -111,7 +111,6 @@ import type { TrustedGatewayImageIdentity } from "@/agent-ui-adapters/imageStudi
 import { createGatewayTrajectoryHost } from "@/agent-ui-adapters/trajectory";
 import { GatewayTranscript } from "@/components/GatewayTranscript";
 import { executeClarifyPromptTurn } from "@/lib/chat/clarifyPromptTurn";
-import { isGatewayTransportFailure } from "@/lib/gatewayTransportErrors";
 import type { SttProviderId } from "@/lib/settings";
 import {
   getNextTheme,
@@ -149,7 +148,7 @@ import { ConversationStatsBarHost } from "./ConversationStatsBarHost";
 import { asErrorMessage } from "./chatEventUtils";
 import { CHAT_RUNTIME_FOREGROUND_PREPARE_TIMEOUT_MS } from "./constants";
 import type { GatewayAppViewModel } from "./GatewayApp";
-import { GatewayChatStatusBanners, useGatewayTargetOffline } from "./GatewayChatStatusBanners";
+import { GatewayChatStatusBanners, useGatewayConnectionStatus } from "./GatewayChatStatusBanners";
 import { GatewayImageStudioUnavailable } from "./GatewayImageStudioUnavailable";
 import { createGatewayRoleStarter } from "./gatewayConversationActions";
 import { isLocalDraftConversationId } from "./gatewayLocalDraft";
@@ -469,12 +468,10 @@ export function GatewayAppView({
     workspaceSshTerminalOpen,
     workspaceSshTerminalOpenRequest,
   } = viewModel;
-  // Connection down: banner instead of raw close text, grey dot, sends wait.
-  const gatewayDisconnected = gatewayConnectionLost || isGatewayTransportFailure(statusError);
+  const { gatewayDisconnected, targetOffline } = useGatewayConnectionStatus(viewModel);
   const sendBlockedReason = gatewayDisconnected
     ? translate("gatewayWeb.connection.sendBlocked", settings.locale)
     : null;
-  const targetOffline = useGatewayTargetOffline(api, status, gatewayDisconnected);
   // SSHManager rows name hosts by their configured name rather than the opaque id.
   rememberSshHostNames(settings.ssh.hosts);
   const overlayModalRef = useSettingsOverlayModal(translate("settings.title", settings.locale));

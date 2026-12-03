@@ -200,7 +200,9 @@ export function ToolApprovalBar({
   const rememberScope = current.defaultScope ?? "session";
   const previewPath = current.preview?.path;
   const sourceWorkdir = current.sourceConversationTitle ? current.sourceWorkdir : workdir;
-  const displayPreviewPath = previewPath ? workspaceRelativePath(previewPath, sourceWorkdir) : undefined;
+  const displayPreviewPath = previewPath
+    ? workspaceRelativePath(previewPath, sourceWorkdir)
+    : undefined;
   // A Write/Edit summary is the file's path, which the preview already names.
   const summary =
     current.summary && current.summary.trim() !== previewPath?.trim() ? current.summary : "";

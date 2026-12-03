@@ -49,6 +49,7 @@ import { kbrainParentRunOf } from "./childReports";
 import { createKBrainClient, type PersistRoleDraftPost } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
 import { getKBrainSessionId, kBrainStorageScope, setKBrainSessionId } from "./mapping";
+import { answerKBrainPermission } from "./permissionAnswer";
 import {
   KBRAIN_QUESTION_ORIGINAL_ARGUMENTS_ARG,
   kbrainToolResultName,
@@ -209,9 +210,6 @@ export function contextToKBrainMessages(context: Context): KBrainMessage[] {
   }
   return messages;
 }
-
-/** How many times a prompt K-brain kept waiting after a refused answer is asked again. */
-const PERMISSION_ANSWER_RETRIES = 3;
 
 /** permission.requested payload. `rule` scopes an allow_always answer, which K-brain only
  *  remembers when it lists that option; older backends offer allow_once/reject only. */
@@ -1285,47 +1283,16 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
         reportStatus("Waiting for permission…");
         const permissionController = new AbortController();
         pendingPermissions.set(request.permission_id, permissionController);
-        const onPermissionRequest = params.onPermissionRequest;
-        const answerPermission = async () => {
-          let refusal: string | undefined;
-          let refusedAnswers = 0;
-          while (!permissionController.signal.aborted && !params.signal.aborted) {
-            const answer = await onPermissionRequest(request, permissionController.signal, refusal);
-            if (permissionController.signal.aborted || params.signal.aborted) return;
-            const { decision, scope, reason } = permissionAnswerFields(answer);
-            try {
-              if (!sameBackend()) throw new Error("K-brain backend changed during approval");
-              await client.resolvePermission(
-                kbrainSessionId,
-                request.permission_id,
-                decision,
-                accepted.run_id,
-                reason,
-                scope,
-              );
-              return;
-            } catch (error) {
-              const { status, errorCode } = error as { status?: number; errorCode?: string };
-              if (status === 403 && errorCode === "permission_denied_by_rule") return;
-              // A competing remember write temporarily claims the waiter. Its failure can
-              // restore the same ID without a new request event. Keep a user decision
-              // available until permission.resolved (or the end of the run) cancels it.
-              if (status === 404) {
-                refusal = error instanceof Error ? error.message : String(error);
-                continue;
-              }
-              // K-brain answers 400 and keeps the prompt waiting when it cannot store the
-              // remembered rules (a scope it cannot keep, a failed write): ask again.
-              if (status === 400 && refusedAnswers < PERMISSION_ANSWER_RETRIES) {
-                refusedAnswers += 1;
-                refusal = error instanceof Error ? error.message : String(error);
-                continue;
-              }
-              throw error;
-            }
-          }
-        };
-        void answerPermission()
+        void answerKBrainPermission({
+          client,
+          sessionId: kbrainSessionId,
+          runId: accepted.run_id,
+          request,
+          prompt: params.onPermissionRequest,
+          permissionSignal: permissionController.signal,
+          runSignal: params.signal,
+          sameBackend,
+        })
           .catch((error) => {
             if (permissionController.signal.aborted) return;
             permissionFailure = error instanceof Error ? error : new Error(String(error));
@@ -1493,21 +1460,4 @@ export function retryMax(attempt: number, max?: number, retriesRemaining?: numbe
     return Math.max(attempt, attempt + retriesRemaining - 1);
   }
   return Math.max(attempt, (max ?? attempt + 1) - 1);
-}
-
-// Scope only goes with allow_always and a reason only with reject, so a stray field
-// cannot widen or explain a different decision.
-function permissionAnswerFields(answer: KBrainPermissionAnswer): {
-  decision: KBrainPermissionDecision;
-  scope?: string;
-  reason?: string;
-} {
-  if (typeof answer === "string") return { decision: answer };
-  const scope = answer.decision === "allow_always" ? answer.scope?.trim() : undefined;
-  const reason = answer.decision === "reject" ? answer.reason?.trim() : undefined;
-  return {
-    decision: answer.decision,
-    ...(scope ? { scope } : {}),
-    ...(reason ? { reason } : {}),
-  };
 }
