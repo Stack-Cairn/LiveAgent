@@ -16,7 +16,8 @@ budget is always a deliberate commit with a reason in the message.
 | Transcript browser scenarios | `pnpm perf:scenarios` | `perf.yml` | no, report only | ~3 min (quick), ~6 min (full) |
 
 Frontend Bundles runs on pushes and on PRs whose `frontend` path filter
-matches (Detect Changes job); Code Rules runs on every push and PR. The job
+matches (Detect Changes job). Code Rules checks the committed diff on every
+push and PR, before installing dependencies. The job
 times are estimates: most of each is `pnpm install` and, for Frontend Bundles,
 the two `vite build`s and the Playwright system packages.
 
@@ -228,8 +229,8 @@ baseline, so it can be recorded on any machine.
 Chromium. The scenarios cover streaming, find, scroll, edit and git diffs, and
 projection. `.github/workflows/perf.yml` runs it with two profiles:
 
-- **quick:** on PRs that touch transcript or chat paths, and on pushes to
-  main. It uses 1× CPU and a 6k-character stream.
+- **quick** runs on pushes to main that match the transcript performance path
+  filter. It uses 1× CPU and a 6k-character stream.
 - **full:** nightly and on demand. It uses 1× and 4× CPU and the default
   24k-character stream.
 

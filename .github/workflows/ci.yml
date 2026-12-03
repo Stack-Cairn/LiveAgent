@@ -80,6 +80,12 @@ jobs:
 
   gateway-docker:
     name: Gateway Docker Smoke
+    needs: changes
+    # The PR files API lists at most 3,000 paths. Skip only on a complete negative result.
+    if: >-
+      ${{ !cancelled() && (github.event_name != 'pull_request' ||
+      needs.changes.result != 'success' || needs.changes.outputs.docker != 'false' ||
+      github.event.pull_request.changed_files <= 0 || github.event.pull_request.changed_files > 3000) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -217,6 +223,7 @@ jobs:
     permissions:
       pull-requests: read
     outputs:
+      docker: ${{ steps.filter.outputs.docker }}
       rust: ${{ steps.filter.outputs.rust }}
       desktop: ${{ steps.filter.outputs.desktop }}
       frontend: ${{ steps.filter.outputs.frontend }}
@@ -225,6 +232,24 @@ jobs:
         id: filter
         with:
           filters: |
+            # Keep in sync with root Dockerfile COPY sources and image integration.
+            docker:
+              - 'Dockerfile'
+              - '.dockerignore'
+              - 'Dockerfile.dockerignore'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig.base.json'
+              - 'tsconfig.node.base.json'
+              - 'crates/agent-gui/package.json'
+              - 'crates/virtual-core/**'
+              - 'crates/agent-ui/**'
+              - 'crates/agent-gateway/**'
+              - 'Makefile'
+              - 'railway.json'
+              - '.github/workflows/gateway-docker.yml'
+              - '.github/workflows/ci.yml'
             rust:
               - 'crates/agent-gui/src-tauri/**'
               - 'Cargo.toml'
@@ -348,6 +373,19 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Check committed diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git diff --check "${BASE_SHA}...${HEAD_SHA}"
+          else
+            git diff-tree --check --no-commit-id --root -r "${HEAD_SHA}"
+          fi
 
       - uses: actions/setup-node@v6
         with:
@@ -576,21 +614,3 @@ jobs:
           node scripts/check-biome-changed.mjs ui
           node scripts/check-biome-changed.mjs gui
           node scripts/check-biome-changed.mjs webui
-
-  whitespace:
-    name: Diff Hygiene
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Check committed diff
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            git diff --check "${BASE_SHA}...${HEAD_SHA}"
-          else
-            git diff-tree --check --no-commit-id --root -r "${HEAD_SHA}"
-          fi

@@ -52,7 +52,7 @@
 make gateway-docker-smoke
 ```
 
-CI 中的 `Gateway Docker Smoke` job 会执行同等检查：构建镜像、启动容器、访问 `/healthz`。
+`Gateway Docker Smoke` 在 CI 监听的分支收到 push 时运行。PR 更改镜像构建输入或集成配置时也会运行，包括 Docker 忽略文件、Dockerfile 复制的源码和工作区清单、Makefile、Railway 配置，以及 CI 和镜像发布工作流。作业构建镜像、启动容器，并访问 `/healthz`。
 
 ## 用户自部署 Gateway
 
