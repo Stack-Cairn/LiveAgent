@@ -805,6 +805,7 @@ export function GatewayAppView({
   const conversationPaneHostContext: GatewayConversationPaneHostContext = {
     api,
     registry: transcriptStoreRegistry,
+    sidebarConversationsById,
     settings,
     hasModels: modelOptions.length > 0,
     showUsage: isAgentDevExecutionMode,

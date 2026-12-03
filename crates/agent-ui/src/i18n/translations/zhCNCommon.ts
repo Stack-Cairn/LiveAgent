@@ -1122,6 +1122,7 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.toolApproval.approveAll": "全部允许",
   "chat.toolApproval.denyAll": "全部拒绝",
   "chat.toolApproval.body": "是否允许执行此 {tool} 操作？",
+  "chat.toolApproval.source": "来自子会话 · {source}",
   "chat.toolApproval.terminal": "终端",
   "chat.toolApproval.approve": "允许本次",
   "chat.toolApproval.approveSession": "本会话始终允许 {tool}",

@@ -41,16 +41,24 @@ test("the desktop host can mirror K-brain runs to the Gateway", () => {
 for (const executionMode of ["agent", "chat"]) {
   // local: no Gateway paired; remote: a WebUI request; paired: a desktop run with a
   // paired Gateway, mirrored so a WebUI can watch it.
-  for (const mode of ["local", "remote", "paired"]) {
-    const remote = mode === "remote";
-    const mirrors = mode !== "local";
-    for (const workdir of ["/workspace", "C:\\Users\\Tester\\workspace"]) {
+  for (const workdir of ["/workspace", "C:\\Users\\Tester\\workspace"]) {
+    const modes = ["local", "remote", "paired"];
+    if (executionMode === "agent" && workdir === "/workspace") {
+      modes.push("browser", "grants-unavailable");
+    }
+    for (const mode of modes) {
+      const remote = mode === "remote";
+      const mirrors = remote || mode === "paired";
+      const desktop = mode !== "browser";
       test(`shipped useSendChatTurn ${executionMode} ${mode} ${workdir} runs only K-brain`, async () => {
         const ipc = [];
         const forbidden = (name) => () => {
           ipc.push(name);
           throw new Error(`Forbidden: ${name}`);
         };
+        const grantQueries = [];
+        const reference = workdir.startsWith("/") ? "/reference" : "C:\\Users\\Tester\\reference";
+        const project = { id: "p", path: workdir };
         let sent = false;
         const mirrored = [];
         const nativeMirror = [];
@@ -58,10 +66,21 @@ for (const executionMode of ["agent", "chat"]) {
           mocks: {
             react: { useCallback: (callback) => callback },
             [source("lib/host.ts")]: {
-              liveAgentRuntimeCapabilities: () => ({ ...capabilities, gatewayMirror: true }),
+              liveAgentRuntimeCapabilities: () => ({ ...capabilities, gatewayMirror: desktop }),
               isKBrainBackendEnabled: () => true,
-              isKBrainBrowserHost: () => false,
-              isTauriHost: () => true,
+              isKBrainBrowserHost: () => !desktop,
+              isTauriHost: () => desktop,
+            },
+            [source("lib/workspaceRootGrants.ts")]: {
+              listWorkspaceRootGrants: async (requested) => {
+                grantQueries.push(requested);
+                if (mode === "grants-unavailable") throw new Error("grant store unavailable");
+                return [
+                  { id: "r1", alias: "docs", canonicalPath: reference, access: "read", state: "active" },
+                  { id: "r2", alias: "gone", canonicalPath: "/gone", access: "write", state: "missing" },
+                  { id: "r3", alias: "moved", canonicalPath: "/moved", access: "write", state: "changed" },
+                ];
+              },
             },
             "@tauri-apps/api/core": {
               // A mirrored desktop run tells the Gateway it started (and if it was cancelled).
@@ -130,9 +149,11 @@ for (const executionMode of ["agent", "chat"]) {
         };
         const noop = () => {};
         const { useSendChatTurn } = loader.loadModule("src/pages/chat/runtime/useSendChatTurn.ts");
+        const { canonicalRunOptions } = loader.loadModule("src/pages/chat/turns/runKBrainConversationTurn.ts");
+        let wireRoots;
         const { send } = useSendChatTurn({
           settings,
-          workspaceProjects: [{ id: "p", path: workdir }],
+          workspaceProjects: [project],
           setSettings: forbidden("settings mutation"),
           getMcpSettings: forbidden("MCP settings"),
           getToolPolicies: forbidden("tool policies"),
@@ -146,6 +167,7 @@ for (const executionMode of ["agent", "chat"]) {
           chatRuntimeHost: {
             runTurn: async ({ params }) => {
               sent = true;
+              wireRoots = canonicalRunOptions({ ...params, getToolPolicies: () => ({}) }).workspace_roots;
               assert.equal(params.runtime.backend, "kbrain");
               assert.equal(params.conversationCwd, workdir);
               if (remote) assert.equal(params.clientRequestId, "browser-request");
@@ -232,6 +254,13 @@ for (const executionMode of ["agent", "chat"]) {
         if (mirrors) assert(mirrored.some((event) => event.type === "user_message"));
         if (mode === "paired") assert.deepEqual(nativeMirror, ["gateway_chat_mark_local_started"]);
         assert.equal(sent, true);
+        const readsGrants = desktop && executionMode === "agent";
+        assert.deepEqual(grantQueries, readsGrants ? [project] : []);
+        const expectedRoots = [{ path: workdir, access: "write" }];
+        if (readsGrants && mode !== "grants-unavailable") {
+          expectedRoots.push({ path: reference, access: "read" });
+        }
+        assert.deepEqual(wireRoots, expectedRoots);
         assert.deepEqual(ipc, []);
       });
     }

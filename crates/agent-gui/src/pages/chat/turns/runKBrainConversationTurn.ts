@@ -26,6 +26,7 @@ import {
   approvalPreviewFromKBrain,
   approvalPreviewFromToolCall,
   clampApprovalText,
+  TOOL_APPROVAL_PENDING_ARG,
 } from "@liveagent/ui/lib/chat/toolApprovalArgs";
 import { normalizeChildSessionLimit } from "@liveagent/ui/lib/settings/normalizers";
 import { appendMessagesToConversation } from "../../../lib/chat/conversation/conversationState";
@@ -240,7 +241,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
       type: "tool_call",
       id: call.id,
       name: call.name,
-      arguments: buildGatewayToolCallPreviewArguments(call),
+      arguments: buildGatewayToolCallPreviewArguments(call, params.conversationId),
       conversation_id: params.conversationId,
       round: callRounds.get(call.id) ?? round,
     });
@@ -291,7 +292,7 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
       // card closed until K-brain registers the question.
       arguments:
         autoResolvedCallIds.has(call.id) || call.name === ASK_USER_QUESTION_TOOL_NAME
-          ? buildGatewayToolCallPreviewArguments(call)
+          ? buildGatewayToolCallPreviewArguments(call, params.conversationId)
           : withoutApprovalSyntheticArgs(call.arguments),
       conversation_id: params.conversationId,
       round,
@@ -524,21 +525,28 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
           return answers.map(kbrainQuestionAnswerPayload);
         },
         onPermissionRequest: async (request, signal, refusal) => {
-          // Key the approval by its tool call so the Gateway preview overlays the
-          // pending marker and scope on that call for WebUI; re-push the call when
-          // the approval starts and settles. Without a known, free call id the
-          // permission id still works for the desktop bar.
+          // Link the prompt to its tool row when available. A second waiter on that
+          // row, or a permission with no tool call, needs its own Gateway row.
           const call = request.tool_call_id ? calls.get(request.tool_call_id) : undefined;
-          const tiedCall = call && !hasPendingToolApproval(call.id) ? call : undefined;
+          const tiedCall =
+            call && !hasPendingToolApproval(call.id, params.conversationId) ? call : undefined;
+          const approvalCall = tiedCall ?? {
+            id: request.permission_id,
+            name: request.tool,
+            arguments: {},
+          };
           const syncGatewayCall = () => {
-            if (!tiedCall) return;
             gatewayBridgeEvents.queueEvent({
               type: "tool_call",
-              id: tiedCall.id,
-              name: tiedCall.name,
-              arguments: buildGatewayToolCallPreviewArguments(tiedCall),
+              id: approvalCall.id,
+              name: approvalCall.name,
+              arguments: {
+                // An empty argument update preserves the previous WebUI preview.
+                [TOOL_APPROVAL_PENDING_ARG]: false,
+                ...buildGatewayToolCallPreviewArguments(approvalCall, params.conversationId),
+              },
               conversation_id: params.conversationId,
-              round: callRounds.get(tiedCall.id) ?? round,
+              round: callRounds.get(approvalCall.id) ?? round,
             });
           };
           // Backends with permission_rules say which rules "allow and remember" stores;
@@ -546,7 +554,8 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
           // segment. K-brain waits for the answer, so the approval has no deadline.
           const rememberRules = request.suggestion?.rules ?? [];
           const approval = requestToolApproval({
-            toolCallId: tiedCall?.id ?? request.permission_id,
+            toolCallId: approvalCall.id,
+            approvalId: request.permission_id,
             toolName: request.tool,
             summary: [request.command, request.description].filter(Boolean).join("\n\n"),
             conversationId: params.conversationId,

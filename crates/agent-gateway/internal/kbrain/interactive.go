@@ -22,6 +22,7 @@ import (
 // its own arguments could otherwise fake an approval card, so they are dropped
 // from every model tool call before it is forwarded.
 const (
+	argApprovalID          = "__toolApprovalId"
 	argApprovalPending     = "__toolApprovalPending"
 	argApprovalSummary     = "__toolApprovalSummary"
 	argApprovalAllowAlways = "__toolApprovalAllowSession"
@@ -62,11 +63,15 @@ var syntheticArgPrefixes = []string{"__toolApproval", "__toolPermission", "__ask
 // model tool calls seen so far (to redraw a card with or without its pending
 // marker) and the permissions, questions and MCP forms still waiting for an answer.
 type interactiveState struct {
-	mu           sync.Mutex
-	calls        map[string]*recordedCall
-	pending      map[string]*pendingInteraction
-	autoResolved map[string]map[string]any
-	elicitations map[string]*callElicitations
+	// Serialize card updates from the run stream and HTTP answer goroutines through emission.
+	permissionEvents sync.Mutex
+	mu               sync.Mutex
+	calls            map[string]*recordedCall
+	pending          map[string]*pendingInteraction
+	autoResolved     map[string]map[string]any
+	elicitations     map[string]*callElicitations
+	// Seen permission IDs live until run cleanup, including after an HTTP or SSE settlement.
+	seenPermissions map[string]string
 }
 
 type recordedCall struct {
@@ -91,10 +96,11 @@ type pendingInteraction struct {
 
 func newInteractiveState() *interactiveState {
 	return &interactiveState{
-		calls:        map[string]*recordedCall{},
-		pending:      map[string]*pendingInteraction{},
-		autoResolved: map[string]map[string]any{},
-		elicitations: map[string]*callElicitations{},
+		calls:           map[string]*recordedCall{},
+		pending:         map[string]*pendingInteraction{},
+		autoResolved:    map[string]map[string]any{},
+		elicitations:    map[string]*callElicitations{},
+		seenPermissions: map[string]string{},
 	}
 }
 
@@ -213,6 +219,8 @@ func (r *Relay) relayRunEvent(ctx context.Context, event Event, conversationID s
 		if strings.TrimSpace(request.PermissionID) == "" {
 			return nil, errors.New("permission request has no identity")
 		}
+		s.permissionEvents.Lock()
+		defer s.permissionEvents.Unlock()
 		for _, chat := range s.requestPermission(conversationID, sessionID, event.RunID, request, emit) {
 			emit(chat)
 		}
@@ -224,7 +232,9 @@ func (r *Relay) relayRunEvent(ctx context.Context, event Event, conversationID s
 			Reason       string `json:"reason"`
 		}
 		_ = json.Unmarshal(payload, &resolved)
-		for _, chat := range s.resolvePermission(conversationID, resolved.PermissionID, resolved.Decision, resolved.Reason) {
+		s.permissionEvents.Lock()
+		defer s.permissionEvents.Unlock()
+		for _, chat := range s.resolvePermission(conversationID, event.RunID, resolved.PermissionID, resolved.Decision, resolved.Reason) {
 			emit(chat)
 		}
 		return nil, nil
@@ -297,6 +307,8 @@ func (r *Relay) relayRunEvent(ctx context.Context, event Event, conversationID s
 		}
 		return nil, nil
 	case "run.completed", "run.failed", "run.cancelled":
+		s.permissionEvents.Lock()
+		defer s.permissionEvents.Unlock()
 		for _, chat := range s.finishRun(conversationID, event.RunID) {
 			emit(chat)
 		}
@@ -439,6 +451,11 @@ func (s *interactiveState) callEventLocked(conversationID, toolCallID string) *v
 func (s *interactiveState) requestPermission(conversationID, sessionID, runID string, request permissionRequest, emit func(*v2.ChatEvent)) []*v2.ChatEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	identity := interactionKey(conversationID, request.PermissionID)
+	if seenRun, ok := s.seenPermissions[identity]; ok && seenRun == runID {
+		return nil
+	}
+	s.seenPermissions[identity] = runID
 	toolCallID := strings.TrimSpace(request.ToolCallID)
 	key := interactionKey(conversationID, toolCallID)
 	synthetic := toolCallID == "" || s.calls[key] == nil || s.pending[key] != nil
@@ -469,6 +486,7 @@ func (s *interactiveState) requestPermission(conversationID, sessionID, runID st
 		summary = request.Tool
 	}
 	overlay := map[string]any{
+		argApprovalID:          request.PermissionID,
 		argApprovalPending:     true,
 		argApprovalSummary:     clampText(summary, approvalTextMax),
 		argApprovalAllowAlways: allowAlways,
@@ -505,22 +523,35 @@ func (s *interactiveState) requestPermission(conversationID, sessionID, runID st
 	return []*v2.ChatEvent{s.callEventLocked(conversationID, toolCallID), statusEvent(conversationID, "Waiting for permission…", false)}
 }
 
-func (s *interactiveState) resolvePermission(conversationID, permissionID, decision, reason string) []*v2.ChatEvent {
+func (s *interactiveState) resolvePermission(conversationID, runID, permissionID, decision, reason string) []*v2.ChatEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for key, pending := range s.pending {
-		if pending.kind != "permission" || pending.conversationID != conversationID || pending.requestID != permissionID {
+		if pending.kind != "permission" || pending.conversationID != conversationID || pending.runID != runID || pending.requestID != permissionID {
 			continue
 		}
 		delete(s.pending, key)
+		if call := s.calls[key]; call != nil && len(call.arguments) == 0 {
+			// An empty tool argument update is ignored by the transcript reducer.
+			call.arguments[argApprovalPending] = false
+		}
 		out := []*v2.ChatEvent{s.callEventLocked(conversationID, pending.toolCallID)}
 		if pending.synthetic {
 			out = append(out, syntheticPermissionResult(conversationID, pending.toolCallID, s.calls[key].name, decision, reason))
 			delete(s.calls, key)
 		}
-		return append(out, statusEvent(conversationID, "", false))
+		for _, other := range s.pending {
+			if other.kind == "permission" && other.conversationID == conversationID && other.runID == runID {
+				return out
+			}
+		}
+		status := ""
+		if !pending.synthetic && decision == "reject" && reason != "" {
+			status = clampText(reason, approvalTextMax)
+		}
+		return append(out, statusEvent(conversationID, status, false))
 	}
-	return []*v2.ChatEvent{statusEvent(conversationID, "", false)}
+	return nil
 }
 
 func (s *interactiveState) markAutoResolved(conversationID, toolCallID string, marker map[string]any) *v2.ChatEvent {
@@ -588,6 +619,11 @@ func (s *interactiveState) finishRun(conversationID, runID string) []*v2.ChatEve
 			continue
 		}
 		delete(s.pending, key)
+		if pending.kind == "permission" {
+			if call := s.calls[key]; call != nil && len(call.arguments) == 0 {
+				call.arguments[argApprovalPending] = false
+			}
+		}
 		if pending.kind == "question" {
 			if call := s.calls[interactionKey(conversationID, pending.toolCallID)]; call != nil {
 				call.arguments[argQuestionPending] = false
@@ -615,6 +651,11 @@ func (s *interactiveState) finishRun(conversationID, runID string) []*v2.ChatEve
 	for key, call := range s.calls {
 		if strings.HasPrefix(key, prefix) && call.runID == runID {
 			delete(s.calls, key)
+		}
+	}
+	for key, seenRun := range s.seenPermissions {
+		if seenRun == runID && strings.HasPrefix(key, prefix) {
+			delete(s.seenPermissions, key)
 		}
 	}
 	for key := range s.autoResolved {
@@ -665,7 +706,7 @@ func (s *interactiveState) refuse(p *pendingInteraction, notice string) *v2.Chat
 	defer s.mu.Unlock()
 	key := interactionKey(p.conversationID, p.toolCallID)
 	current := s.pending[key]
-	if current == nil || current.requestID != p.requestID {
+	if current == nil || current.runID != p.runID || current.requestID != p.requestID {
 		return nil
 	}
 	current.overlay[argApprovalNotice] = clampText(notice, approvalTextMax)
@@ -673,22 +714,26 @@ func (s *interactiveState) refuse(p *pendingInteraction, notice string) *v2.Chat
 }
 
 // AnswerToolApproval forwards a WebUI approval decision to K-brain. requestJSON
-// is {"decision":"approve"|"approve_session"|"deny","scope"?,"reason"?}.
+// is {"decision":"approve"|"approve_session"|"deny","scope"?,"reason"?,"approvalId"?}.
 func (r *Relay) answerToolApproval(ctx context.Context, conversationID, toolCallID, requestJSON string) QueueResponse {
 	pending := r.interactive.lookup(conversationID, toolCallID, "permission")
 	if pending == nil {
 		return queueError("not_found", "This approval is no longer pending.")
 	}
 	var answer struct {
-		Decision string `json:"decision"`
-		Scope    string `json:"scope"`
-		Reason   string `json:"reason"`
+		ApprovalID string `json:"approvalId"`
+		Decision   string `json:"decision"`
+		Scope      string `json:"scope"`
+		Reason     string `json:"reason"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(requestJSON)), &answer); err != nil {
 		// Older WebUI builds send the bare decision string.
 		if json.Unmarshal([]byte(requestJSON), &answer.Decision) != nil {
 			return queueError("invalid_request", "approval decision is invalid")
 		}
+	}
+	if answer.ApprovalID != "" && answer.ApprovalID != pending.requestID {
+		return queueError("not_found", "This approval is no longer pending.")
 	}
 	decision, scope, reason := "", "", ""
 	switch answer.Decision {
@@ -709,14 +754,22 @@ func (r *Relay) answerToolApproval(ctx context.Context, conversationID, toolCall
 	default:
 		return queueError("invalid_request", "approval decision is invalid")
 	}
-	status, message, err := r.client.resolvePermission(ctx, pending.sessionID, pending.requestID, pending.runID, decision, scope, reason)
+	status, message, errorCode, err := r.client.resolvePermission(ctx, pending.sessionID, pending.requestID, pending.runID, decision, scope, reason)
+	r.interactive.permissionEvents.Lock()
+	defer r.interactive.permissionEvents.Unlock()
 	switch {
 	case err != nil:
 		return queueError("kbrain_error", err.Error())
 	case status == http.StatusNotFound:
-		// Already settled (a session grant or another client answered it).
-		r.interactive.drop(pending)
-		return QueueResponse{Accepted: true}
+		// K-brain removes the waiter while another client saves a rule and can
+		// restore it on failure. Only the stream can settle this card here.
+		return queueError("not_found", message)
+	case status == http.StatusForbidden && errorCode == "permission_denied_by_rule":
+		// The resolved SSE and this answer can arrive in either order. Close only this waiter.
+		for _, chat := range r.interactive.resolvePermission(conversationID, pending.runID, pending.requestID, "reject", message) {
+			pending.emit(chat)
+		}
+		return queueError("rejected", message)
 	case status == http.StatusBadRequest:
 		if chat := r.interactive.refuse(pending, message); chat != nil && pending.emit != nil {
 			pending.emit(chat)
@@ -783,7 +836,7 @@ func (r *Relay) answerQuestion(ctx context.Context, conversationID, toolCallID, 
 		}
 		out = append(out, item)
 	}
-	status, message, err := r.client.postInteraction(ctx, "/v1/sessions/"+url.PathEscape(pending.sessionID)+"/questions/"+url.PathEscape(pending.requestID), map[string]any{
+	status, message, _, err := r.client.postInteraction(ctx, "/v1/sessions/"+url.PathEscape(pending.sessionID)+"/questions/"+url.PathEscape(pending.requestID), map[string]any{
 		"conversation_id": pending.sessionID, "question_id": pending.requestID, "run_id": pending.runID, "answers": out,
 	})
 	switch {
@@ -798,7 +851,7 @@ func (r *Relay) answerQuestion(ctx context.Context, conversationID, toolCallID, 
 	return QueueResponse{Accepted: true}
 }
 
-func (c *Client) resolvePermission(ctx context.Context, sessionID, permissionID, runID, decision, scope, reason string) (int, string, error) {
+func (c *Client) resolvePermission(ctx context.Context, sessionID, permissionID, runID, decision, scope, reason string) (int, string, string, error) {
 	body := map[string]any{"permission_id": permissionID, "decision": decision}
 	if scope != "" {
 		body["scope"] = scope
@@ -812,31 +865,31 @@ func (c *Client) resolvePermission(ctx context.Context, sessionID, permissionID,
 }
 
 func (c *Client) resolveClientTool(ctx context.Context, sessionID, callID, runID, text string) error {
-	_, _, err := c.postInteraction(ctx, "/v1/sessions/"+url.PathEscape(sessionID)+"/client-tools/"+url.PathEscape(callID), map[string]any{
+	_, _, _, err := c.postInteraction(ctx, "/v1/sessions/"+url.PathEscape(sessionID)+"/client-tools/"+url.PathEscape(callID), map[string]any{
 		"conversation_id": sessionID, "run_id": runID, "text": text, "is_error": true,
 	})
 	return err
 }
 
-// postInteraction posts an answer and returns K-brain's status with its error
-// text, so callers can tell a settled request (404) from a refused one (400).
-func (c *Client) postInteraction(ctx context.Context, path string, input any) (int, string, error) {
+// postInteraction returns the HTTP status, error message and machine-readable error code.
+func (c *Client) postInteraction(ctx context.Context, path string, input any) (int, string, string, error) {
 	resp, err := c.request(ctx, http.MethodPost, path, input, nil)
 	if err != nil {
-		return 0, "", err
+		return 0, "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return resp.StatusCode, "", nil
+		return resp.StatusCode, "", "", nil
 	}
 	var failure struct {
-		Error string `json:"error"`
+		Error     string `json:"error"`
+		ErrorCode string `json:"errorCode"`
 	}
 	message := resp.Status
 	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&failure) == nil && strings.TrimSpace(failure.Error) != "" {
 		message = strings.TrimSpace(failure.Error)
 	}
-	return resp.StatusCode, message, nil
+	return resp.StatusCode, message, failure.ErrorCode, nil
 }
 
 func subagentEvents(conversationID string, payload json.RawMessage) []*v2.ChatEvent {

@@ -9,6 +9,8 @@ import { deriveFileToolPreview, readStreamPreviewMeta } from "./toolPreview";
 // 影响本地工具执行(执行用真实 arguments,非网关预览副本)。
 // 本文件是两端共用的参数协议真源。
 
+/** K-brain waiter identity, carried separately from its optional tool call. */
+export const TOOL_APPROVAL_ID_ARG = "__toolApprovalId";
 /** 工具调用正等待用户审批(真时 WebUI 渲染审批卡片)。 */
 export const TOOL_APPROVAL_PENDING_ARG = "__toolApprovalPending";
 /** 权威审批截止时间戳(毫秒);WebUI 倒计时与桌面计时同源。 */
@@ -97,6 +99,7 @@ export const TOOL_APPROVAL_START_SESSION_ARG = "__toolApprovalStartSession";
 /** 只能由桌面端写的审批与权限合成参数;模型参数里的同名键在同步前丢掉。 */
 export const TOOL_APPROVAL_SYNTHETIC_ARG_KEYS: readonly string[] = [
   TOOL_APPROVAL_PENDING_ARG,
+  TOOL_APPROVAL_ID_ARG,
   TOOL_APPROVAL_DEADLINE_ARG,
   TOOL_APPROVAL_SUMMARY_ARG,
   TOOL_APPROVAL_ALLOW_SESSION_ARG,
@@ -259,7 +262,11 @@ export type ToolApprovalDecision = "approve" | "deny" | "approve_session";
 export type ToolApprovalRememberScope = "session" | "project" | "user";
 
 /** 决定之外的附带信息:approve_session 的作用域、deny 交给模型的说明。 */
-export type ToolApprovalAnswerOptions = { scope?: ToolApprovalRememberScope; reason?: string };
+export type ToolApprovalAnswerOptions = {
+  approvalId?: string;
+  scope?: ToolApprovalRememberScope;
+  reason?: string;
+};
 
 /** 拒绝说明的长度上限,与审批摘要的 2000 字上限一致。 */
 export const TOOL_APPROVAL_REASON_MAX_CHARS = 2000;
@@ -335,7 +342,12 @@ export function buildToolApprovalRequestJson(
   const scope =
     decision === "approve_session" ? normalizeToolApprovalScope(options?.scope) : undefined;
   const reason = decision === "deny" ? normalizeToolApprovalReason(options?.reason) : undefined;
-  return JSON.stringify({ decision, ...(scope ? { scope } : {}), ...(reason ? { reason } : {}) });
+  return JSON.stringify({
+    decision,
+    ...(options?.approvalId ? { approvalId: options.approvalId } : {}),
+    ...(scope ? { scope } : {}),
+    ...(reason ? { reason } : {}),
+  });
 }
 
 /** 桌面端解析 request_json;旧 WebUI 只发 {decision}。决定非法时返回 null。 */
@@ -353,7 +365,14 @@ export function parseToolApprovalRequestJson(
   if (decision !== "approve" && decision !== "deny" && decision !== "approve_session") return null;
   const scope = normalizeToolApprovalScope(record?.scope);
   const reason = normalizeToolApprovalReason(record?.reason);
-  return { decision, ...(scope ? { scope } : {}), ...(reason ? { reason } : {}) };
+  const approvalId = record?.approvalId;
+  if (approvalId !== undefined && (typeof approvalId !== "string" || !approvalId.trim())) return null;
+  return {
+    decision,
+    ...(typeof approvalId === "string" ? { approvalId } : {}),
+    ...(scope ? { scope } : {}),
+    ...(reason ? { reason } : {}),
+  };
 }
 
 export type ToolPermissionAutoResolved = {
@@ -396,6 +415,7 @@ export function readToolApprovalDeadlineAt(args: unknown): number | null {
 
 /** 远端审批栏的一项;与桌面审批栏 PendingApprovalItem 同形。 */
 export type RemoteToolApprovalItem = {
+  approvalId?: string;
   toolCallId: string;
   toolName: string;
   summary?: string;
@@ -422,8 +442,10 @@ export function pendingToolApprovalFromToolCall(toolCall: {
   if (!readToolApprovalPending(args)) return null;
   const record = args as Record<string, unknown>;
   const scope = record[TOOL_APPROVAL_SESSION_SCOPE_ARG];
+  const approvalId = record[TOOL_APPROVAL_ID_ARG];
   return {
     toolCallId: toolCall.id,
+    ...(typeof approvalId === "string" && approvalId ? { approvalId } : {}),
     toolName: toolCall.name,
     summary: readToolApprovalSummary(args),
     deadlineAt: readToolApprovalDeadlineAt(args) ?? undefined,

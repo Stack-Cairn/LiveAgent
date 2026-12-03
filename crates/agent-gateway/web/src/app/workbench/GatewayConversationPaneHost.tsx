@@ -20,7 +20,6 @@ import type {
   MentionComposerHandle,
 } from "@liveagent/ui/components/chat/MentionComposer";
 import { TaskProgressBar } from "@liveagent/ui/components/chat/TaskProgressBar";
-import { ToolApprovalBar } from "@liveagent/ui/components/chat/ToolApprovalBar";
 import { ChevronDown, Loader2 } from "@liveagent/ui/components/IconSet";
 import { ScrollArea } from "@liveagent/ui/components/ui/scroll-area";
 import { useLocale } from "@liveagent/ui/i18n/index";
@@ -37,10 +36,6 @@ import type {
 } from "@liveagent/ui/lib/chat/mentionReferences";
 import { selectLatestTaskProgress } from "@liveagent/ui/lib/chat/taskProgress";
 import {
-  pendingToolApprovalFromToolCall,
-  type RemoteToolApprovalItem,
-} from "@liveagent/ui/lib/chat/toolApprovalArgs";
-import {
   mergePendingUploadedFiles,
   type PendingUploadedFile,
 } from "@liveagent/ui/lib/chat/uploadedFiles";
@@ -48,6 +43,7 @@ import { useScrollFollow } from "@liveagent/ui/lib/chat-scroll/useScrollFollow";
 import { useThinkingLiveVersion } from "@liveagent/ui/lib/models/useThinkingLive";
 import { useWebSearchFallbackVersion } from "@liveagent/ui/lib/providers/useWebSearchFallbackState";
 import { cn } from "@liveagent/ui/lib/shared/utils";
+import type { SidebarConversation } from "@liveagent/ui/lib/sidebar/types";
 import { toTrajectoryMessages } from "@liveagent/ui/lib/trajectory/transcriptMessages";
 import {
   ChatComposerBar,
@@ -72,8 +68,8 @@ import type { createGatewayTrajectoryHost } from "@/agent-ui-adapters/trajectory
 import { GatewayTranscript } from "@/components/GatewayTranscript";
 import { executeClarifyPromptTurn } from "@/lib/chat/clarifyPromptTurn";
 import { trimLeadingHeadlessEntries } from "@/lib/chat/historyWindow";
+import { retainTranscriptStream } from "@/lib/chat/stream/retainTranscriptStream";
 import type { TranscriptStoreRegistry } from "@/lib/chat/stream/useConversationChat";
-import { submitToolApprovalDecision } from "@/lib/chat/toolApprovalBridge";
 import type { GatewayWebSocketClient } from "@/lib/gatewaySocket";
 import { parseHistoryMessagesJsonAsync } from "@/lib/historyParser";
 import { toModelValue } from "@/lib/providers/llm";
@@ -103,6 +99,7 @@ import {
   HISTORY_DETAIL_LOAD_EARLIER_PAGE_MESSAGES,
 } from "../constants";
 import { isLocalDraftConversationId } from "../gatewayLocalDraft";
+import { useGatewayFamilyApprovals } from "../hooks/useGatewayFamilyApprovals";
 import { TrajectoryView } from "../lazySurfaces";
 import type { SendChatFn } from "../types";
 import { restoreUnsentComposerDraft } from "../unsentComposerDraft";
@@ -122,6 +119,7 @@ type ChatQueueSnapshotLike = Parameters<
 export type GatewayConversationPaneHostContext = {
   api: GatewayWebSocketClient;
   registry: TranscriptStoreRegistry;
+  sidebarConversationsById: ReadonlyMap<string, SidebarConversation>;
   settings: AppSettings;
   hasModels: boolean;
   showUsage: boolean;
@@ -296,14 +294,10 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
   const store = registry.get(conversationId);
 
   // ---- 数据层:独立流订阅 + 一次性尾窗水合 --------------------------------
-  // Primary 的流由页面级 useConversationChat 占用同一 store;背景 Pane 自己订
-  // 阅。isPrimary 翻转时 effect 重跑,保证「后订阅替换先订阅」后背景能把流接回。
+  // Primary 的流由页面级 useConversationChat 持有，背景 Pane 与祖先面板复用该会话的流。
   useEffect(() => {
     if (isDraft || isPrimary) return;
-    return api.subscribeConversationStream(conversationId, {
-      onSync: (result) => store.applySync(result),
-      onEvent: (event) => store.applyEvent(event),
-    });
+    return retainTranscriptStream(api, conversationId, store);
   }, [api, conversationId, isDraft, isPrimary, store]);
 
   const [hydrated, setHydrated] = useState(isDraft);
@@ -794,37 +788,13 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
     () => selectLatestTaskProgress(transcript.rows),
     [transcript.rows],
   );
-  const pendingToolApprovals = useMemo(() => {
-    const result: RemoteToolApprovalItem[] = [];
-    for (const row of transcript.rows) {
-      if (row.kind !== "assistant") continue;
-      for (const round of row.rounds) {
-        for (const block of round.blocks) {
-          if (block.kind !== "tool") continue;
-          const { toolCall, toolResult } = block.item;
-          const pending = toolResult ? null : pendingToolApprovalFromToolCall(toolCall);
-          if (pending) result.push(pending);
-        }
-      }
-    }
-    return result;
-  }, [transcript.rows]);
-  // 审批决定显式携带本 Pane 的会话 id,绝不落到聚焦会话上。
-  const approvalBar =
-    pendingToolApprovals.length > 0 ? (
-      <ToolApprovalBar
-        pending={pendingToolApprovals}
-        workdir={workdir}
-        onDecide={(toolCallId, decision, options) =>
-          submitToolApprovalDecision(toolCallId, decision, conversationId, options)
-        }
-        onDecideAll={async (decision) => {
-          for (const item of pendingToolApprovals) {
-            await submitToolApprovalDecision(item.toolCallId, decision, conversationId);
-          }
-        }}
-      />
-    ) : null;
+  const { approvalBar } = useGatewayFamilyApprovals(
+    usePrimary ? "" : conversationId,
+    workdir,
+    context.sidebarConversationsById,
+    registry,
+    api,
+  );
 
   if (!hydrated && !isPrimary && rowCount === 0) {
     return (

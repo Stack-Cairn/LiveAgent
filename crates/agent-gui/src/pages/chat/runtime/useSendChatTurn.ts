@@ -55,6 +55,7 @@ import {
 import { skillMentionInjection } from "../../../lib/chat/skills/mentionInjection";
 import { createStreamDebugLogger } from "../../../lib/debug/agentDebug";
 import { isTauriHost, liveAgentRuntimeCapabilities } from "../../../lib/host";
+import { childConversationRelation } from "../../../lib/kbrain/childSessionRelations";
 import { showGoalProgress } from "../../../lib/kbrain/goalNotice";
 import { workspaceMcpServerIds } from "../../../lib/kbrain/mcp";
 import { kBrainSidebarSync } from "../../../lib/kbrain/sidebarSync";
@@ -387,7 +388,8 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       (project) => workspaceProjectPathKey(project.path) === effectiveProjectPathKey,
     );
     let additionalRoots: AdditionalProjectRoot[] = [];
-    if (capabilities.frontendContext && effectiveIsAgentMode && effectiveProject) {
+    // Desktop owns the project grants even when K-brain executes the file tools.
+    if (isTauriHost() && effectiveIsAgentMode && effectiveProject) {
       try {
         additionalRoots = (await listWorkspaceRootGrants(effectiveProject))
           .filter((grant) => grant.state === "active")
@@ -691,6 +693,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       const pendingItem = createPendingHistoryItem({
         conversationId,
         title: pendingConversationTitle,
+        parentId: childConversationRelation(conversationId)?.parentId,
         providerId,
         model,
         sessionId,
@@ -744,6 +747,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     function freezeGatewayFinalProjection(state: ConversationViewState, contentComplete = true) {
       const entries = buildGatewayFinalProjectionEntries({
+        conversationId,
         state,
         userMessage: pendingUserMessage,
         runId: gatewayBridgeRequestId,
@@ -763,6 +767,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     function freezeGatewayLiveProjection() {
       const entries = buildGatewayRuntimeSnapshotEntries({
+        conversationId,
         userMessage: pendingUserMessage,
         liveTranscript: transcriptStore.getSnapshot(),
       });

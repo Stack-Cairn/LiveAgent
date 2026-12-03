@@ -3,6 +3,7 @@ import type { GatewayWebSocketClientLike } from "@/lib/gatewaySocket";
 import type { TranscriptSnapshot, TranscriptStore } from "../transcript/transcriptStore";
 import { createTranscriptStore } from "../transcript/transcriptStore";
 import type { ActivityStore } from "./activityStore";
+import { retainTranscriptStream } from "./retainTranscriptStream";
 import type { ConversationStreamEvent, ConversationSubscribeResult } from "./streamTypes";
 
 // Registry of transcript stores, one per conversation. Stores persist across
@@ -129,13 +130,11 @@ export function useConversationChat(params: {
     if (!api || !conversationId || !store || isLocalDraft(conversationId)) {
       return;
     }
-    const cleanup = api.subscribeConversationStream(conversationId, {
+    const cleanup = retainTranscriptStream(api, conversationId, store, {
       onSync: (result) => {
-        store.applySync(result);
         onStreamSyncRef.current?.(conversationId, result);
       },
       onEvent: (event) => {
-        store.applyEvent(event);
         onStreamEventRef.current?.(conversationId, event);
       },
     });

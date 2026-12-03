@@ -356,6 +356,7 @@ export function useGatewayRunMirrorCoordinator() {
         }
         flushRun(run);
         const entries = buildGatewayRuntimeSnapshotEntries({
+          conversationId: run.conversationId,
           userMessage: run.userMessage,
           liveTranscript: run.transcriptStore.getSnapshot(),
         });

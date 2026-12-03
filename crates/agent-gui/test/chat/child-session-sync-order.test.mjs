@@ -93,9 +93,15 @@ test("a child delivered before its unaliased parent in one change batch keeps it
     workdirs,
   });
 
+  const delayed = session("kb-leaf", { parent_session_id: "kb-middle", origin: "model" });
+  fixture.configuration.onChanges({ epoch: "e", revision: "3", changes: [upsert(delayed, "3")], workdirs });
+  const middle = session("kb-middle", { parent_session_id: "kb-parent", origin: "model" });
+  fixture.configuration.onChanges({ epoch: "e", revision: "4", changes: [upsert(middle, "4")], workdirs });
   const parentId = fixture.mapping.getKBrainConversationId("kb-parent");
   assert.ok(parentId, "the parent got a local alias");
   const listed = fixture.sync.list(1, 50, { kind: "all" }).items;
+  assert.equal(listed.find((row) => row.sessionId === "kb-leaf").parentId, fixture.mapping.getKBrainConversationId("kb-middle"));
+  assert.equal(listed.find((row) => row.sessionId === "kb-middle").parentId, parentId);
   const childRow = listed.find((item) => item.sessionId === "kb-child");
   assert.ok(childRow, "the child is listed");
   assert.equal(childRow.depth, 1);

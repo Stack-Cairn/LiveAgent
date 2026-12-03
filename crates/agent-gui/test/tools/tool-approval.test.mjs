@@ -165,3 +165,39 @@ test("订阅版本号在挂起出现/落定时变化", async () => {
   assert.ok(notified >= 2);
   unsubscribe();
 });
+
+test("ancestor approvals retain request identity across a reconnect and a cancelled sibling", async () => {
+  const { getPendingToolApprovalsSnapshot: snapshot, setApprovalConversations: sync } = approval;
+  const rows = [{ id: "root" }, { id: "middle", parentId: "root" },
+    { id: "leaf", parentId: "middle", title: "Review", cwd: "/child" },
+    { id: "sibling", parentId: "root" }];
+  const register = (conversationId) => requestToolApproval({ conversationId,
+    toolCallId: "reused-call", approvalId: "reused-permission", toolName: "Bash", timeoutMs: null });
+  const leaf = register("leaf");
+  const sibling = register("sibling");
+  try {
+    assert.deepEqual(snapshot("root"), []);
+    sync(rows);
+    const [first, second] = snapshot("root");
+    assert.deepEqual([first.sourceConversationId, second.sourceConversationId], ["leaf", "sibling"]);
+    assert.deepEqual([first.sourceConversationTitle, first.sourceWorkdir], ["Review", "/child"]);
+    assert.equal(snapshot("middle").length, 1);
+    assert.equal(answerToolApproval(first.toolCallId, "approve").ok, false);
+    assert.equal(answerToolApproval(first.toolCallId, "approve", { conversationId: "root", approvalId: first.approvalId }).ok, false);
+    sync([]);
+    assert.equal(snapshot("root").length, 0);
+    sync(rows);
+    cancelPendingToolApprovalsForConversation("sibling");
+    assert.deepEqual(await sibling, { kind: "cancelled" });
+    assert.equal(snapshot("root").length, 1);
+    assert.equal(answerToolApproval(first.toolCallId, "deny", { conversationId: "leaf", approvalId: "stale" }).ok, false);
+    assert.equal(answerToolApproval(first.toolCallId, "deny", { conversationId: "leaf", approvalId: first.approvalId }).ok, true);
+    assert.deepEqual(await leaf, { kind: "decided", decision: "deny" });
+    assert.deepEqual(snapshot("root"), []);
+  } finally {
+    cancelPendingToolApprovalsForConversation("leaf");
+    cancelPendingToolApprovalsForConversation("sibling");
+    sync([]);
+  }
+});
+

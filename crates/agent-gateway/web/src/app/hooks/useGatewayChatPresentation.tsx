@@ -1,12 +1,7 @@
 import type { ApplicationViewId } from "@liveagent/ui/application/ApplicationView";
-import { ToolApprovalBar } from "@liveagent/ui/components/chat/ToolApprovalBar";
 import { t as translate } from "@liveagent/ui/i18n/index";
 import { deriveContextUsageTokens } from "@liveagent/ui/lib/chat/contextUsage";
 import { selectLatestTaskProgress } from "@liveagent/ui/lib/chat/taskProgress";
-import {
-  pendingToolApprovalFromToolCall,
-  type RemoteToolApprovalItem,
-} from "@liveagent/ui/lib/chat/toolApprovalArgs";
 import { buildFloorEntries } from "@liveagent/ui/lib/chat-floor-nav/floorModel";
 import { createUuid } from "@liveagent/ui/lib/shared/id";
 import type { SidebarConversation } from "@liveagent/ui/lib/sidebar/types";
@@ -15,7 +10,6 @@ import type { DragEvent, MutableRefObject } from "react";
 import { useCallback, useEffect, useMemo } from "react";
 import { isChatRuntimeProtocolIncompatible } from "@/lib/chat/runtimeCompatibility";
 import type { TranscriptStoreRegistry } from "@/lib/chat/stream/useConversationChat";
-import { submitToolApprovalDecision } from "@/lib/chat/toolApprovalBridge";
 import type { TranscriptSnapshot } from "@/lib/chat/transcript/transcriptStore";
 import { resolveConversationBrowserTitle } from "@/lib/chatUi";
 import type { GatewayWebSocketClient } from "@/lib/gatewaySocket";
@@ -36,6 +30,7 @@ import {
 import { formatTranslation } from "../historyUtils";
 import { shouldDisableGatewaySidebarSections } from "../sidebar/gatewaySidebarAvailability";
 import type { ManualCompactPendingRequest } from "./useGatewayConversationRuntime";
+import { useGatewayFamilyApprovals } from "./useGatewayFamilyApprovals";
 
 type UseGatewayChatPresentationOptions = {
   activeView: ApplicationViewId;
@@ -179,43 +174,13 @@ export function useGatewayChatPresentation({
       },
     };
   }, [displayedConversationId, transcriptStoreRegistry]);
-  const pendingToolApprovals = useMemo(() => {
-    const result: RemoteToolApprovalItem[] = [];
-    for (const row of transcriptRows) {
-      if (row.kind !== "assistant") continue;
-      for (const round of row.rounds) {
-        for (const block of round.blocks) {
-          if (block.kind !== "tool") continue;
-          const { toolCall, toolResult } = block.item;
-          const pending = toolResult ? null : pendingToolApprovalFromToolCall(toolCall);
-          if (pending) result.push(pending);
-        }
-      }
-    }
-    return result;
-  }, [transcriptRows]);
-  const approvalConversationIds = useMemo<ReadonlySet<string>>(
-    () =>
-      pendingToolApprovals.length > 0 && displayedConversationId
-        ? new Set([displayedConversationId])
-        : new Set(),
-    [displayedConversationId, pendingToolApprovals.length],
+  const { approvalBar, approvalConversationIds } = useGatewayFamilyApprovals(
+    displayedConversationId,
+    displayedConversationWorkdir,
+    sidebarConversationsById,
+    transcriptStoreRegistry,
+    api,
   );
-  const approvalBar =
-    pendingToolApprovals.length > 0 ? (
-      <ToolApprovalBar
-        pending={pendingToolApprovals}
-        workdir={displayedConversationWorkdir}
-        onDecide={(toolCallId, decision, options) =>
-          submitToolApprovalDecision(toolCallId, decision, undefined, options)
-        }
-        onDecideAll={async (decision) => {
-          for (const item of pendingToolApprovals) {
-            await submitToolApprovalDecision(item.toolCallId, decision);
-          }
-        }}
-      />
-    ) : null;
   const transcriptFloors = useMemo(() => buildFloorEntries(transcriptRows), [transcriptRows]);
   const displayedTranscriptRowCount = transcriptRows.length;
   const transcriptHistoryLoading = historyDetailLoading && displayedTranscriptRowCount === 0;
