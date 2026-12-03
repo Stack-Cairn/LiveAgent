@@ -75,7 +75,8 @@ function mountBar(pending) {
 }
 
 test("a StartSession suggestion shows its own card with the three answers in order", async () => {
-  const bar = mountBar([{ toolCallId: "call-1", toolName: "StartSession", detail }]);
+  const item = { toolCallId: "call-1", toolName: "StartSession", detail, sourceConversationId: "child", sourceConversationTitle: "Review", approvalId: "permission" };
+  const bar = mountBar([item]);
   try {
     const card = bar.container.querySelector('[data-testid="start-session-approval"]');
     assert.ok(card, "the suggestion card replaces the generic approval bar");
@@ -92,9 +93,9 @@ test("a StartSession suggestion shows its own card with the three answers in ord
     await act(async () => bar.action("doHere").click());
     await act(async () => bar.action("decline").click());
     assert.deepEqual(bar.decisions, [
-      ["call-1", "approve", undefined],
-      ["call-1", "deny", { reason: "do_here" }],
-      ["call-1", "deny", undefined],
+      ["call-1", "approve", undefined, item],
+      ["call-1", "deny", { reason: "do_here" }, item],
+      ["call-1", "deny", undefined, item],
     ]);
   } finally {
     await bar.cleanup();

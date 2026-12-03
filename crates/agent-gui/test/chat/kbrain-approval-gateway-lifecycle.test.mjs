@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
+import { createWebModuleLoader } from "../../../agent-gateway/test/helpers/load-web-module.mjs";
 import { createTsModuleLoader } from "../helpers/load-ts-module.mjs";
 
 // 审查回归:K-brain permission.requested 按 tool_call_id 登记审批后,回合向 Gateway
@@ -75,6 +76,21 @@ async function runScenario(t, scenario) {
     if (permissionMatch) {
       const permissionId = permissionMatch[1];
       decisions.push([permissionId, JSON.parse(body).decision.decision]);
+      if (scenario.claimedByRememberWrite && decisions.length === 1) {
+        // The competing writer holds the waiter for this POST, then restores it
+        // after its save fails. K-brain does not emit another permission.requested.
+        return json({ error: "permission request not found" }, 404);
+      }
+      if (scenario.forbiddenResponse) {
+        json(scenario.forbiddenResponse, 403);
+        if (scenario.forbiddenResponse.errorCode === "permission_denied_by_rule") {
+          setTimeout(() => {
+            event("permission.resolved", { permission_id: permissionId, decision: "reject" });
+            finishRun();
+          }, 50);
+        }
+        return;
+      }
       if (scenario.raceResolvedDecision && permissionId === "p-second") {
         json({ error: "permission request not found" }, 404);
         setTimeout(() => {
@@ -203,7 +219,7 @@ test("用户停止回合:挂起审批落定为取消,Gateway 收到带标记与�
   );
 });
 
-test("tool_call_id 指向尚未到达的调用:退回 permission_id 登记,不向 Gateway 重推任何调用", async (t) => {
+test("tool_call_id 指向尚未到达的调用:按 permission_id 同步独立审批行", async (t) => {
   const run = await runScenario(t, {
     name: "ghost-call",
     permissions: [{ permission_id: "p-ghost", tool_call_id: "ghost" }],
@@ -216,9 +232,11 @@ test("tool_call_id 指向尚未到达的调用:退回 permission_id 登记,不�
   assert.deepEqual(run.decisions, [["p-ghost", "allow_once"]]);
   assert.deepEqual(run.callSyncs, [{ pending: false, sessionWide: false, round: 1 }], "只有 onToolCall 的原始推送");
   assert.equal(run.gatewayEvents.some((item) => item.type === "tool_call" && item.id === "ghost"), false);
+  const fallback = run.gatewayEvents.filter((item) => item.type === "tool_call" && item.id === "p-ghost");
+  assert.deepEqual(fallback.map((item) => item.arguments.__toolApprovalId), ["p-ghost", undefined]);
 });
 
-test("同一调用并发两次授权请求:第二次退回 permission_id,且不同步到 Gateway", async (t) => {
+test("同一调用并发两次授权请求:第二个权限请求在 Gateway 有独立审批行", async (t) => {
   const run = await runScenario(t, {
     name: "concurrent-same-call",
     permissions: [
@@ -234,12 +252,51 @@ test("同一调用并发两次授权请求:第二次退回 permission_id,且不�
   assert.equal(run.outcome.ok, true, String(run.outcome.error));
   assert.deepEqual(run.pendingSnapshots.at(-1), ["call", "p-second"]);
   assert.deepEqual(new Set(run.decisions.map(([id]) => id)), new Set(["p-first", "p-second"]));
-  // 第二条审批只在桌面栏可见:Gateway 只收到第一条的带标记/清除标记重推。
+  const second = run.gatewayEvents.filter((item) => item.type === "tool_call" && item.id === "p-second");
+  assert.deepEqual(second.map((item) => item.arguments.__toolApprovalId), ["p-second", undefined]);
   assert.deepEqual(
     run.callSyncs.map((item) => item.pending),
     [false, true, false],
-    "第二条(permission_id 键)没有任何 Gateway 重推,WebUI 看不到也答不了它",
+    "独立审批行不覆盖第一条的挂起标记",
   );
+});
+
+test("WebUI retires each synthetic Bash approval on the desktop settlement event", async (t) => {
+  const run = await runScenario(t, {
+    name: "synthetic-bash",
+    announceCall: false,
+    permissions: [
+      { permission_id: "bash-a", tool: "Bash", command: "pwd" },
+      { permission_id: "bash-b", tool: "Bash", command: "whoami" },
+    ],
+    onPending(pendings, { answer }) {
+      if (pendings.length !== 2) return;
+      answer("bash-a");
+      answer("bash-b");
+    },
+  });
+  assert.equal(run.outcome.ok, true, String(run.outcome.error));
+  const web = createWebModuleLoader();
+  const { createTurn, applyEventToTurn } = web.loadModule("src/lib/chat/transcript/turnReducer.ts");
+  const { pendingToolApprovalFromToolCall } = web.loadModule("@liveagent/ui/lib/chat/toolApprovalArgs.ts");
+  let turn = createTurn({ key: "synthetic-bash", phase: "streaming" });
+  const pendingAfterEvent = [];
+  for (const event of run.gatewayEvents) {
+    if (event.type === "run_finished") break;
+    if (event.type !== "tool_call" || event.name !== "Bash") continue;
+    turn = applyEventToTurn(turn, event);
+    const pending = turn.entries.flatMap((entry) => {
+      const card = entry.kind === "tool_call" && pendingToolApprovalFromToolCall(entry.toolCall);
+      return card ? [card.approvalId] : [];
+    });
+    pendingAfterEvent.push([event.id, event.arguments.__toolApprovalPending, Array.from(pending)]);
+  }
+  assert.deepEqual(pendingAfterEvent, [
+    ["bash-a", true, ["bash-a"]],
+    ["bash-b", true, ["bash-a", "bash-b"]],
+    ["bash-a", false, ["bash-b"]],
+    ["bash-b", false, []],
+  ]);
 });
 
 test("同一调用先后两次授权请求:第一次落定后第二次仍按 tool_call_id 登记并重推", async (t) => {
@@ -288,6 +345,48 @@ test("后端结清并发审批后立即清除桌面与 Gateway 标记,无需再�
   assert.deepEqual(syncs.map((item) => item.arguments.__toolApprovalPending === true), [false, true, false]);
 });
 
+test("a rule deny returned before permission.resolved keeps the run stream alive", async (t) => {
+  const run = await runScenario(t, {
+    name: "rule-denied",
+    forbiddenResponse: { errorCode: "permission_denied_by_rule", error: "denied by permission rule Bash" },
+    permissions: [{ permission_id: "p-denied", tool_call_id: "call" }],
+    onPending: ([item], { answer }) => answer(item.toolCallId),
+  });
+  assert.deepEqual(run.errors, []);
+  assert.equal(run.outcome.ok, true);
+  assert.deepEqual(run.decisions, [["p-denied", "allow_once"]]);
+  assert.equal(run.requests.some(({ path }) => path.endsWith("/cancel")), false);
+});
+
+test("a forbidden permission write without the rule-deny code reports the backend error", async (t) => {
+  const run = await runScenario(t, {
+    name: "permission-forbidden",
+    forbiddenResponse: { error: "forbidden by authentication policy" },
+    permissions: [{ permission_id: "p-forbidden", tool_call_id: "call" }],
+    onPending: ([item], { answer }) => answer(item.toolCallId),
+  });
+  assert.match(run.errors.join(" "), /forbidden by authentication policy/);
+});
+
+test("a temporary 404 lets the user answer the restored permission without a new SSE request", async (t) => {
+  const notices = [];
+  const run = await runScenario(t, {
+    name: "restored-permission",
+    claimedByRememberWrite: true,
+    permissions: [{ permission_id: "p-restored", tool_call_id: "call" }],
+    onPending([item], { answer }) {
+      notices.push(item.notice);
+      answer(item.toolCallId, item.notice ? "deny" : "approve");
+    },
+  });
+  assert.equal(run.outcome.ok, true, String(run.outcome.error));
+  assert.deepEqual(run.pendingSnapshots, [["call"], ["call"]]);
+  assert.equal(notices[0], undefined);
+  assert.match(notices[1], /permission request not found/);
+  assert.deepEqual(run.decisions, [["p-restored", "allow_once"], ["p-restored", "reject"]]);
+  assert.deepEqual(run.errors, []);
+});
+
 test("并发决定遇到已被会话授权结清的 404 时继续读取回合结果", async (t) => {
   let answered = false;
   const run = await runScenario(t, {
@@ -305,5 +404,6 @@ test("并发决定遇到已被会话授权结清的 404 时继续读取回合结
   });
   assert.equal(run.outcome.ok, true, String(run.outcome.error));
   assert.deepEqual(run.errors, []);
-  assert.deepEqual(new Set(run.decisions.map(([id]) => id)), new Set(["p-first", "p-second"]));
+  assert.deepEqual(run.decisions.map(([id]) => id).sort(), ["p-first", "p-second"]);
+  assert.deepEqual(approval.listPendingToolApprovalsForConversation(run.conversationId), []);
 });

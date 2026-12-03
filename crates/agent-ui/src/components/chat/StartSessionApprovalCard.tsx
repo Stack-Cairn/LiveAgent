@@ -24,6 +24,7 @@ const BRIEF_FOLD_LINES = 4;
 
 export function StartSessionApprovalCard(props: {
   toolCallId: string;
+  source?: React.ReactNode;
   detail: StartSessionApprovalDetail;
   /** How many approvals wait in this conversation, this one included. */
   pendingCount: number;
@@ -136,6 +137,7 @@ export function StartSessionApprovalCard(props: {
         "dark:shadow-ui-toolapprovalbar-19",
       )}
     >
+      {props.source}
       <div className="min-h-0 flex-auto px-4 pt-3">
         <div className="flex min-w-0 items-center gap-2 text-muted-foreground">
           <GitBranch className="size-3.5 shrink-0" />

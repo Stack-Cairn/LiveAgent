@@ -25,7 +25,8 @@ type interactiveFixture struct {
 	replies map[string]string
 	events  []*gatewayv2.ChatEvent
 	// health is the /v1/health body; empty answers 404 (no capability proven).
-	health string
+	health      string
+	beforeReply func()
 }
 
 func newInteractiveFixture(t *testing.T) *interactiveFixture {
@@ -55,7 +56,12 @@ func newInteractiveFixture(t *testing.T) *interactiveFixture {
 		f.posts[r.URL.Path] = append(f.posts[r.URL.Path], body)
 		status := f.status[r.URL.Path]
 		reply := f.replies[r.URL.Path]
+		beforeReply := f.beforeReply
+		f.beforeReply = nil
 		f.mu.Unlock()
+		if beforeReply != nil {
+			beforeReply()
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if status != 0 {
 			w.WriteHeader(status)
@@ -301,16 +307,224 @@ func TestRefusedRememberKeepsApprovalPendingWithNotice(t *testing.T) {
 	}
 }
 
-func TestSettledPermissionAnswerIsAccepted(t *testing.T) {
-	f := newInteractiveFixture(t)
-	f.status["/v1/sessions/kb-session/permissions/perm-1"] = http.StatusNotFound
-	f.send("tool.call", `{"tool_call":{"id":"call-1","name":"Bash","arguments":{"command":"ls"}}}`)
-	f.send("permission.requested", `{"permission_id":"perm-1","tool":"Bash","command":"ls","tool_call_id":"call-1"}`)
-	if response := f.queue("tool_approval", "call-1", `{"decision":"approve"}`); !response.Accepted {
-		t.Fatalf("settled = %+v", response)
+func TestPermissionNotFoundWaitsForOriginalResolution(t *testing.T) {
+	const path = "/v1/sessions/kb-session/permissions/perm-1"
+	const card = syntheticPermissionPrefix + "perm-1"
+	const request = `{"permission_id":"perm-1","tool":"Bash"}`
+	const resolved = `{"permission_id":"perm-1","decision":"reject","reason":"original user decision"}`
+	for _, tc := range []struct {
+		name     string
+		sseFirst bool
+		terminal string
+	}{
+		{name: "404 before SSE"},
+		{name: "SSE before 404", sseFirst: true},
+		{name: "completed without resolution", terminal: "run.completed"},
+		{name: "failed without resolution", terminal: "run.failed"},
+		{name: "cancelled without resolution", terminal: "run.cancelled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInteractiveFixture(t)
+			f.status[path] = http.StatusNotFound
+			f.send("permission.requested", request)
+			f.take()
+			if tc.sseFirst {
+				f.beforeReply = func() { f.send("permission.resolved", resolved) }
+			}
+			if got := f.queue("tool_approval", card, `{"decision":"approve"}`); got.Accepted || got.ErrorCode != "not_found" {
+				t.Fatalf("404 response = %+v", got)
+			}
+			wantPosts := 2
+			if tc.sseFirst {
+				wantPosts = 1
+			}
+			if got := f.queue("tool_approval", card, `{"decision":"approve"}`); got.ErrorCode != "not_found" || len(f.postsTo(path)) != wantPosts {
+				t.Fatalf("duplicate answer = %+v, posts = %d", got, len(f.postsTo(path)))
+			}
+			if !tc.sseFirst {
+				f.send("permission.requested", request)
+				if events := f.take(); len(events) != 0 {
+					t.Fatalf("404 or replay changed the card before settlement: %+v", events)
+				}
+			}
+			wantText, wantCount := "Rejected: original user decision", 3
+			if tc.terminal != "" {
+				f.send(tc.terminal, `{}`)
+				wantText, wantCount = "Cancelled", 2
+			} else if !tc.sseFirst {
+				f.send("permission.resolved", resolved)
+			}
+			events := f.take()
+			if len(events) != wantCount || events[0].kind != gatewayv2.ChatEvent_TOOL_CALL || events[0].data["id"] != card || events[0].args()[argApprovalPending] != false {
+				t.Fatalf("card settlement = %+v", events)
+			}
+			result := events[1]
+			if result.kind != gatewayv2.ChatEvent_TOOL_RESULT || result.data["id"] != card || result.data["isError"] != true {
+				t.Fatalf("synthetic result = %+v", result)
+			}
+			content := result.data["content"].([]any)
+			if len(content) != 1 || content[0].(map[string]any)["text"] != wantText {
+				t.Fatalf("synthetic result content = %+v, want %q", content, wantText)
+			}
+			f.send("permission.resolved", resolved)
+			f.send("run.completed", `{}`)
+			if events := f.take(); len(events) != 0 {
+				t.Fatalf("late SSE or run cleanup repeated settlement: %+v", events)
+			}
+		})
 	}
-	if response := f.queue("tool_approval", "call-1", `{"decision":"approve"}`); response.ErrorCode != "not_found" {
-		t.Fatalf("dropped approval still pending: %+v", response)
+}
+
+func TestPermissionRetryAfterConcurrentRememberFailure(t *testing.T) {
+	const path = "/v1/sessions/kb-session/permissions/perm-1"
+	const card = syntheticPermissionPrefix + "perm-1"
+	const resolved = `{"permission_id":"perm-1","decision":"reject","reason":"third answer"}`
+	for _, tc := range []struct {
+		name          string
+		notFoundFirst bool
+		external      bool
+	}{
+		{"404 before 400", true, false},
+		{"400 before late 404", false, false},
+		{"another client receives the 400", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInteractiveFixture(t)
+			f.relay.client.HTTP.Timeout = 5 * time.Second
+			f.send("permission.requested", `{"permission_id":"perm-1","tool":"Bash","suggestion":{"rules":["Bash(ls:*)"]}}`)
+			f.take()
+			answer := func(status int) QueueResponse {
+				if status == http.StatusNotFound {
+					return f.queue("tool_approval", card, `{"decision":"approve"}`)
+				}
+				if tc.external {
+					code, msg, _, err := f.relay.client.resolvePermission(context.Background(), "kb-session", "perm-1", "kb-run", "allow_always", "project", "")
+					if code != http.StatusBadRequest || err != nil {
+						t.Errorf("external remember = %d, %v", code, err)
+					}
+					return queueError("rejected", msg)
+				}
+				return f.queue("tool_approval", card, `{"decision":"approve_session","scope":"project"}`)
+			}
+			outer, inner := http.StatusNotFound, http.StatusBadRequest
+			if tc.notFoundFirst {
+				outer, inner = inner, outer
+			}
+			innerResponse := make(chan QueueResponse, 1)
+			messages := map[int]string{
+				http.StatusNotFound:   `{"error":"permission request not found"}`,
+				http.StatusBadRequest: `{"error":"cannot store rules"}`,
+			}
+			f.status[path], f.replies[path] = outer, messages[outer]
+			f.beforeReply = func() {
+				f.mu.Lock()
+				f.status[path], f.replies[path] = inner, messages[inner]
+				f.mu.Unlock()
+				innerResponse <- answer(inner)
+			}
+			outerResponse := answer(outer)
+			responses := map[int]QueueResponse{outer: outerResponse}
+			select {
+			case responses[inner] = <-innerResponse:
+			case <-time.After(5 * time.Second):
+				t.Fatal("overlapping submission did not finish")
+			}
+			if got := responses[http.StatusNotFound]; got.Accepted || got.ErrorCode != "not_found" || got.Message != "permission request not found" {
+				t.Fatalf("overlapping approval = %+v", got)
+			}
+			if got := responses[http.StatusBadRequest]; got.Accepted || !strings.Contains(got.Message, "cannot store rules") {
+				t.Fatalf("failed remember = %+v", got)
+			}
+			events := f.take()
+			if tc.external {
+				if len(events) != 0 {
+					t.Fatalf("404 changed the card: %+v", events)
+				}
+			} else if len(events) != 1 || events[0].args()[argApprovalPending] != true || !strings.Contains(fmt.Sprint(events[0].args()[argApprovalNotice]), "cannot store rules") {
+				t.Fatalf("failed remember redraw = %+v", events)
+			}
+			f.mu.Lock()
+			delete(f.status, path)
+			f.mu.Unlock()
+			got := f.queue("tool_approval", card, `{"decision":"deny","reason":"third answer"}`)
+			if !got.Accepted || len(f.postsTo(path)) != 3 || len(f.take()) != 0 {
+				t.Fatalf("third submission = %+v, posts = %d", got, len(f.postsTo(path)))
+			}
+			f.send("permission.resolved", resolved)
+			f.send("permission.resolved", resolved)
+			f.send("run.completed", `{}`)
+			events = f.take()
+			if len(events) != 3 || events[0].args()[argApprovalPending] != false || events[1].kind != gatewayv2.ChatEvent_TOOL_RESULT || events[1].data["isError"] != true || !strings.Contains(fmt.Sprint(events[1].data["content"]), "Rejected: third answer") {
+				t.Fatalf("original SSE settlement = %+v", events)
+			}
+		})
+	}
+}
+
+func TestPermissionIdentitySurvivesReplayAndLateResolution(t *testing.T) {
+	for _, sseFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("sseFirst=%t", sseFirst), func(t *testing.T) {
+			f := newInteractiveFixture(t)
+			const path = "/v1/sessions/kb-session/permissions/old"
+			const request = `{"permission_id":"old","tool":"Bash","tool_call_id":"call"}`
+			const resolved = `{"permission_id":"old","decision":"reject","reason":"blocked by policy"}`
+			const answer = `{"decision":"approve","approvalId":"old"}`
+			f.send("tool.call", `{"tool_call":{"id":"call","name":"Bash","arguments":{"__toolApprovalId":"spoof"}}}`)
+			if events := f.take(); len(events) != 1 || events[0].args()[argApprovalID] != nil {
+				t.Fatalf("model supplied an approval identity: %+v", events)
+			}
+			f.send("permission.requested", request)
+			if events := f.take(); len(events) != 2 || events[0].args()[argApprovalID] != "old" {
+				t.Fatalf("missing request identity: %+v", events)
+			}
+			f.send("permission.requested", request)
+			if events := f.take(); len(events) != 0 {
+				t.Fatalf("duplicate request created another card: %+v", events)
+			}
+			f.status[path] = http.StatusForbidden
+			f.replies[path] = `{"error":"bad token"}`
+			if result := f.queue("tool_approval", "call", answer); result.ErrorCode != "kbrain_error" || len(f.take()) != 0 {
+				t.Fatalf("ordinary 403 consumed the waiter: %+v", result)
+			}
+			f.replies[path] = `{"error":"blocked by policy","errorCode":"permission_denied_by_rule"}`
+			const next = `{"permission_id":"new","tool":"Bash","tool_call_id":"call"}`
+			if sseFirst {
+				// The HTTP reply for the old request arrives after a new card reuses its call ID.
+				f.mu.Lock()
+				f.beforeReply = func() {
+					f.send("permission.resolved", resolved)
+					f.send("permission.requested", next)
+				}
+				f.mu.Unlock()
+			}
+			result := f.queue("tool_approval", "call", answer)
+			if result.ErrorCode != "rejected" || result.Message != "blocked by policy" {
+				t.Fatalf("rule rejection lost its reason: %+v", result)
+			}
+			if !sseFirst {
+				f.send("permission.requested", next)
+			}
+			events := f.take()
+			if len(events) != 4 || events[0].args()[argApprovalPending] != false || events[1].data["status"] != "blocked by policy" ||
+				events[2].data["id"] != "call" || events[2].args()[argApprovalID] != "new" {
+				t.Fatalf("expected one settlement followed by the new approval: %+v", events)
+			}
+			f.send("permission.resolved", resolved)
+			f.send("permission.requested", request)
+			if events := f.take(); len(events) != 0 {
+				t.Fatalf("late events changed the next approval: %+v", events)
+			}
+			if got := f.queue("tool_approval", "call", answer); got.ErrorCode != "not_found" {
+				t.Fatalf("stale card answered the next permission: %+v", got)
+			}
+			const nextPath = "/v1/sessions/kb-session/permissions/new"
+			if posts := f.postsTo(nextPath); len(posts) != 0 {
+				t.Fatalf("stale reply reached backend: %+v", posts)
+			}
+			if got := f.queue("tool_approval", "call", `"approve"`); !got.Accepted || len(f.postsTo(nextPath)) != 1 {
+				t.Fatalf("legacy reply rejected: %+v", got)
+			}
+		})
 	}
 }
 

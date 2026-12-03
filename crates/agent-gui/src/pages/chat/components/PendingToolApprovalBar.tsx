@@ -51,12 +51,21 @@ function PendingToolApprovalBarContent(props: {
     <ToolApprovalBar
       pending={pending}
       workdir={workdir}
-      onDecide={(toolCallId, decision, options) =>
-        Promise.resolve(answerToolApproval(toolCallId, decision, { conversationId, ...options }))
+      onDecide={(toolCallId, decision, options, item) =>
+        Promise.resolve(
+          answerToolApproval(toolCallId, decision, {
+            ...options,
+            conversationId: item?.sourceConversationId ?? conversationId,
+            approvalId: item?.approvalId,
+          }),
+        )
       }
       onDecideAll={async (decision) => {
         for (const item of pending) {
-          answerToolApproval(item.toolCallId, decision, { conversationId });
+          answerToolApproval(item.toolCallId, decision, {
+            conversationId: item.sourceConversationId ?? conversationId,
+            approvalId: item.approvalId,
+          });
         }
       }}
     />

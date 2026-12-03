@@ -102,3 +102,13 @@ test("新增文案键在 en-US 与 zh-CN 都存在且不含未替换占位符", 
   assert.match(EN_US_COMMON_TRANSLATIONS["chat.toolApproval.approveSession"], /\{tool\}/);
   assert.match(ZH_CN_COMMON_TRANSLATIONS["chat.toolApproval.approveSession"], /\{tool\}/);
 });
+
+test("子会话审批在普通卡片标明来源", async () => {
+  const { host, cleanup } = await renderBar([{ toolCallId: "call", approvalId: "request", toolName: "Bash",
+    sourceConversationId: "child", sourceConversationTitle: "构建检查" }]);
+  try {
+    assert.match(host.textContent, /来自子会话 · 构建检查/);
+  } finally {
+    await cleanup();
+  }
+});

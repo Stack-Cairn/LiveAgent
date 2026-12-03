@@ -30,6 +30,8 @@ export type ToolApprovalSettlement =
   | { kind: "cancelled" };
 
 type PendingToolApproval = {
+  toolCallId: string;
+  approvalId?: string;
   conversationId: string;
   toolName: string;
   /** 命令/参数摘要(供审批栏统一展示;Bash 显示命令等)。 */
@@ -54,7 +56,7 @@ type PendingToolApproval = {
   settle: (settlement: ToolApprovalSettlement) => void;
 };
 
-const pendingByToolCallId = new Map<string, PendingToolApproval>();
+const pendingByRequest = new Map<string, PendingToolApproval>();
 
 // useSyncExternalStore 订阅:pending 表变更时 bump version 并通知,驱动审批卡片
 // 在挂起出现/落定时重渲染(被审批的工具调用本身早已在转录中)。
@@ -65,15 +67,44 @@ const EMPTY_PENDING_APPROVALS: PendingToolApprovalSummary[] = [];
 Object.freeze(EMPTY_PENDING_APPROVALS);
 let version = 0;
 
-function emitChange(conversationId: string) {
-  const key = conversationId.trim();
+type ApprovalConversation = { id: string; parentId?: string; title?: string; cwd?: string };
+let conversations = new Map<string, ApprovalConversation>();
+
+function visibleConversations(source: string) {
+  const visible = new Set<string>();
+  let id: string | undefined = source;
+  while (id && !visible.has(id)) {
+    visible.add(id);
+    id = conversations.get(id)?.parentId;
+  }
+  return visible;
+}
+
+export function setApprovalConversations(rows: readonly ApprovalConversation[]) {
+  const next = new Map(rows.map((row) => [row.id, row]));
+  const affected = new Set<string>();
+  const sources = new Set([...pendingByRequest.values()].map((pending) => pending.conversationId));
+  for (const source of sources) {
+    for (const id of visibleConversations(source)) affected.add(id);
+  }
+  conversations = next;
+  for (const source of sources) {
+    for (const id of visibleConversations(source)) affected.add(id);
+  }
+  if (affected.size) notify(affected);
+}
+
+function notify(keys: Set<string>) {
   version += 1;
+  for (const key of keys) pendingSnapshotsByConversation.delete(key);
   for (const listener of listeners) listener();
-  if (!key) return;
-  pendingSnapshotsByConversation.delete(key);
-  const conversationListeners = listenersByConversation.get(key);
-  if (!conversationListeners) return;
-  for (const listener of Array.from(conversationListeners)) listener();
+  for (const key of keys) {
+    for (const listener of listenersByConversation.get(key) ?? []) listener();
+  }
+}
+
+function emitChange(conversationId: string) {
+  notify(visibleConversations(conversationId));
 }
 
 export function subscribeToolApprovals(listener: () => void): () => void {
@@ -104,21 +135,36 @@ export function subscribeToolApprovalsForConversation(
   };
 }
 
-export function getPendingToolApproval(toolCallId: string): PendingToolApproval | null {
-  return pendingByToolCallId.get(toolCallId.trim()) ?? null;
+export function getPendingToolApproval(
+  toolCallId: string,
+  conversationId?: string,
+): PendingToolApproval | null {
+  const id = toolCallId.trim();
+  let found: PendingToolApproval | null = null;
+  for (const pending of pendingByRequest.values()) {
+    if (pending.toolCallId !== id) continue;
+    if (conversationId && pending.conversationId !== conversationId) continue;
+    if (found) return null;
+    found = pending;
+  }
+  return found;
 }
 
-export function hasPendingToolApproval(toolCallId: string): boolean {
-  return pendingByToolCallId.has(toolCallId.trim());
+export function hasPendingToolApproval(toolCallId: string, conversationId?: string): boolean {
+  return !!getPendingToolApproval(toolCallId, conversationId);
 }
 
 export function getToolApprovalDeadlineAt(toolCallId: string): number | null {
-  return pendingByToolCallId.get(toolCallId.trim())?.deadlineAt ?? null;
+  return getPendingToolApproval(toolCallId)?.deadlineAt ?? null;
 }
 
 /** 某会话当前全部待审批项(供输入框上方的集中审批栏遍历)。随 pending 表变更,
  *  经 subscribeToolApprovals/getToolApprovalVersion 的订阅响应式刷新。 */
 export type PendingToolApprovalSummary = {
+  approvalId?: string;
+  sourceConversationId?: string;
+  sourceConversationTitle?: string;
+  sourceWorkdir?: string;
   toolCallId: string;
   toolName: string;
   summary: string;
@@ -138,10 +184,19 @@ export function listPendingToolApprovalsForConversation(
 ): PendingToolApprovalSummary[] {
   const target = conversationId.trim();
   const out: PendingToolApprovalSummary[] = [];
-  for (const [toolCallId, pending] of pendingByToolCallId) {
-    if (pending.conversationId === target) {
+  for (const pending of pendingByRequest.values()) {
+    if (visibleConversations(pending.conversationId).has(target)) {
+      const source = conversations.get(pending.conversationId);
       out.push({
-        toolCallId,
+        toolCallId: pending.toolCallId,
+        ...(pending.approvalId ? { approvalId: pending.approvalId } : {}),
+        ...(target !== pending.conversationId
+          ? {
+              sourceConversationId: pending.conversationId,
+              sourceConversationTitle: source?.title || pending.conversationId,
+              sourceWorkdir: source?.cwd,
+            }
+          : {}),
         toolName: pending.toolName,
         summary: pending.summary,
         deadlineAt: pending.deadlineAt,
@@ -180,13 +235,12 @@ export function answerToolApproval(
   decision: ToolApprovalDecision,
   options?: { conversationId?: string } & ToolApprovalAnswerOptions,
 ): AnswerToolApprovalOutcome {
-  const pending = pendingByToolCallId.get(toolCallId.trim());
-  if (!pending) {
+  const conversationId = options?.conversationId?.trim();
+  const pending = options?.approvalId
+    ? pendingByRequest.get(JSON.stringify([conversationId, options.approvalId]))
+    : getPendingToolApproval(toolCallId, conversationId);
+  if (!pending || pending.toolCallId !== toolCallId.trim()) {
     return { ok: false, message: "No pending approval (already decided or cancelled)." };
-  }
-  const expectedConversationId = options?.conversationId?.trim();
-  if (expectedConversationId && expectedConversationId !== pending.conversationId) {
-    return { ok: false, message: "Approval belongs to a different conversation." };
   }
   pending.settle({ kind: "decided", decision, scope: options?.scope, reason: options?.reason });
   return { ok: true };
@@ -195,9 +249,8 @@ export function answerToolApproval(
 /** 会话销毁兜底:挂起中的审批按“取消(未批准)”落定。正常中止由 AbortSignal 处理。 */
 export function cancelPendingToolApprovalsForConversation(conversationId: string) {
   const targetConversationId = conversationId.trim();
-  for (const [toolCallId, pending] of pendingByToolCallId) {
+  for (const pending of pendingByRequest.values()) {
     if (pending.conversationId === targetConversationId) {
-      pendingByToolCallId.delete(toolCallId);
       pending.settle({ kind: "cancelled" });
     }
   }
@@ -212,6 +265,7 @@ export function cancelPendingToolApprovalsForConversation(conversationId: string
  * - scope 只随有规则可记的 approve_session 落定;reason 只随 deny 落定。
  */
 export function requestToolApproval(params: {
+  approvalId?: string;
   toolCallId: string;
   toolName: string;
   summary?: string;
@@ -229,6 +283,7 @@ export function requestToolApproval(params: {
 }): Promise<ToolApprovalSettlement> {
   const toolCallId = params.toolCallId.trim();
   const conversationId = params.conversationId.trim();
+  const requestKey = JSON.stringify([conversationId, params.approvalId ?? toolCallId]);
   const timeoutMs =
     params.timeoutMs === null ? null : (params.timeoutMs ?? TOOL_APPROVAL_TIMEOUT_MS);
   const deadlineAt = timeoutMs === null ? null : Date.now() + timeoutMs;
@@ -240,8 +295,8 @@ export function requestToolApproval(params: {
   return new Promise<ToolApprovalSettlement>((resolve) => {
     const settle = (settlement: ToolApprovalSettlement) => {
       // 幂等:首个到达的落定(用户决定/超时/中止)清理其余监听并广播。
-      if (pendingByToolCallId.get(toolCallId) === pending) {
-        pendingByToolCallId.delete(toolCallId);
+      if (pendingByRequest.get(requestKey) === pending) {
+        pendingByRequest.delete(requestKey);
       }
       params.signal?.removeEventListener("abort", onAbort);
       if (timeoutId !== undefined) clearTimeout(timeoutId);
@@ -254,6 +309,8 @@ export function requestToolApproval(params: {
         ? undefined
         : setTimeout(() => settle({ kind: "timeout" }), Math.max(0, timeoutMs));
     const pending: PendingToolApproval = {
+      toolCallId,
+      approvalId: params.approvalId,
       conversationId,
       toolName: params.toolName,
       summary: params.summary ?? "",
@@ -268,7 +325,7 @@ export function requestToolApproval(params: {
       ...(params.detail ? { detail: params.detail } : {}),
       settle,
     };
-    pendingByToolCallId.set(toolCallId, pending);
+    pendingByRequest.set(requestKey, pending);
     params.signal?.addEventListener("abort", onAbort, { once: true });
     emitChange(conversationId);
   });

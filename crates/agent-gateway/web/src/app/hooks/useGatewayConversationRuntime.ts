@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import type { ActivityStore } from "@/lib/chat/stream/activityStore";
 import type { ChatCommandPipeline } from "@/lib/chat/stream/chatCommandPipeline";
+import { retainTranscriptStream } from "@/lib/chat/stream/retainTranscriptStream";
 import {
   type ConversationStreamEvent,
   type ConversationSubscribeResult,
@@ -249,13 +250,11 @@ export function useGatewayConversationRuntime({
       if (pending.conversationId === displayedConversationId) continue;
       const store = transcriptStoreRegistry.get(pending.conversationId);
       cleanups.push(
-        api.subscribeConversationStream(pending.conversationId, {
+        retainTranscriptStream(api, pending.conversationId, store, {
           onSync: (result) => {
-            store.applySync(result);
             handleConversationStreamSyncRef.current(pending.conversationId, result);
           },
           onEvent: (event) => {
-            store.applyEvent(event);
             handleConversationStreamEventRef.current(pending.conversationId, event);
           },
         }),

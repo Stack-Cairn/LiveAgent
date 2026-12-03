@@ -1,5 +1,6 @@
 import { invoke } from "@liveagent/app/shims/tauriCore";
 import type { WorkspaceProject } from "./settings";
+import type { AdditionalProjectRoot } from "./tools/additionalProjectRoots";
 
 export type WorkspaceRootAccess = "read" | "write";
 export type WorkspaceRootGrantState = "active" | "missing" | "changed";
@@ -33,6 +34,26 @@ function commandArgs(project: Pick<WorkspaceProject, "id" | "path">) {
 
 export async function listWorkspaceRootGrants(project: Pick<WorkspaceProject, "id" | "path">) {
   return invoke<WorkspaceRootGrant[]>("workspace_root_grants_list", commandArgs(project));
+}
+
+export async function listActiveProjectRoots(
+  project: WorkspaceProject,
+): Promise<AdditionalProjectRoot[]> {
+  try {
+    return (await listWorkspaceRootGrants(project))
+      .filter((grant) => grant.state === "active")
+      .map((grant) => ({
+        id: grant.id,
+        alias: grant.alias,
+        path: grant.canonicalPath,
+        access: grant.access,
+      }));
+  } catch (error) {
+    // Fail closed: unavailable or stale grants must not widen this turn's
+    // structured file-tool capability.
+    console.warn("Failed to load workspace root grants", error);
+    return [];
+  }
 }
 
 export async function applyWorkspaceRootGrants(

@@ -55,6 +55,7 @@ import {
 import { skillMentionInjection } from "../../../lib/chat/skills/mentionInjection";
 import { createStreamDebugLogger } from "../../../lib/debug/agentDebug";
 import { isTauriHost, liveAgentRuntimeCapabilities } from "../../../lib/host";
+import { childConversationRelation } from "../../../lib/kbrain/childSessionRelations";
 import { showGoalProgress } from "../../../lib/kbrain/goalNotice";
 import { workspaceMcpServerIds } from "../../../lib/kbrain/mcp";
 import { kBrainSidebarSync } from "../../../lib/kbrain/sidebarSync";
@@ -86,7 +87,6 @@ import {
   pruneSubagentRunsForConversation,
   type SubagentStoreManager,
 } from "../../../lib/subagents";
-import type { AdditionalProjectRoot } from "../../../lib/tools/additionalProjectRoots";
 import type { SkillAccessPolicy } from "../../../lib/tools/skillAccessPolicy";
 import type { TaskStateStore } from "../../../lib/tools/taskTools";
 import {
@@ -99,7 +99,7 @@ import {
   resolveTrajectoryTurnNumber,
   trajectorySlotCapture,
 } from "../../../lib/trajectory/recorderRegistry";
-import { listWorkspaceRootGrants } from "../../../lib/workspaceRootGrants";
+import { listActiveProjectRoots } from "../../../lib/workspaceRootGrants";
 import { asErrorMessage } from "../chatPageUtils";
 import {
   buildTextFromComposerDraft,
@@ -386,23 +386,11 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
     const effectiveProject = workspaceProjects.find(
       (project) => workspaceProjectPathKey(project.path) === effectiveProjectPathKey,
     );
-    let additionalRoots: AdditionalProjectRoot[] = [];
-    if (capabilities.frontendContext && effectiveIsAgentMode && effectiveProject) {
-      try {
-        additionalRoots = (await listWorkspaceRootGrants(effectiveProject))
-          .filter((grant) => grant.state === "active")
-          .map((grant) => ({
-            id: grant.id,
-            alias: grant.alias,
-            path: grant.canonicalPath,
-            access: grant.access,
-          }));
-      } catch (error) {
-        // Fail closed: unavailable or stale grants must not widen this turn's
-        // structured file-tool capability.
-        console.warn("Failed to load workspace root grants", error);
-      }
-    }
+    // Desktop owns the project grants even when K-brain executes the file tools.
+    const additionalRoots =
+      isTauriHost() && effectiveIsAgentMode && effectiveProject
+        ? await listActiveProjectRoots(effectiveProject)
+        : [];
     const effectiveAssociatedSshHostIds = getSshProjectHostIds(
       settings.ssh,
       effectiveProjectPathKey,
@@ -691,6 +679,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
       const pendingItem = createPendingHistoryItem({
         conversationId,
         title: pendingConversationTitle,
+        parentId: childConversationRelation(conversationId)?.parentId,
         providerId,
         model,
         sessionId,
@@ -744,6 +733,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     function freezeGatewayFinalProjection(state: ConversationViewState, contentComplete = true) {
       const entries = buildGatewayFinalProjectionEntries({
+        conversationId,
         state,
         userMessage: pendingUserMessage,
         runId: gatewayBridgeRequestId,
@@ -763,6 +753,7 @@ export function useSendChatTurn(params: UseSendChatTurnParams) {
 
     function freezeGatewayLiveProjection() {
       const entries = buildGatewayRuntimeSnapshotEntries({
+        conversationId,
         userMessage: pendingUserMessage,
         liveTranscript: transcriptStore.getSnapshot(),
       });

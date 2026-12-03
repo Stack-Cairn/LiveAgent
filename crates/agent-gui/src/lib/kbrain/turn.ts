@@ -48,7 +48,8 @@ import { appendMessagesToConversation } from "../chat/conversation/conversationS
 import { kbrainParentRunOf } from "./childReports";
 import { createKBrainClient, type PersistRoleDraftPost } from "./client";
 import { hookWarningNotice, parseHookWarning } from "./hookWarning";
-import { getKBrainSessionId, setKBrainSessionId } from "./mapping";
+import { getKBrainSessionId, kBrainStorageScope, setKBrainSessionId } from "./mapping";
+import { answerKBrainPermission } from "./permissionAnswer";
 import {
   KBRAIN_QUESTION_ORIGINAL_ARGUMENTS_ARG,
   kbrainToolResultName,
@@ -209,9 +210,6 @@ export function contextToKBrainMessages(context: Context): KBrainMessage[] {
   }
   return messages;
 }
-
-/** How many times a prompt K-brain kept waiting after a refused answer is asked again. */
-const PERMISSION_ANSWER_RETRIES = 3;
 
 /** permission.requested payload. `rule` scopes an allow_always answer, which K-brain only
  *  remembers when it lists that option; older backends offer allow_once/reject only. */
@@ -657,6 +655,8 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     },
     params.persistRoleDraftPost,
   );
+  const sourceStorage = kBrainStorageScope(baseUrl);
+  const sameBackend = () => kBrainStorageScope(baseUrl) === sourceStorage;
   const model = params.model;
   const promptContent = canonicalPromptContent(params);
   // The prompt being resumed sits under any stop marker a stopped run left.
@@ -846,6 +846,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   let cancelReason: string | undefined;
   let sawTerminal = false;
   let permissionFailure: Error | undefined;
+  const seenPermissions = new Set<string>();
   const pendingPermissions = new Map<string, AbortController>();
   const pendingQuestions = new Map<string, AbortController>();
   // question.resolved carries the exact answers (custom flags included); the later
@@ -1269,7 +1270,6 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
         break;
       }
       case "permission.requested": {
-        reportStatus("Waiting for permission…");
         const request = eventPayload<KBrainPermissionRequest>(event);
         if (!request || !params.onPermissionRequest) {
           permissionFailure = new Error(
@@ -1278,44 +1278,21 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
           streamAbortController.abort();
           return;
         }
+        if (!request.permission_id || seenPermissions.has(request.permission_id)) break;
+        seenPermissions.add(request.permission_id);
+        reportStatus("Waiting for permission…");
         const permissionController = new AbortController();
         pendingPermissions.set(request.permission_id, permissionController);
-        const onPermissionRequest = params.onPermissionRequest;
-        const answerPermission = async () => {
-          let refusal: string | undefined;
-          for (let attempt = 0; ; attempt += 1) {
-            const answer = await onPermissionRequest(request, permissionController.signal, refusal);
-            if (permissionController.signal.aborted) return;
-            const { decision, scope, reason } = permissionAnswerFields(answer);
-            try {
-              await client.resolvePermission(
-                kbrainSessionId,
-                request.permission_id,
-                decision,
-                accepted.run_id,
-                reason,
-                scope,
-              );
-              return;
-            } catch (error) {
-              const status = (error as { status?: number }).status;
-              // A concurrent session grant can consume this waiter before its SSE resolution arrives.
-              if (status === 404) return;
-              // K-brain answers 400 and keeps the prompt waiting when it cannot store the
-              // remembered rules (a scope it cannot keep, a failed write): ask again.
-              if (
-                status === 400 &&
-                attempt < PERMISSION_ANSWER_RETRIES &&
-                !permissionController.signal.aborted
-              ) {
-                refusal = error instanceof Error ? error.message : String(error);
-                continue;
-              }
-              throw error;
-            }
-          }
-        };
-        void answerPermission()
+        void answerKBrainPermission({
+          client,
+          sessionId: kbrainSessionId,
+          runId: accepted.run_id,
+          request,
+          prompt: params.onPermissionRequest,
+          permissionSignal: permissionController.signal,
+          runSignal: params.signal,
+          sameBackend,
+        })
           .catch((error) => {
             if (permissionController.signal.aborted) return;
             permissionFailure = error instanceof Error ? error : new Error(String(error));
@@ -1351,10 +1328,11 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
       case "permission.resolved": {
         const resolution = eventPayload<{ permission_id?: string }>(event);
         if (resolution?.permission_id) {
+          seenPermissions.add(resolution.permission_id);
           pendingPermissions.get(resolution.permission_id)?.abort();
           pendingPermissions.delete(resolution.permission_id);
         }
-        reportStatus(null);
+        if (pendingPermissions.size === 0) reportStatus(null);
         break;
       }
       case "run.failed": {
@@ -1392,6 +1370,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
         params.onStatus?.(encodeRunProgress({ stage: "reconnecting" }));
         await waitForReconnect(reconnects, params.signal);
       }
+      if (!sameBackend()) throw new Error("K-brain backend changed while following the run");
       try {
         await client.subscribe(
           kbrainSessionId,
@@ -1420,9 +1399,11 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
     if (terminal === "error") errorMessage = error instanceof Error ? error.message : String(error);
     streamAbortController.abort();
     cancelPendingPermissions();
-    await client.cancelRun(kbrainSessionId, accepted.run_id).catch(() => undefined);
-    if (params.signal.aborted && !sawTerminal) {
-      await waitForCancelledRun(client, kbrainSessionId, accepted.run_id, afterSeq);
+    if (sameBackend()) {
+      await client.cancelRun(kbrainSessionId, accepted.run_id).catch(() => undefined);
+      if (params.signal.aborted && !sawTerminal) {
+        await waitForCancelledRun(client, kbrainSessionId, accepted.run_id, afterSeq);
+      }
     }
   }
   if (sawTerminal) cancelPendingPermissions();
@@ -1479,21 +1460,4 @@ export function retryMax(attempt: number, max?: number, retriesRemaining?: numbe
     return Math.max(attempt, attempt + retriesRemaining - 1);
   }
   return Math.max(attempt, (max ?? attempt + 1) - 1);
-}
-
-// Scope only goes with allow_always and a reason only with reject, so a stray field
-// cannot widen or explain a different decision.
-function permissionAnswerFields(answer: KBrainPermissionAnswer): {
-  decision: KBrainPermissionDecision;
-  scope?: string;
-  reason?: string;
-} {
-  if (typeof answer === "string") return { decision: answer };
-  const scope = answer.decision === "allow_always" ? answer.scope?.trim() : undefined;
-  const reason = answer.decision === "reject" ? answer.reason?.trim() : undefined;
-  return {
-    decision: answer.decision,
-    ...(scope ? { scope } : {}),
-    ...(reason ? { reason } : {}),
-  };
 }

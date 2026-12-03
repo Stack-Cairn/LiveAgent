@@ -6,6 +6,7 @@ import { agentDisplayName, suggestAlternativeAgent } from "@/lib/gatewayAgentSel
 import type { GatewayWebSocketClientLike } from "@/lib/gatewaySocket";
 import { isGatewayTransportFailure } from "@/lib/gatewayTransportErrors";
 import type { AgentStatus } from "@/lib/gatewayTypes";
+import type { GatewayAppViewModel } from "./GatewayApp";
 import { GatewayConnectionBanner } from "./GatewayConnectionBanner";
 
 const ERROR_BANNER_CLASS = cn(
@@ -70,19 +71,21 @@ export function resolveGatewayTargetOffline(options: {
   };
 }
 
-/** The selected Agent, when it is offline, and what to offer instead. */
-export function useGatewayTargetOffline(
-  api: AgentDirectoryApi | null,
-  status: AgentStatus | null,
-  gatewayDisconnected: boolean,
-): GatewayTargetOffline | null {
+export function useGatewayConnectionStatus({
+  api,
+  status,
+  gatewayConnectionLost,
+  statusError,
+}: Pick<GatewayAppViewModel, "api" | "status" | "gatewayConnectionLost" | "statusError">) {
+  const gatewayDisconnected = gatewayConnectionLost || isGatewayTransportFailure(statusError);
   const agents = useGatewayAgentDirectory(api, status?.online === false && !gatewayDisconnected);
-  return resolveGatewayTargetOffline({
+  const targetOffline = resolveGatewayTargetOffline({
     agents,
     activeAgentId: api?.getActiveAgent() ?? "",
     status,
     gatewayDisconnected,
   });
+  return { gatewayDisconnected, targetOffline };
 }
 
 function GatewayTargetOfflineBanner({

@@ -1252,7 +1252,7 @@ export function createTranscriptStore(options?: {
         // The snapshot folds every event through asOfSeq into its entries;
         // advancing the cursor drops the overlapping replay below.
         const existing = findTurnByRunId(result.snapshot.runId);
-        if (!existing || existing.entries.length === 0) {
+        if (!existing || existing.entries.length === 0 || result.snapshot.asOfSeq > lastSeq) {
           rebuildActiveTurnFromSnapshot(result.snapshot.entriesJson, result.snapshot.runId);
           lastSeq = Math.max(lastSeq, result.snapshot.asOfSeq);
         }

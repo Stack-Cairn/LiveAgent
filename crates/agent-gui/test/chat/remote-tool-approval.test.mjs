@@ -49,12 +49,14 @@ test("Gateway sync carries the approval scope the desktop bar uses", async () =>
 });
 
 test("both WebUI collectors rebuild bar items with the shared reader", () => {
+  const collector = readFileSync(new URL("../../../agent-gateway/web/src/lib/chat/familyToolApprovals.ts", import.meta.url), "utf8");
+  assert.match(collector, /pendingToolApprovalFromToolCall\(block.item.toolCall\)/);
   for (const file of [
     "../../../agent-gateway/web/src/app/hooks/useGatewayChatPresentation.tsx",
     "../../../agent-gateway/web/src/app/workbench/GatewayConversationPaneHost.tsx",
   ]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.match(source, /pendingToolApprovalFromToolCall\(toolCall\)/, file);
+    assert.match(source, /useGatewayFamilyApprovals/, file);
     assert.doesNotMatch(source, /readToolApprovalSummary\(toolCall\.arguments\)/, file);
   }
 });
@@ -92,5 +94,27 @@ test("a remote session-wide Computer Use prompt renders the scope wording, not a
     await env.act(async () => root.unmount());
     host.remove();
     env.cleanup();
+  }
+});
+
+test("an owner's checkpoint restores a permission that arrived without a tool call", async () => {
+  const { buildGatewayRuntimeSnapshotEntries } = loader.loadModule("src/pages/chat/gateway/chatRuntimeSnapshot.ts");
+  const { setApprovalConversations } = loader.loadModule("src/lib/tools/toolApproval.ts");
+  const snapshot = (conversationId) => buildGatewayRuntimeSnapshotEntries({ conversationId,
+    liveTranscript: { liveRounds: [], draftAssistantText: "" } });
+  setApprovalConversations([{ id: "parent" }, { id: "child", parentId: "parent" }]);
+  const settlement = requestToolApproval({ conversationId: "child", toolCallId: "p1", approvalId: "p1", toolName: "Bash", summary: "pwd" });
+  try {
+    assert.deepEqual(snapshot("parent"), []);
+    const [row] = snapshot("child");
+    const item = pendingToolApprovalFromToolCall(row.toolCall);
+    assert.equal(item.approvalId, "p1");
+    assert.equal(item.summary, "pwd");
+    assert.equal(answerToolApproval(item.toolCallId, "approve", { conversationId: "child", approvalId: item.approvalId }).ok, true);
+    assert.deepEqual(await settlement, { kind: "decided", decision: "approve" });
+    assert.deepEqual(snapshot("child"), []);
+  } finally {
+    answerToolApproval("p1", "deny", { conversationId: "child", approvalId: "p1" });
+    setApprovalConversations([]);
   }
 });

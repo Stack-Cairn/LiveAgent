@@ -11,6 +11,7 @@ import type {
   SidebarWorkdirSummary,
 } from "@liveagent/ui/lib/sidebar/types";
 import { sameExternalRun } from "@liveagent/ui/lib/sidebar/types";
+import { setApprovalConversations } from "../tools/toolApproval";
 import { createKBrainClient } from "./client";
 import { summaryForSession } from "./history";
 import {
@@ -66,6 +67,10 @@ function dropRunning(id: string) {
   const timer = finishing.get(id);
   if (timer !== undefined) clearTimeout(timer);
   finishing.delete(id);
+}
+
+function refreshApprovalConversations() {
+  setApprovalConversations([...withRunning(desired, running).values()]);
 }
 
 function clearAllRunning() {
@@ -306,7 +311,10 @@ function onSnapshot(snapshot: KBrainSessionSyncSnapshot) {
   items = withKBrainMappingBatch(() => {
     const sessions = [...snapshot.sessions.values()];
     // Map every session first: a child listed before its parent still resolves parentId.
-    const ids = sessions.map((session) => ensureKBrainConversationId(session.id));
+    const ids = sessions.map((session) => {
+      if (session.parent_session_id) ensureKBrainConversationId(session.parent_session_id);
+      return ensureKBrainConversationId(session.id);
+    });
     return sessions.map((session, index) => {
       const id = ids[index];
       const next = summaryForSession(session, id);
@@ -321,6 +329,7 @@ function onSnapshot(snapshot: KBrainSessionSyncSnapshot) {
   }));
   desired = new Map(items.map((item) => [item.id, item]));
   releaseListedRunning();
+  refreshApprovalConversations();
   const event: SidebarBackendEvent = {
     kind: "reset",
     conversations: items,
@@ -366,6 +375,8 @@ function onChanges(input: {
       const backendId = change.id.trim();
       if (backendId && change.kind !== "delete" && change.listed) {
         ensureKBrainConversationId(backendId);
+        const parentSessionId = change.session.parent_session_id;
+        if (parentSessionId) ensureKBrainConversationId(parentSessionId);
       }
     }
     for (const change of input.changes) {
@@ -406,6 +417,7 @@ function onChanges(input: {
   desired = nextDesired;
   releaseListedRunning();
   items = [...nextItems.values()];
+  refreshApprovalConversations();
   workdirs = input.workdirs.map((item) => ({
     path: item.cwd,
     conversationCount: item.count,
@@ -441,6 +453,7 @@ function changedConnection() {
   desired = new Map();
   // Another backend: rows of runs against the previous one do not belong to it.
   clearAllRunning();
+  refreshApprovalConversations();
   items = [];
   workdirs = [];
   sync.restart();
@@ -501,6 +514,7 @@ export const kBrainSidebarSync = {
         items = [];
         workdirs = [];
         desired.clear();
+        setApprovalConversations([]);
         delivered.clear();
         generation = createUuid();
       }
@@ -538,6 +552,7 @@ export const kBrainSidebarSync = {
     if (timer !== undefined) clearTimeout(timer);
     finishing.delete(conversation.id);
     running.set(conversation.id, conversation);
+    refreshApprovalConversations();
     queuePublication();
   },
   /** The turn ended. A conversation K-brain lists keeps K-brain's row. */
@@ -551,7 +566,10 @@ export const kBrainSidebarSync = {
       conversationId,
       setTimeout(() => {
         finishing.delete(conversationId);
-        if (running.delete(conversationId)) queuePublication();
+        if (running.delete(conversationId)) {
+          refreshApprovalConversations();
+          queuePublication();
+        }
       }, FINISHED_RUN_GRACE_MS),
     );
   },
