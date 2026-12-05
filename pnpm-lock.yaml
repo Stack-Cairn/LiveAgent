@@ -103,12 +103,6 @@ importers:
       katex:
         specifier: 0.18.4
         version: 0.18.4
-      kubai-icons:
-        specifier: 0.21.1
-        version: 0.21.1
-      kubai-icons-react:
-        specifier: 0.21.1
-        version: 0.21.1(react@19.2.4)
       monaco-editor:
         specifier: 0.56.0
         version: 0.56.0
