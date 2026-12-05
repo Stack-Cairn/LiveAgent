@@ -3,8 +3,8 @@
 // Gateway snapshot says whether the backend stores icons. The picker has no text field for the
 // glyph: with the capability it offers searchable icons (a bounded page at a time) above the
 // emoji, without it only the emoji. RoleAvatar shows the icon and falls back to the glyph.
-// The icon library is mocked: DynamicIcon renders a marked <svg> for known names, else its
-// fallback.
+// The icon set is mocked: a known name loads a component that renders a marked <svg>, any
+// other name loads nothing and the fallback shows.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -186,13 +186,13 @@ async function withDom(task, { icons = iconEntries(2) } = {}) {
         SelectContent: ({ children }) => children,
         SelectItem: ({ value, children }) => h("option", { value }, children),
       },
-      "kubai-icons-react/dynamic": {
-        DynamicIcon: ({ name, size, fallback }) =>
+      [shared("components/roles/roleIconSet.ts")]: {
+        ROLE_ICONS: icons,
+        loadRoleIcon: async (name) =>
           KNOWN.has(name) || name.startsWith("filler-")
-            ? h("svg", { "data-icon": name, width: size })
-            : fallback,
+            ? ({ size }) => h("svg", { "data-icon": name, width: size })
+            : null,
       },
-      "kubai-icons/icons.json": { __esModule: true, default: icons },
       "kubai-icons/categories.json": {
         __esModule: true,
         default: [

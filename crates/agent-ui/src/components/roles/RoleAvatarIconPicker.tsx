@@ -1,21 +1,19 @@
-// The icon part of the role avatar picker (K-brain role_avatar_icons): Kubai Icons' layered icons,
-// searched by name, keyword or category label and filtered by category. Loaded on demand by
-// RoleAvatarPicker together with the icon list, so neither is in the startup bundle. The grid
-// mounts at most a page of icons at a time; each icon loads as its own chunk.
+// The icon part of the role avatar picker (K-brain role_avatar_icons): the set of Kubai Icons'
+// layered icons in roleIconSet.ts, searched by name, keyword or category label and filtered by
+// category. Loaded on demand by RoleAvatarPicker together with the icon list, so neither is in
+// the startup bundle. The grid mounts at most a page of icons at a time; each icon loads as its
+// own chunk.
 
 import "@liveagent/ui/i18n/namespaces/roles";
 import categories from "kubai-icons/categories.json";
-import allIcons from "kubai-icons/icons.json";
-import { DynamicIcon } from "kubai-icons-react/dynamic";
 import { useDeferredValue, useMemo, useState } from "react";
 import { useLocale } from "../../i18n/index";
 import { cn } from "../../lib/shared/utils";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import RoleAvatarIcon from "./RoleAvatarIcon";
+import { ROLE_ICONS as ICONS } from "./roleIconSet";
 
-type IconEntry = { name: string; category: string; tags: string[] };
-
-const ICONS: readonly IconEntry[] = allIcons as IconEntry[];
 /** Icons mounted per page of results; "show more" adds another page. */
 const PAGE_SIZE = 96;
 // Radix SelectItem rejects an empty value.
@@ -125,7 +123,7 @@ export default function RoleAvatarIconPicker(props: {
                   active ? "border-primary bg-muted" : "border-transparent hover:bg-muted",
                 )}
               >
-                <DynamicIcon
+                <RoleAvatarIcon
                   name={icon.name}
                   size={22}
                   color={color}
