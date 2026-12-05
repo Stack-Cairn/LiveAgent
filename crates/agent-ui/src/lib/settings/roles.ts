@@ -315,7 +315,14 @@ export function roleGlyph(glyph: string): string {
 
 /** The glyph stored with an icon avatar, for clients without icons: the name's initial. */
 export function roleIconGlyph(name: string): string {
-  return roleGlyph(roleDisplayText(name)).toUpperCase() || "?";
+  const glyph = roleGlyph(roleDisplayText(name)).toUpperCase();
+  if (!glyph) return "?";
+  // The form has no glyph field, so what it derives must pass the glyph limits: a grapheme with
+  // too many combining marks gives its first character.
+  const fits =
+    chars(glyph) <= ROLE_LIMITS.glyphChars &&
+    new TextEncoder().encode(glyph).length <= ROLE_LIMITS.glyphBytes;
+  return fits ? glyph : (Array.from(glyph)[0] ?? "?");
 }
 
 /**

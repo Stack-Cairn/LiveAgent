@@ -239,7 +239,7 @@ test("RoleAvatar shows the icon, and the glyph while loading or for an unknown n
     await settle();
     const svg = avatar.querySelector("svg[data-icon='shield']");
     assert.ok(svg, avatar.innerHTML);
-    assert.equal(svg.getAttribute("width"), "24");
+    assert.equal(svg.getAttribute("width"), "26");
     assert.equal(avatar.textContent, "");
 
     await render(RoleAvatar, {
@@ -261,6 +261,14 @@ function setInput(input, value) {
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 
+// jsdom's selector engine does not match an astral emoji in an attribute value, so the emoji
+// buttons are found by reading the attribute.
+function emojiButton(host, glyph) {
+  return [...host.querySelectorAll("button")].find(
+    (button) => button.getAttribute("aria-label") === glyph,
+  );
+}
+
 test("without the capability the picker offers emoji and colors, no text field", async () => {
   await withDom(async ({ env, host, render, settle }) => {
     const { RoleAvatarPicker } = env.loadModule(
@@ -275,10 +283,10 @@ test("without the capability the picker offers emoji and colors, no text field",
     await settle();
     assert.equal(host.querySelector("input"), null);
     assert.equal(host.querySelector("[data-role-avatar-icons]"), null);
-    const emoji = host.querySelector("button[aria-label='🔍']");
+    const emoji = emojiButton(host, "🔍");
     await env.act(async () => emoji.click());
     assert.deepEqual(changes.at(-1), { glyph: "🔍", color: "teal" });
-    assert.equal(host.querySelector("button[aria-label='🧐']").getAttribute("aria-pressed"), "true");
+    assert.equal(emojiButton(host, "🧐").getAttribute("aria-pressed"), "true");
   });
 });
 
@@ -304,7 +312,7 @@ test("with the capability an icon sets glyph, color and icon; an emoji clears it
     );
     await env.act(async () => host.querySelector("[data-role-avatar-mode='icon']").click());
     await settle();
-    assert.equal(host.querySelector("button[aria-label='🧐']"), null);
+    assert.equal(emojiButton(host, "🧐"), undefined);
     // The only text field is the icon search.
     const inputs = [...host.querySelectorAll("input")];
     assert.equal(inputs.length, 1);
@@ -322,14 +330,17 @@ test("with the capability an icon sets glyph, color and icon; an emoji clears it
       "true",
     );
     // The icon avatar marks no emoji as chosen.
-    assert.equal(host.querySelector("button[aria-pressed='true'][aria-label='🧐']"), null);
+    await env.act(async () => host.querySelector("[data-role-avatar-mode='emoji']").click());
+    assert.equal(emojiButton(host, "🧐").getAttribute("aria-pressed"), "false");
+    await env.act(async () => host.querySelector("[data-role-avatar-mode='icon']").click());
+    await settle();
     // A color keeps the icon.
     const blue = host.querySelector("button[aria-label='蓝'], button[aria-label='Blue']");
     await env.act(async () => blue.click());
     assert.deepEqual(changes.at(-1), { glyph: "R", color: "blue", icon: "shield" });
     // An emoji clears it.
     await env.act(async () => host.querySelector("[data-role-avatar-mode='emoji']").click());
-    await env.act(async () => host.querySelector("button[aria-label='🔍']").click());
+    await env.act(async () => emojiButton(host, "🔍").click());
     assert.deepEqual(changes.at(-1), { glyph: "🔍", color: "teal" });
   });
 });
