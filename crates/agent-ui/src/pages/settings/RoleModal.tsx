@@ -170,12 +170,7 @@ export function RoleModal(props: {
           </FormField>
           <FormField>
             <Label>{t("roles.form.avatar")}</Label>
-            <RoleAvatarPicker
-              name={name}
-              value={avatar}
-              onChange={setAvatar}
-              icons={avatarIcons}
-            />
+            <RoleAvatarPicker name={name} value={avatar} onChange={setAvatar} icons={avatarIcons} />
           </FormField>
           <FormField>
             <Label>{t("roles.form.model")}</Label>

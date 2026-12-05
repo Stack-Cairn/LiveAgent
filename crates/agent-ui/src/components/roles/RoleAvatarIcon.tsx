@@ -18,7 +18,5 @@ export type RoleAvatarIconProps = {
 export default function RoleAvatarIcon(props: RoleAvatarIconProps) {
   const { name, size, color, fallback } = props;
   // No hover motion: avatars sit in lists and headers, not on controls.
-  return (
-    <DynamicIcon name={name} size={size} color={color} trigger="none" fallback={fallback} />
-  );
+  return <DynamicIcon name={name} size={size} color={color} trigger="none" fallback={fallback} />;
 }
