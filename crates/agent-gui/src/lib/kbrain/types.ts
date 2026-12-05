@@ -6,6 +6,8 @@ export const KBRAIN_PROTOCOL_VERSION = "kbrain.agent.v1" as const;
 export const KBRAIN_CHILD_SESSIONS_CAPABILITY = "child_sessions";
 /** `/v1/roles`; create requests accept role_id; summaries carry the session's role. */
 export const KBRAIN_SESSION_ROLES_CAPABILITY = "session_roles";
+/** A role's avatar may carry `icon`, a Kubai Icons name; without it K-brain refuses the field. */
+export const KBRAIN_ROLE_AVATAR_ICONS_CAPABILITY = "role_avatar_icons";
 
 /** `active_run` of a session summary: the turn running in this backend right now. */
 type KBrainActiveRun = {
@@ -300,8 +302,8 @@ export type KBrainSession = {
   child_reports_held?: boolean;
   /**
    * The role the session was created with (capability `session_roles`), without its prompt:
-   * `{id, name, avatar?: {glyph, color}, access?: "readonly"}`. It never changes; read it with
-   * readSessionRole, which also handles values this build does not know.
+   * `{id, name, avatar?: {glyph, color, icon?}, access?: "readonly"}`. It never changes; read
+   * it with readSessionRole, which also handles values this build does not know.
    */
   role?: unknown;
   messages?: KBrainMessage[];

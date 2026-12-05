@@ -79,10 +79,36 @@ type SessionRole struct {
 	Access string      `json:"access,omitempty"`
 }
 
-// RoleAvatar is a role's glyph and preset color name.
+// RoleAvatar is a role's glyph and preset color name, and the Kubai Icons name
+// of its icon when it has one (capability role_avatar_icons). The glyph stays
+// the fallback for clients that cannot show the icon.
 type RoleAvatar struct {
 	Glyph string `json:"glyph"`
 	Color string `json:"color"`
+	Icon  string `json:"icon,omitempty"`
+}
+
+// roleAvatarIconsCapability: a role's avatar may carry an icon name.
+const roleAvatarIconsCapability = "role_avatar_icons"
+
+// validRoleAvatarIcon reports whether name has the shape K-brain accepts for an
+// avatar icon: lowercase letters and digits in words joined by "-", at most 64
+// characters.
+func validRoleAvatarIcon(name string) bool {
+	if name == "" || len(name) > 64 {
+		return false
+	}
+	for _, word := range strings.Split(name, "-") {
+		if word == "" {
+			return false
+		}
+		for _, r := range word {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // ChildReportRef names one child-session report: the child's session id, its

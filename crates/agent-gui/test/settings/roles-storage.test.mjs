@@ -84,6 +84,40 @@ test("a backend with agent_roles lets @ name roles", async () => {
   );
 });
 
+test("role_avatar_icons decides whether a role write carries the avatar's icon", async () => {
+  const iconRole = (id) => ({
+    ...wireRole(id),
+    avatar: { glyph: "R", color: "blue", icon: "shield" },
+  });
+  for (const icons of [true, false]) {
+    await withBackend(
+      (path, method, body) =>
+        path === "/v1/health"
+          ? health({ session_roles: 1, ...(icons ? { role_avatar_icons: 1 } : {}) })
+          : Response.json({
+              version: "kbrain.agent.v1",
+              revision: method === "PUT" ? 6 : 5,
+              roles: method === "PUT" ? body.roles : [],
+            }),
+      async (requests) => {
+        const loaded = await roleStorage.loadKBrainRoleSettings();
+        assert.equal(loaded.roleAvatarIcons, icons);
+        const settings = settingsModule.normalizeSettings({
+          ...loaded,
+          roles: [iconRole(`icon-${icons}`)],
+        });
+        assert.equal(settings.roleAvatarIcons === true, icons);
+        await roleStorage.saveKBrainRoleSettings(settings);
+        const put = requests.find((request) => request.method === "PUT");
+        assert.deepEqual(
+          put.body.roles[0].avatar,
+          icons ? { glyph: "R", color: "blue", icon: "shield" } : { glyph: "R", color: "blue" },
+        );
+      },
+    );
+  }
+});
+
 test("a backend without session_roles is never asked for roles", async () => {
   await withBackend(
     (path) => {
@@ -92,7 +126,7 @@ test("a backend without session_roles is never asked for roles", async () => {
     },
     async (requests) => {
       const loaded = await roleStorage.loadKBrainRoleSettings();
-      assert.deepEqual(loaded, { roles: [], roleDispatch: false });
+      assert.deepEqual(loaded, { roles: [], roleDispatch: false, roleAvatarIcons: false });
       assert.equal(requests.length, 1);
     },
   );
@@ -105,7 +139,11 @@ test("a failed role read leaves roles hidden instead of failing the settings loa
         ? health({ session_roles: 1 })
         : new Response("broken", { status: 500 }),
     async () => {
-      assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), { roles: [], roleDispatch: false });
+      assert.deepEqual(await roleStorage.loadKBrainRoleSettings(), {
+        roles: [],
+        roleDispatch: false,
+        roleAvatarIcons: false,
+      });
     },
   );
 });

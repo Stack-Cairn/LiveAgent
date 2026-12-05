@@ -5,7 +5,8 @@ import { registerTranslations } from "../hostTranslations";
 
 registerTranslations({
   "zh-CN": {
-    "rolesPage.subtitle": "点卡片编辑职位；从卡片右上角的菜单启用、停用、删除，或用它开新会话。",
+    "rolesPage.subtitle":
+      "点卡片编辑职位；卡片右上角的菜单里也能编辑，还可以启用、停用、删除，或用它开新会话。",
     "rolesPage.more": "更多操作",
     "rolesPage.addPresets": "添加预置职位",
     "rolesPage.emptyBody":
@@ -31,7 +32,7 @@ registerTranslations({
   },
   "en-US": {
     "rolesPage.subtitle":
-      "Click a card to edit the role. Use the menu in its corner to enable, disable or delete it, or to start a conversation with it.",
+      "Click a card to edit the role. The menu in its corner also edits it, enables, disables or deletes it, or starts a conversation with it.",
     "rolesPage.more": "More actions",
     "rolesPage.addPresets": "Add preset roles",
     "rolesPage.emptyBody":

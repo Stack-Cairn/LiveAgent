@@ -573,7 +573,11 @@ export type RoleAvatarColor =
   | "blue"
   | "purple";
 
-export type RoleAvatar = { glyph: string; color: RoleAvatarColor };
+/**
+ * `icon` names a Kubai Icons line icon (capability role_avatar_icons); `glyph` stays the
+ * fallback for clients and moments that cannot show it.
+ */
+export type RoleAvatar = { glyph: string; color: RoleAvatarColor; icon?: string };
 
 /** A session role (K-brain capability session_roles). Several can be enabled at once. */
 export type Role = {
@@ -827,6 +831,8 @@ export type AppSettings = {
   rolesRevision?: number;
   /** The backend can open a child session with a role (agent_roles): @ can name roles. */
   roleDispatch?: boolean;
+  /** The backend stores an icon on a role's avatar (role_avatar_icons): the form offers icons. */
+  roleAvatarIcons?: boolean;
   ssh: SshSettings;
   remote: RemoteSettings;
   stt: SttSettings;

@@ -1,10 +1,21 @@
-// A role's avatar: one glyph on a round preset-color background. The colors are the role tokens
-// (tokens.css, --role-*), with a light and a dark text shade each, so all eight read in both
-// themes. Without an avatar the role shows the first letter of its name on gray.
+// A role's avatar on a round preset-color background: its Kubai Icons icon when it has one
+// (loaded on demand; the glyph shows meanwhile and when the icon cannot load), otherwise its
+// glyph. The colors are the role tokens (tokens.css, --role-*), with a light and a dark text
+// shade each, so all eight read in both themes. Without an avatar the role shows the first
+// letter of its name on gray.
 
+import { type ComponentType, lazy, Suspense } from "react";
 import { roleDisplayText, roleGlyph } from "../../lib/settings/roles";
 import type { RoleAvatarColor, RoleAvatar as RoleAvatarValue } from "../../lib/settings/types";
 import { cn } from "../../lib/shared/utils";
+import type { RoleAvatarIconProps } from "./RoleAvatarIcon";
+
+// A chunk that fails to load (an offline WebUI after an update) leaves the glyph.
+const RoleAvatarIcon = lazy<ComponentType<RoleAvatarIconProps>>(() =>
+  import("./RoleAvatarIcon").catch(() => ({
+    default: ({ fallback }: RoleAvatarIconProps) => fallback,
+  })),
+);
 
 const COLOR_CLASSES: Record<RoleAvatarColor, string> = {
   gray: "bg-role-gray/15 text-role-gray-foreground",
@@ -35,6 +46,14 @@ const SIZE_CLASSES = {
   lg: "size-10 text-lg",
 } as const;
 
+/** The icon's pixel size inside each circle, leaving the same margin as the glyph. */
+const ICON_SIZES: Record<keyof typeof SIZE_CLASSES, number> = { sm: 12, md: 16, lg: 26 };
+
+/** The accent color of an icon in a role color: the color's full hue (tokens.css, --role-*). */
+export function roleIconColor(color: RoleAvatarColor): string {
+  return `var(--role-${color})`;
+}
+
 export function RoleAvatar(props: {
   name: string;
   avatar?: RoleAvatarValue;
@@ -53,6 +72,7 @@ export function RoleAvatar(props: {
       aria-label={name}
       title={title || undefined}
       data-role-avatar={avatar?.color ?? "gray"}
+      data-role-avatar-icon={avatar?.icon}
       className={cn(
         "inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full leading-none",
         COLOR_CLASSES[avatar?.color ?? "gray"],
@@ -60,7 +80,18 @@ export function RoleAvatar(props: {
         className,
       )}
     >
-      {glyph}
+      {avatar?.icon ? (
+        <Suspense fallback={glyph}>
+          <RoleAvatarIcon
+            name={avatar.icon}
+            size={ICON_SIZES[size]}
+            color={roleIconColor(avatar.color)}
+            fallback={glyph}
+          />
+        </Suspense>
+      ) : (
+        glyph
+      )}
     </span>
   );
 }

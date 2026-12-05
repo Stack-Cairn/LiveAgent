@@ -155,6 +155,7 @@ export function RolesSection(props: {
         <RoleModal
           initialData={editing === "new" ? undefined : editing}
           modelOptions={modelOptions}
+          avatarIcons={settings.roleAvatarIcons === true}
           onSave={save}
           onClose={() => setEditing(null)}
         />

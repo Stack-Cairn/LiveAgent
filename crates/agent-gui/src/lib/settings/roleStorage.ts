@@ -12,10 +12,16 @@ import { forgetRoleWireOriginals } from "@liveagent/ui/lib/settings/roles";
 import { createKBrainClient } from "../kbrain/client";
 import { getKBrainRoles, replaceKBrainRoles } from "../kbrain/roles";
 import { subscribeKBrainRuntimeConnection } from "../kbrain/runtimeConnection";
-import { KBRAIN_SESSION_ROLES_CAPABILITY } from "../kbrain/types";
+import {
+  KBRAIN_ROLE_AVATAR_ICONS_CAPABILITY,
+  KBRAIN_SESSION_ROLES_CAPABILITY,
+} from "../kbrain/types";
 import type { AppSettings } from "./index";
 
-type RoleSettings = Pick<AppSettings, "roles" | "rolesRevision" | "roleDispatch">;
+type RoleSettings = Pick<
+  AppSettings,
+  "roles" | "rolesRevision" | "roleDispatch" | "roleAvatarIcons"
+>;
 
 /** The writer of edits made in this window. */
 const LOCAL_WRITER = "local";
@@ -56,9 +62,9 @@ function recordOwnWrite(writer: string | null, base: number | undefined, revisio
 }
 
 /**
- * The role table, or no roles (and no revision) when the backend lacks the capability, and
- * whether @ can name roles (agent_roles). roleDispatch is always set, so a load replaces a
- * stored value.
+ * The role table, or no roles (and no revision) when the backend lacks the capability,
+ * whether @ can name roles (agent_roles) and whether avatars may carry an icon
+ * (role_avatar_icons). Both flags are always set, so a load replaces a stored value.
  */
 export async function loadKBrainRoleSettings(): Promise<RoleSettings> {
   watchConnection();
@@ -66,19 +72,20 @@ export async function loadKBrainRoleSettings(): Promise<RoleSettings> {
     const health = await createKBrainClient().getHealth();
     lastLoadFailed = false;
     if (!hasFrozenCapability(health, KBRAIN_SESSION_ROLES_CAPABILITY)) {
-      return { roles: [], roleDispatch: false };
+      return { roles: [], roleDispatch: false, roleAvatarIcons: false };
     }
     const table = await getKBrainRoles();
     return {
       roles: table.roles,
       rolesRevision: table.revision,
       roleDispatch: hasFrozenCapability(health, KBRAIN_AGENT_ROLES_CAPABILITY),
+      roleAvatarIcons: hasFrozenCapability(health, KBRAIN_ROLE_AVATAR_ICONS_CAPABILITY),
     };
   } catch (error) {
     // Roles stay hidden until a retry succeeds; the rest of the settings still load.
     lastLoadFailed = true;
     console.warn("Failed to load K-brain roles", error);
-    return { roles: [], roleDispatch: false };
+    return { roles: [], roleDispatch: false, roleAvatarIcons: false };
   }
 }
 
@@ -102,7 +109,10 @@ async function writeRoles(
   const base =
     next.rolesRevision === undefined ? undefined : ownRevision(writer, next.rolesRevision);
   try {
-    const table = await replaceKBrainRoles(next.roles, base);
+    // The flag the settings loaded with the table: a backend without it refuses an icon.
+    const table = await replaceKBrainRoles(next.roles, base, {
+      avatarIcons: next.roleAvatarIcons === true,
+    });
     recordOwnWrite(writer, base, table.revision);
     return { roles: table.roles, rolesRevision: table.revision };
   } catch (error) {
