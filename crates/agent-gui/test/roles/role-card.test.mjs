@@ -130,8 +130,10 @@ test("the menu and the card call their handlers; no start item without the host'
       card.querySelector("[data-role-card-action='start']").click();
       card.querySelector("[data-role-card-action='delete']").click();
       card.querySelector("button[aria-label='编辑职位“审查官”']").click();
+      card.querySelector("[data-role-card-action='edit']").click();
     });
-    assert.deepEqual(calls, [["enabled", false], "start", "delete", "edit"]);
+    assert.deepEqual(calls, [["enabled", false], "start", "delete", "edit", "edit"]);
+    assert.match(card.querySelector("[data-role-card-action='edit']").textContent, /编辑/);
     assert.match(
       card.querySelector("[data-role-card-menu]").getAttribute("aria-label"),
       /“审查官”的操作/,
