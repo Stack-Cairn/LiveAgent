@@ -26,10 +26,12 @@ export const ROLE_LIMITS = {
   prompt: 20000,
   glyphChars: 8,
   glyphBytes: 32,
+  icon: 64,
   model: 256,
 } as const;
 
 const ROLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ROLE_AVATAR_ICON = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const REASONING: readonly string[] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const ZERO_WIDTH_JOINER = "‍";
 
@@ -40,7 +42,7 @@ export type RoleWire = {
   description: string;
   prompt: string;
   enabled: boolean;
-  avatar?: { glyph: string; color: string };
+  avatar?: { glyph: string; color: string; icon?: string };
   model?: { provider: string; model: string; reasoning?: string };
   access?: string;
 };
@@ -73,13 +75,21 @@ function readString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+/** An avatar icon name K-brain accepts (role_avatar_icons): lowercase words joined by "-". */
+export function isRoleAvatarIcon(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length <= ROLE_LIMITS.icon && ROLE_AVATAR_ICON.test(value)
+  );
+}
+
 function readAvatar(value: unknown): RoleAvatar | undefined {
   if (!value || typeof value !== "object") return undefined;
   const source = value as Record<string, unknown>;
   const glyph = readString(source.glyph).trim();
   if (!glyph) return undefined;
   const color = ROLE_AVATAR_COLORS.find((item) => item === source.color) ?? "gray";
-  return { glyph, color };
+  // An icon name this version cannot use reads as none; the glyph still shows.
+  return { glyph, color, ...(isRoleAvatarIcon(source.icon) ? { icon: source.icon } : {}) };
 }
 
 function readModel(value: unknown): Role["model"] {
@@ -172,7 +182,10 @@ function sameJson(left: object | undefined, right: object | undefined): boolean 
   return text(left) === text(right);
 }
 
-function roleToWire(role: Role): RoleWire {
+/** `avatarIcons`: the backend stores avatar icons (role_avatar_icons); others refuse the field. */
+type RoleWireOptions = { avatarIcons?: boolean };
+
+function roleToWire(role: Role, options: RoleWireOptions): RoleWire {
   const original = wireOriginals.get(role.id);
   const read = original ? readRole(original) : undefined;
   // Unknown top-level fields stay; the known ones are set below.
@@ -186,7 +199,12 @@ function roleToWire(role: Role): RoleWire {
     enabled: role.enabled,
   };
   if (original?.avatar && read && sameJson(read.avatar, role.avatar)) wire.avatar = original.avatar;
-  else if (role.avatar) wire.avatar = { glyph: role.avatar.glyph, color: role.avatar.color };
+  else if (role.avatar) {
+    const { glyph, color, icon } = role.avatar;
+    // A backend that sent an icon stores icons; without the capability the glyph goes alone.
+    const icons = options.avatarIcons === true || read?.avatar?.icon !== undefined;
+    wire.avatar = { glyph, color, ...(icon && icons ? { icon } : {}) };
+  }
   if (original?.model && read && sameJson(read.model, role.model)) wire.model = original.model;
   else if (role.model) {
     wire.model = {
@@ -201,17 +219,18 @@ function roleToWire(role: Role): RoleWire {
   return wire as RoleWire;
 }
 
-export function rolesToWire(roles: readonly Role[]): RoleWire[] {
-  return roles.map(roleToWire);
+export function rolesToWire(roles: readonly Role[], options: RoleWireOptions = {}): RoleWire[] {
+  return roles.map((role) => roleToWire(role, options));
 }
 
 /**
- * The settings' role fields: the table, its revision only when the backend has roles, and
- * roleDispatch only when it can also open child sessions with a role.
+ * The settings' role fields: the table, its revision only when the backend has roles,
+ * roleDispatch only when it can also open child sessions with a role and roleAvatarIcons only
+ * when it stores avatar icons.
  */
 export function normalizeRoleSettings(
   input: Partial<AppSettings>,
-): Pick<AppSettings, "roles" | "rolesRevision" | "roleDispatch"> {
+): Pick<AppSettings, "roles" | "rolesRevision" | "roleDispatch" | "roleAvatarIcons"> {
   const revision = input.rolesRevision;
   const hasRevision =
     typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0;
@@ -219,6 +238,7 @@ export function normalizeRoleSettings(
     roles: readRoles(input.roles, false),
     ...(hasRevision ? { rolesRevision: revision } : {}),
     ...(hasRevision && input.roleDispatch === true ? { roleDispatch: true } : {}),
+    ...(hasRevision && input.roleAvatarIcons === true ? { roleAvatarIcons: true } : {}),
   };
 }
 
@@ -237,7 +257,7 @@ export function explainRoleSaveError(text: string, translate: (key: string) => s
     : text;
 }
 
-type RoleFieldProblem = "name" | "description" | "prompt" | "glyph" | "model";
+type RoleFieldProblem = "name" | "description" | "prompt" | "glyph" | "icon" | "model";
 
 /** The first field K-brain would reject (validateRole), or null. */
 export function roleFieldProblem(role: Omit<Role, "id" | "enabled">): RoleFieldProblem | null {
@@ -257,6 +277,7 @@ export function roleFieldProblem(role: Omit<Role, "id" | "enabled">): RoleFieldP
   ) {
     return "glyph";
   }
+  if (role.avatar?.icon !== undefined && !isRoleAvatarIcon(role.avatar.icon)) return "icon";
   const model = role.model;
   if (
     model &&
@@ -292,6 +313,11 @@ export function roleGlyph(glyph: string): string {
   return [...text][0] ?? "";
 }
 
+/** The glyph stored with an icon avatar, for clients without icons: the name's initial. */
+export function roleIconGlyph(name: string): string {
+  return roleGlyph(roleDisplayText(name)).toUpperCase() || "?";
+}
+
 /**
  * A summary's `role`. Only the backend's field marks a role; text is cleaned for display, an
  * unknown color reads as gray and any access value other than default reads as read-only.
@@ -307,7 +333,9 @@ export function readSessionRole(value: unknown): SessionRole | undefined {
   return {
     id,
     name: roleDisplayText(readString(source.name)) || id,
-    ...(avatar && glyph ? { avatar: { glyph, color: avatar.color } } : {}),
+    ...(avatar && glyph
+      ? { avatar: { glyph, color: avatar.color, ...(avatar.icon ? { icon: avatar.icon } : {}) } }
+      : {}),
     ...(access && access !== "default" ? { access: "readonly" as const } : {}),
   };
 }
@@ -319,6 +347,7 @@ export function sameSessionRole(left?: SessionRole, right?: SessionRole): boolea
       left?.name === right?.name &&
       left?.avatar?.glyph === right?.avatar?.glyph &&
       left?.avatar?.color === right?.avatar?.color &&
+      left?.avatar?.icon === right?.avatar?.icon &&
       left?.access === right?.access)
   );
 }

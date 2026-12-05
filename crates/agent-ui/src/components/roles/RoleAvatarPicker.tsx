@@ -1,14 +1,28 @@
-// Picks a role's avatar: one of 24 preset emoji or a typed emoji / one or two characters, on one
-// of the eight preset colors. "No avatar" clears it; the role then shows its name's initial.
+// Picks a role's avatar on one of the eight preset colors: a Kubai Icons icon when the backend
+// stores icons (role_avatar_icons), or one of 24 preset emoji; a switch shows one of the two
+// lists at a time. An icon avatar keeps the name's
+// initial as its glyph, for clients that cannot show the icon. "No avatar" clears it; the role
+// then shows its name's initial. The icon list loads only while this picker is shown.
 
 import "@liveagent/ui/i18n/namespaces/roles";
+import { type ComponentType, lazy, Suspense, useState } from "react";
 import { useLocale } from "../../i18n/index";
-import { ROLE_AVATAR_COLORS } from "../../lib/settings/roles";
+import { ROLE_AVATAR_COLORS, roleIconGlyph } from "../../lib/settings/roles";
 import type { RoleAvatar as RoleAvatarValue } from "../../lib/settings/types";
 import { cn } from "../../lib/shared/utils";
 import { Check } from "../IconSet";
-import { Input } from "../ui/input";
-import { ROLE_AVATAR_COLOR_CLASSES, RoleAvatar } from "./RoleAvatar";
+import { ROLE_AVATAR_COLOR_CLASSES, RoleAvatar, roleIconColor } from "./RoleAvatar";
+
+type IconPickerProps = { selected?: string; color: string; onPick: (icon: string) => void };
+
+function IconPickerUnavailable() {
+  const { t } = useLocale();
+  return <p className="text-xs text-muted-foreground">{t("roles.form.iconLoadFailed")}</p>;
+}
+
+const RoleAvatarIconPicker = lazy<ComponentType<IconPickerProps>>(() =>
+  import("./RoleAvatarIconPicker").catch(() => ({ default: IconPickerUnavailable })),
+);
 
 const PRESET_GLYPHS = [
   "🧐",
@@ -41,23 +55,22 @@ export function RoleAvatarPicker(props: {
   name: string;
   value?: RoleAvatarValue;
   onChange: (value: RoleAvatarValue | undefined) => void;
+  /** The backend stores avatar icons (role_avatar_icons): the icon picker is offered. */
+  icons?: boolean;
 }) {
-  const { name, value, onChange } = props;
+  const { name, value, onChange, icons = false } = props;
   const { t } = useLocale();
   const color = value?.color ?? "gray";
-  const pick = (glyph: string) => onChange(glyph ? { glyph, color } : undefined);
+  const emoji = value && !value.icon ? value.glyph : undefined;
+  // Which list is shown: it opens on the kind the avatar already is, icons when there is none.
+  const [mode, setMode] = useState<"icon" | "emoji">(icons && !emoji ? "icon" : "emoji");
+  const showIcons = icons && mode === "icon";
+  // Icons are colored, so the first pick starts on blue, not on the gray of "no avatar".
+  const iconColor = value ? color : "blue";
   return (
     <div className="space-y-3" data-role-avatar-picker="">
       <div className="flex flex-wrap items-center gap-3">
         <RoleAvatar name={name || "?"} avatar={value} size="lg" />
-        <Input
-          variant="plain"
-          aria-label={t("roles.form.glyph")}
-          className="w-40"
-          value={value?.glyph ?? ""}
-          placeholder={t("roles.form.glyphPlaceholder")}
-          onChange={(event) => pick(event.currentTarget.value)}
-        />
         <button
           type="button"
           onClick={() => onChange(undefined)}
@@ -70,25 +83,60 @@ export function RoleAvatarPicker(props: {
           {t("roles.form.avatarNone")}
         </button>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {PRESET_GLYPHS.map((glyph) => (
-          <button
-            key={glyph}
-            type="button"
-            aria-label={glyph}
-            aria-pressed={value?.glyph === glyph}
-            onClick={() => pick(glyph)}
-            className={cn(
-              "flex size-8 items-center justify-center rounded-md border text-base transition-colors",
-              value?.glyph === glyph
-                ? "border-primary bg-muted"
-                : "border-transparent hover:bg-muted",
-            )}
+      {icons ? (
+        <div className="inline-flex rounded-md border border-border p-0.5">
+          {(["icon", "emoji"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              data-role-avatar-mode={item}
+              aria-pressed={mode === item}
+              onClick={() => setMode(item)}
+              className={cn(
+                "rounded-sm px-2.5 py-1 text-xs transition-colors",
+                mode === item
+                  ? "bg-muted text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t(item === "icon" ? "roles.form.icon" : "roles.form.emoji")}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {showIcons ? (
+        <div>
+          <Suspense
+            fallback={
+              <p className="text-xs text-muted-foreground">{t("roles.form.iconLoading")}</p>
+            }
           >
-            {glyph}
-          </button>
-        ))}
-      </div>
+            <RoleAvatarIconPicker
+              selected={value?.icon}
+              color={roleIconColor(iconColor)}
+              onPick={(icon) => onChange({ glyph: roleIconGlyph(name), color: iconColor, icon })}
+            />
+          </Suspense>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {PRESET_GLYPHS.map((glyph) => (
+            <button
+              key={glyph}
+              type="button"
+              aria-label={glyph}
+              aria-pressed={emoji === glyph}
+              onClick={() => onChange({ glyph, color })}
+              className={cn(
+                "flex size-8 items-center justify-center rounded-md border text-base transition-colors",
+                emoji === glyph ? "border-primary bg-muted" : "border-transparent hover:bg-muted",
+              )}
+            >
+              {glyph}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">{t("roles.form.color")}</span>
         {ROLE_AVATAR_COLORS.map((item) => (
@@ -99,7 +147,7 @@ export function RoleAvatarPicker(props: {
             aria-label={t(`roles.color.${item}`)}
             aria-pressed={color === item}
             disabled={!value}
-            onClick={() => value && onChange({ glyph: value.glyph, color: item })}
+            onClick={() => value && onChange({ ...value, color: item })}
             className={cn(
               "flex size-6 items-center justify-center rounded-full ring-offset-1 ring-offset-background transition disabled:opacity-40",
               ROLE_AVATAR_COLOR_CLASSES[item],

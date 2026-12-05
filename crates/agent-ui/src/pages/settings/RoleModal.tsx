@@ -30,7 +30,7 @@ import { Switch } from "../../components/ui/switch";
 import { Textarea } from "../../components/ui/textarea";
 import { useLocale } from "../../i18n/index";
 import { parseModelValue, toModelValue } from "../../lib/models/modelValue";
-import { ROLE_LIMITS, roleFieldProblem } from "../../lib/settings/roles";
+import { ROLE_LIMITS, roleFieldProblem, roleIconGlyph } from "../../lib/settings/roles";
 import type { ReasoningLevel, Role } from "../../lib/settings/types";
 import { ModelPicker, type ModelPickerOption } from "./modelPicker";
 
@@ -62,10 +62,12 @@ function Counter(props: { count: number; max: number }) {
 export function RoleModal(props: {
   initialData?: Role;
   modelOptions: ModelPickerOption[];
+  /** The backend stores avatar icons (role_avatar_icons): the avatar picker offers icons. */
+  avatarIcons?: boolean;
   onSave: (data: RoleFormData) => void;
   onClose: () => void;
 }) {
-  const { initialData, modelOptions, onSave, onClose } = props;
+  const { initialData, modelOptions, avatarIcons = false, onSave, onClose } = props;
   const { t } = useLocale();
   const [name, setName] = useState(initialData?.name ?? "");
   const [description, setDescription] = useState(initialData?.description ?? "");
@@ -87,7 +89,14 @@ export function RoleModal(props: {
     name: name.trim(),
     description,
     prompt,
-    ...(avatar ? { avatar: { glyph: avatar.glyph.trim(), color: avatar.color } } : {}),
+    // An icon avatar's glyph follows the name, so clients without icons show its initial.
+    ...(avatar
+      ? {
+          avatar: avatar.icon
+            ? { glyph: roleIconGlyph(name), color: avatar.color, icon: avatar.icon }
+            : { glyph: avatar.glyph.trim(), color: avatar.color },
+        }
+      : {}),
     ...(model ? { model } : {}),
     ...(readonly ? { access: "readonly" as const } : {}),
   };
@@ -161,7 +170,12 @@ export function RoleModal(props: {
           </FormField>
           <FormField>
             <Label>{t("roles.form.avatar")}</Label>
-            <RoleAvatarPicker name={name} value={avatar} onChange={setAvatar} />
+            <RoleAvatarPicker
+              name={name}
+              value={avatar}
+              onChange={setAvatar}
+              icons={avatarIcons}
+            />
           </FormField>
           <FormField>
             <Label>{t("roles.form.model")}</Label>

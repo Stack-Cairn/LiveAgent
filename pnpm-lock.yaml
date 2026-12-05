@@ -19,6 +19,8 @@ overrides:
   '@types/react-dom': 19.2.3
   '@vitejs/plugin-react': 6.0.1
   katex: 0.18.4
+  kubai-icons: 0.21.1
+  kubai-icons-react: 0.21.1
   monaco-editor: 0.56.0
   postcss: 8.5.8
   react: 19.2.4
@@ -101,6 +103,12 @@ importers:
       katex:
         specifier: 0.18.4
         version: 0.18.4
+      kubai-icons:
+        specifier: 0.21.1
+        version: 0.21.1
+      kubai-icons-react:
+        specifier: 0.21.1
+        version: 0.21.1(react@19.2.4)
       monaco-editor:
         specifier: 0.56.0
         version: 0.56.0
@@ -228,6 +236,12 @@ importers:
       katex:
         specifier: 0.18.4
         version: 0.18.4
+      kubai-icons:
+        specifier: 0.21.1
+        version: 0.21.1
+      kubai-icons-react:
+        specifier: 0.21.1
+        version: 0.21.1(react@19.2.4)
       monaco-editor:
         specifier: 0.56.0
         version: 0.56.0
@@ -379,6 +393,12 @@ importers:
       jszip:
         specifier: ^3.10.1
         version: 3.10.1
+      kubai-icons:
+        specifier: 0.21.1
+        version: 0.21.1
+      kubai-icons-react:
+        specifier: 0.21.1
+        version: 0.21.1(react@19.2.4)
       mdast-util-from-markdown:
         specifier: 2.0.3
         version: 2.0.3
@@ -3371,6 +3391,14 @@ packages:
     resolution: {integrity: sha512-6URO7pnqtOnyvSsXfW6+8C9j1lfcicxUCysXO0RgMtHTZ96HqCXh29op8iabeQW5JeIc8dJWwzSdJVWDokeScQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
+
+  kubai-icons-react@0.21.1:
+    resolution: {integrity: sha512-GPTY2zAAczlDe+Y0eA9evnyHTTWgoU7if/il0lxH48Kp5jbpUT/dKuG44vVBPPPBE0vyi7lmJnrqHCrWOvARjg==}
+    peerDependencies:
+      react: 19.2.4
+
+  kubai-icons@0.21.1:
+    resolution: {integrity: sha512-9fMhA888RTsp64e0gZPADjKGCOnlK9yQRfUFi1zkMJrc9Puf7b+aCwtxdSPfhAWDPRxySo4HHRyBq8zC3s7BJg==}
 
   layout-base@1.0.2:
     resolution: {integrity: sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==}
@@ -7849,6 +7877,13 @@ snapshots:
       unbash: 6.0.5
       yaml: 2.9.1
       zod: 4.6.7
+
+  kubai-icons-react@0.21.1(react@19.2.4):
+    dependencies:
+      kubai-icons: 0.21.1
+      react: 19.2.4
+
+  kubai-icons@0.21.1: {}
 
   layout-base@1.0.2: {}
 

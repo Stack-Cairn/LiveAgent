@@ -36,15 +36,19 @@ export function getKBrainRoles(): Promise<KBrainRoleTable> {
   return requestRoles("/v1/roles");
 }
 
-/** Replaces the table; rejects with status 409 when it changed since `baseRevision`. */
+/**
+ * Replaces the table; rejects with status 409 when it changed since `baseRevision`.
+ * `avatarIcons`: the backend stores avatar icons (role_avatar_icons); otherwise none is sent.
+ */
 export function replaceKBrainRoles(
   roles: readonly Role[],
   baseRevision: number | undefined,
+  options: { avatarIcons?: boolean } = {},
 ): Promise<KBrainRoleTable> {
   return requestRoles("/v1/roles", {
     method: "PUT",
     body: JSON.stringify({
-      roles: rolesToWire(roles),
+      roles: rolesToWire(roles, options),
       ...(baseRevision === undefined ? {} : { baseRevision }),
     }),
   });

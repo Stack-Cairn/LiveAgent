@@ -29,6 +29,8 @@
     "hast-util-from-html": "^2.0.3",
     "ical.js": "^2.2.1",
     "jszip": "^3.10.1",
+    "kubai-icons": "0.21.1",
+    "kubai-icons-react": "0.21.1",
     "mdast-util-from-markdown": "2.0.3",
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
