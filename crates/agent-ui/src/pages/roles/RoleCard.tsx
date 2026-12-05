@@ -1,7 +1,7 @@
 // One role on the roles page, drawn as a badge on a lanyard: the strip on top takes the avatar's
 // color, then the avatar, the name with its read-only mark, up to three lines of duties (the
 // full text on hover and in the form) and the model. Clicking the card edits the role; the
-// corner menu enables or disables it, starts a conversation with it or deletes it.
+// corner menu edits it too, enables or disables it, starts a conversation with it or deletes it.
 
 import "@liveagent/ui/i18n/namespaces/roles";
 import "@liveagent/ui/i18n/namespaces/rolesPage";
@@ -122,6 +122,9 @@ export function RoleCard(props: {
           <MoreHorizontal className="size-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-w-72">
+          <DropdownMenuItem data-role-card-action="edit" onSelect={onEdit}>
+            {t("roles.section.edit")}
+          </DropdownMenuItem>
           <DropdownMenuItem
             data-role-card-action="toggle"
             onSelect={() => onSetEnabled(!role.enabled)}

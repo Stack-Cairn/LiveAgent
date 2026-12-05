@@ -279,16 +279,20 @@ async fn refresh_kbrain_snapshot(
     let mcp = kbrain_gateway_resource(connection, "/v1/mcp").await?;
     apply_kbrain_mcp_settings(snapshot, &mcp)?;
     // A full snapshot must clear old roles even when the current backend cannot supply them.
-    let (roles, revision, dispatch) = read_kbrain_roles(connection).await.unwrap_or_default();
+    let (roles, revision, dispatch, avatar_icons) =
+        read_kbrain_roles(connection).await.unwrap_or_default();
     snapshot["roles"] = Value::Array(roles);
     snapshot["rolesRevision"] = Value::from(revision);
     snapshot["roleDispatch"] = Value::Bool(dispatch);
+    snapshot["roleAvatarIcons"] = Value::Bool(avatar_icons);
     Ok(backend)
 }
 
+/// The role table, its revision, whether @ can name roles (agent_roles) and whether a role's
+/// avatar may carry an icon (role_avatar_icons).
 async fn read_kbrain_roles(
     connection: &KBrainBackendConnection,
-) -> Option<(Vec<Value>, Option<u64>, bool)> {
+) -> Option<(Vec<Value>, Option<u64>, bool, bool)> {
     let health = kbrain_gateway_resource(connection, "/v1/health")
         .await
         .ok()?;
@@ -312,6 +316,7 @@ async fn read_kbrain_roles(
         table.roles,
         Some(table.revision),
         capabilities["agent_roles"].as_f64() == Some(1.0),
+        capabilities["role_avatar_icons"].as_f64() == Some(1.0),
     ))
 }
 
@@ -365,7 +370,9 @@ mod role_snapshot_tests {
         let server = tokio::spawn(async move { axum::serve(listener, backend).await.unwrap() });
         let role = json!({"id": "reviewer", "name": "Reviewer", "access": "readonly"});
         let mut snapshot = merge_settings_sync_snapshot(json!({}), None).unwrap();
-        *health.lock().unwrap() = json!({"capabilities": {"session_roles": 1, "agent_roles": 1}});
+        *health.lock().unwrap() = json!({
+            "capabilities": {"session_roles": 1, "agent_roles": 1, "role_avatar_icons": 1}
+        });
         *table.lock().unwrap() = (
             StatusCode::OK,
             json!({"revision": 0, "roles": [role.clone()]}),
@@ -376,6 +383,7 @@ mod role_snapshot_tests {
         assert_eq!(snapshot["roles"], json!([role]));
         assert_eq!(snapshot["rolesRevision"], 0);
         assert_eq!(snapshot["roleDispatch"], true);
+        assert_eq!(snapshot["roleAvatarIcons"], true);
 
         *health.lock().unwrap() = json!({"capabilities": {"session_roles": 1}});
         *table.lock().unwrap() = (StatusCode::OK, json!({"revision": 9, "roles": []}));
@@ -385,6 +393,7 @@ mod role_snapshot_tests {
         assert_eq!(snapshot["roles"], json!([]));
         assert_eq!(snapshot["rolesRevision"], 9);
         assert_eq!(snapshot["roleDispatch"], false);
+        assert_eq!(snapshot["roleAvatarIcons"], false);
 
         for (capabilities, status, reply, expected_reads) in [
             (json!({"agent_roles": 1}), StatusCode::OK, json!({}), 2),
@@ -403,14 +412,19 @@ mod role_snapshot_tests {
         ] {
             *health.lock().unwrap() = json!({"capabilities": capabilities});
             *table.lock().unwrap() = (status, reply);
-            let mut stale =
-                json!({"roles": [{"id":"old"}], "rolesRevision": 42, "roleDispatch": true});
+            let mut stale = json!({
+                "roles": [{"id":"old"}],
+                "rolesRevision": 42,
+                "roleDispatch": true,
+                "roleAvatarIcons": true
+            });
             refresh_kbrain_snapshot(&mut stale, &connection)
                 .await
                 .unwrap();
             assert_eq!(stale["roles"], json!([]));
             assert_eq!(stale["rolesRevision"], Value::Null);
             assert_eq!(stale["roleDispatch"], false);
+            assert_eq!(stale["roleAvatarIcons"], false);
             assert_eq!(
                 requests.load(std::sync::atomic::Ordering::Relaxed),
                 expected_reads

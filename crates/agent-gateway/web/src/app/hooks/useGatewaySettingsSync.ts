@@ -78,6 +78,7 @@ function withBackendRoles(redacted: AppSettings, source: AppSettings): AppSettin
     roles: source.roles,
     rolesRevision: source.rolesRevision,
     roleDispatch: source.roleDispatch,
+    roleAvatarIcons: source.roleAvatarIcons,
   };
 }
 

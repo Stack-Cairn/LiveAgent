@@ -1052,7 +1052,11 @@ func startSessionRole(value any) map[string]any {
 		glyph, _ := avatar["glyph"].(string)
 		color, _ := avatar["color"].(string)
 		if glyph != "" && color != "" {
-			role["avatar"] = map[string]any{"glyph": clampText(glyph, 16), "color": color}
+			out := map[string]any{"glyph": clampText(glyph, 16), "color": color}
+			if icon, _ := avatar["icon"].(string); validRoleAvatarIcon(icon) {
+				out["icon"] = icon
+			}
+			role["avatar"] = out
 		}
 	}
 	if access, ok := source["access"].(string); ok && access != "" {

@@ -60,15 +60,29 @@ pub(crate) fn role_json(role: Option<&serde_json::Value>) -> String {
     out.insert("id".into(), id.into());
     if let Some(glyph) = text(&role["avatar"]["glyph"]) {
         let color = text(&role["avatar"]["color"]).unwrap_or_else(|| "gray".to_string());
-        out.insert(
-            "avatar".into(),
-            serde_json::json!({ "glyph": glyph, "color": color }),
-        );
+        let mut avatar = serde_json::json!({ "glyph": glyph, "color": color });
+        if let Some(icon) = role_avatar_icon(&role["avatar"]["icon"]) {
+            avatar["icon"] = icon.into();
+        }
+        out.insert("avatar".into(), avatar);
     }
     if text(&role["access"]).is_some_and(|access| access != "default") {
         out.insert("access".into(), "readonly".into());
     }
     serde_json::Value::Object(out).to_string()
+}
+
+/// An avatar's icon name (K-brain role_avatar_icons) when it has the shape K-brain accepts:
+/// lowercase letters and digits in words joined by "-", at most 64 characters.
+fn role_avatar_icon(value: &serde_json::Value) -> Option<&str> {
+    let icon = value.as_str()?;
+    let words = icon.split('-').all(|word| {
+        !word.is_empty()
+            && word
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+    });
+    (icon.len() <= 64 && words).then_some(icon)
 }
 
 /// The summary's role back from ConversationSummary.role_json; None when empty or not an object.
@@ -414,6 +428,35 @@ mod history_sync_v2_tests {
         assert_eq!(role_json(Some(&serde_json::json!("role-1"))), "");
         let default_access = role_json(Some(&serde_json::json!({"id": "r", "access": "default"})));
         assert_eq!(default_access, r#"{"id":"r","name":"r"}"#);
+    }
+
+    #[test]
+    fn v2_history_sync_keeps_a_valid_avatar_icon_only() {
+        let avatar = |icon: serde_json::Value| {
+            let json = role_json(Some(&serde_json::json!({
+                "id": "r", "name": "R", "avatar": {"glyph": "R", "color": "blue", "icon": icon}
+            })));
+            serde_json::from_str::<serde_json::Value>(&json).expect("role JSON")["avatar"].clone()
+        };
+        assert_eq!(
+            avatar(serde_json::json!("magnifying-glass")),
+            serde_json::json!({"glyph": "R", "color": "blue", "icon": "magnifying-glass"})
+        );
+        for invalid in [
+            serde_json::json!("Search"),
+            serde_json::json!("-search"),
+            serde_json::json!("search--glass"),
+            serde_json::json!("search glass"),
+            serde_json::json!(""),
+            serde_json::json!("a".repeat(65)),
+            serde_json::json!(7),
+        ] {
+            assert_eq!(
+                avatar(invalid.clone()),
+                serde_json::json!({"glyph": "R", "color": "blue"}),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

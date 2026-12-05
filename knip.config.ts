@@ -184,8 +184,15 @@ export default {
       project: ["src/**/*.{ts,tsx}", "perf/**/*.{mjs,ts,tsx}", "test/**/*.{mjs,js}"],
       // @svgr/*: loaded by unplugin-icons through local-pkg (see
       // pnpm-workspace.yaml packageExtensions). remend: test-only, resolved
-      // through the shared UI package.
-      ignoreDependencies: ["@svgr/core", "@svgr/plugin-jsx", "remend"],
+      // through the shared UI package. kubai-icons*: test-only here (the role
+      // avatar tests mock them by name); the shared UI package imports them.
+      ignoreDependencies: [
+        "@svgr/core",
+        "@svgr/plugin-jsx",
+        "remend",
+        "kubai-icons",
+        "kubai-icons-react",
+      ],
     },
     "crates/agent-gui/e2e": {
       entry: ["wdio.conf.mjs", "specs/**/*.mjs", "scripts/*.mjs"],

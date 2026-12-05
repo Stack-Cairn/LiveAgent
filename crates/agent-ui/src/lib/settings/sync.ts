@@ -81,6 +81,8 @@ export type GatewaySettingsSyncPayload = {
   rolesRevision?: number | null;
   /** Desktop → WebUI: the backend opens child sessions with a role (agent_roles). */
   roleDispatch?: boolean;
+  /** Desktop → WebUI: the backend stores avatar icons (role_avatar_icons). */
+  roleAvatarIcons?: boolean;
   /** WebUI → receiver: the tab that made a role edit; its own earlier writes move the base. */
   rolesWriter?: string;
   projectPrompts?: Record<string, { prompt: string; strategy: "append" | "replace" }>;
@@ -239,7 +241,13 @@ export function redactCustomProvidersForWebStorage(
 
 /** Role capabilities and edits belong only to the desktop that supplied the table. */
 export function withoutGatewayRoles(settings: AppSettings): AppSettings {
-  return { ...settings, roles: [], rolesRevision: undefined, roleDispatch: undefined };
+  return {
+    ...settings,
+    roles: [],
+    rolesRevision: undefined,
+    roleDispatch: undefined,
+    roleAvatarIcons: undefined,
+  };
 }
 
 export function redactSettingsForWebStorage(settings: AppSettings): AppSettings {
@@ -1248,9 +1256,11 @@ export function buildGatewaySettingsSyncPayload(
     customProviders: redactCustomProvidersForGateway(settings.customProviders),
     mcp: settings.mcp,
     agents: settings.agents,
-    roles: rolesToWire(settings.roles),
+    // Without role_avatar_icons the backend refuses an avatar's icon, so none is sent.
+    roles: rolesToWire(settings.roles, { avatarIcons: settings.roleAvatarIcons === true }),
     rolesRevision: settings.rolesRevision ?? null,
     roleDispatch: settings.roleDispatch === true,
+    roleAvatarIcons: settings.roleAvatarIcons === true,
     ssh: redactSshSettingsForGateway(settings.ssh),
     remote: {
       enableWebTerminal: settings.remote.enableWebTerminal,
@@ -1420,6 +1430,9 @@ export function applyGatewaySettingsSyncPayload(
     roleDispatch: Object.hasOwn(source, "roleDispatch")
       ? source.roleDispatch === true
       : current.roleDispatch,
+    roleAvatarIcons: Object.hasOwn(source, "roleAvatarIcons")
+      ? source.roleAvatarIcons === true
+      : current.roleAvatarIcons,
     ssh: Object.hasOwn(source, "ssh")
       ? mergeSyncedSshSettings(current.ssh, source.ssh, sshSecretUpdates)
       : Object.hasOwn(source, "sshPatch")

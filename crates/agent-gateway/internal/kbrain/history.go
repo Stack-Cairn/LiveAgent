@@ -322,6 +322,9 @@ func roleJSON(role *SessionRole) string {
 			color = "gray"
 		}
 		out.Avatar = &RoleAvatar{Glyph: strings.TrimSpace(role.Avatar.Glyph), Color: color}
+		if validRoleAvatarIcon(role.Avatar.Icon) {
+			out.Avatar.Icon = role.Avatar.Icon
+		}
 	}
 	if access := strings.TrimSpace(role.Access); access != "" && access != "default" {
 		out.Access = "readonly"

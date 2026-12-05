@@ -36,6 +36,15 @@ func (r *Relay) settingsRoles(ctx context.Context) (json.RawMessage, json.RawMes
 	return table.Roles, json.RawMessage(strconv.FormatUint(table.Revision, 10))
 }
 
+// settingsRoleAvatarIcons returns the snapshot's roleAvatarIcons: whether
+// K-brain stores an icon on a role's avatar (role_avatar_icons). Without it the
+// WebUI offers no icons and leaves the field out of its role writes, which such
+// a backend would refuse.
+func (r *Relay) settingsRoleAvatarIcons(ctx context.Context) json.RawMessage {
+	health, err := r.client.verifiedHealth(ctx, handshakeCapabilityMaxAge)
+	return json.RawMessage(strconv.FormatBool(err == nil && health.FrozenCapability(roleAvatarIconsCapability)))
+}
+
 // maxRoleWritesPerWriter bounds what roleWriteLog remembers of one tab.
 const maxRoleWritesPerWriter = 32
 

@@ -266,3 +266,77 @@ func TestSessionSummaryRoleJSON(t *testing.T) {
 		t.Fatalf("default access: %s", got)
 	}
 }
+
+// role_avatar_icons: the relay's snapshot says whether K-brain stores avatar icons, so the
+// WebUI offers icons only where a role write with one would be accepted.
+func TestRelaySettingsSayWhetherAvatarsCarryIcons(t *testing.T) {
+	for _, test := range []struct {
+		name, capabilities, want string
+	}{
+		{"icons", `{"session_roles":1,"role_avatar_icons":1}`, "true"},
+		{"no icons", `{"session_roles":1}`, "false"},
+		{"other value", `{"session_roles":1,"role_avatar_icons":2}`, "false"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/health" {
+					_, _ = fmt.Fprintf(w, `{"status":"ok","version":"kbrain.agent.v1","capabilities":%s}`, test.capabilities)
+					return
+				}
+				http.NotFound(w, r)
+			}))
+			defer backend.Close()
+			client, _ := New(backend.URL, "", backend.Client())
+			relay, _ := NewRelay(client, "kb", ModelRef{}, "")
+			defer relay.Close()
+			if got := string(relay.settingsRoleAvatarIcons(context.Background())); got != test.want {
+				t.Fatalf("roleAvatarIcons=%s, want %s", got, test.want)
+			}
+		})
+	}
+	unreachable := httptest.NewServer(http.NotFoundHandler())
+	unreachable.Close()
+	client, _ := New(unreachable.URL, "", unreachable.Client())
+	relay, _ := NewRelay(client, "kb", ModelRef{}, "")
+	defer relay.Close()
+	if got := string(relay.settingsRoleAvatarIcons(context.Background())); got != "false" {
+		t.Fatalf("unreachable backend: roleAvatarIcons=%s", got)
+	}
+}
+
+// An avatar's icon reaches summaries and StartSession cards only with the shape K-brain
+// accepts; anything else leaves the glyph alone.
+func TestRoleAvatarIconPassesThroughWhenValid(t *testing.T) {
+	for _, test := range []struct {
+		icon string
+		keep bool
+	}{
+		{"magnifying-glass", true},
+		{"a11y", true},
+		{"Search", false},
+		{"-search", false},
+		{"search--glass", false},
+		{"search glass", false},
+		{strings.Repeat("a", 64), true},
+		{strings.Repeat("a", 65), false},
+	} {
+		summary := roleJSON(&SessionRole{ID: "r", Name: "R", Avatar: &RoleAvatar{Glyph: "R", Color: "blue", Icon: test.icon}})
+		var role struct {
+			Avatar map[string]any `json:"avatar"`
+		}
+		if err := json.Unmarshal([]byte(summary), &role); err != nil {
+			t.Fatal(err)
+		}
+		if _, has := role.Avatar["icon"]; has != test.keep || (test.keep && role.Avatar["icon"] != test.icon) {
+			t.Fatalf("summary icon %q: %s", test.icon, summary)
+		}
+		card := startSessionRole(map[string]any{"id": "r", "avatar": map[string]any{"glyph": "R", "color": "blue", "icon": test.icon}})
+		avatar, _ := card["avatar"].(map[string]any)
+		if _, has := avatar["icon"]; has != test.keep || avatar["glyph"] != "R" {
+			t.Fatalf("card icon %q: %+v", test.icon, card)
+		}
+	}
+	if card := startSessionRole(map[string]any{"id": "r", "avatar": map[string]any{"glyph": "R", "color": "blue", "icon": 7}}); card["avatar"].(map[string]any)["icon"] != nil {
+		t.Fatalf("a non-string icon passed: %+v", card)
+	}
+}

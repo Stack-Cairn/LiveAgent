@@ -40,6 +40,11 @@ func TestRelayMCPSettingsReadSaveClearAndFailure(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		if r.URL.Path == "/v1/health" {
+			// The snapshot reads role_avatar_icons from health; this backend has none.
+			_, _ = io.WriteString(w, `{"capabilities":{}}`)
+			return
+		}
 		if r.URL.Path != "/v1/mcp" {
 			t.Errorf("path=%s", r.URL)
 			return

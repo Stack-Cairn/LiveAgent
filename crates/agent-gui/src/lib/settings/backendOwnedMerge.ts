@@ -5,7 +5,7 @@ type BackendOwnedFields = Pick<
   PersistSettingsResult,
   "customProviders" | "ssh" | "stt" | "roles" | "rolesRevision"
 > &
-  Pick<AppSettings, "roleDispatch">;
+  Pick<AppSettings, "roleDispatch" | "roleAvatarIcons">;
 
 /** 保存后端权威字段：这些字段以 K-brain 返回的文档为准，合并回内存设置。 */
 const BACKEND_OWNED_KEYS = [
@@ -15,6 +15,7 @@ const BACKEND_OWNED_KEYS = [
   "roles",
   "rolesRevision",
   "roleDispatch",
+  "roleAvatarIcons",
 ] as const;
 
 /**
