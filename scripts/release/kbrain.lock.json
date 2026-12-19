@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "https://github.com/Stack-Cairn/K-brain",
-  "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
+  "sourceRevision": "e136777789ae3bf1d5d49b3001446269983563ba",
   "androidSourceRevision": "91837e643bc6693d4d64a965536c602384474bcd",
   "protocol": "kbrain.agent.v1",
   "requiredBackendFlags": [
@@ -47,65 +47,65 @@
   },
   "downloads": {
     "aarch64-apple-darwin": {
-      "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
+      "sourceRevision": "e136777789ae3bf1d5d49b3001446269983563ba",
       "assets": {
         "backend": "k-brain-darwin-arm64",
         "computer": "k-brain-computer-darwin-arm64"
       },
       "sha256": {
-        "backend": "6cb3b194afd806f08b63af1835bd71910f1f69d060d1063b823f5d9691212785",
-        "computer": "34eb65bbd089e21a6816f866f9a2a56d7879134736b8e2a8c1b20188067ca36c"
+        "backend": "09830a8bcbde6aee96a007e3cbd65ba306969f66f352fd15c5a06ad68c8b5ef4",
+        "computer": "c8de2f244b316c395b168b923f69bed7d9d7aa9a29ae2249be3553d0646ab1b5"
       },
       "urls": {
-        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-darwin-arm64",
-        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-computer-darwin-arm64"
+        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-darwin-arm64",
+        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-computer-darwin-arm64"
       }
     },
     "x86_64-apple-darwin": {
-      "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
+      "sourceRevision": "e136777789ae3bf1d5d49b3001446269983563ba",
       "assets": {
         "backend": "k-brain-darwin-x64",
         "computer": "k-brain-computer-darwin-x64"
       },
       "sha256": {
-        "backend": "759576e812c60ad66f841a29632e43203d1b50bc02d0e2b97096f51f4c49365a",
-        "computer": "3b247675f4072dd044dc83ff45237b2146a71f5573b777aeb1eda71969dd2662"
+        "backend": "4b124b64df2157a5bcc70e1a96676a0ff542595f700d16d77c6c397bdb5b9aad",
+        "computer": "324e628b1fd916a93486ea3fd0a7d7ac7ca832c81056eaa9cb3d8b8ff464d9d2"
       },
       "urls": {
-        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-darwin-x64",
-        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-computer-darwin-x64"
+        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-darwin-x64",
+        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-computer-darwin-x64"
       }
     },
     "x86_64-unknown-linux-gnu": {
-      "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
+      "sourceRevision": "e136777789ae3bf1d5d49b3001446269983563ba",
       "assets": {
         "backend": "k-brain-linux-x64",
         "computer": "k-brain-computer-linux-x64"
       },
       "sha256": {
-        "backend": "b657fb1cb817962c1e75050490327454501508cb57812b93a6728041f6ad983b",
-        "computer": "aa387fc1d889a536dfa432c7f3b7a1ee9f98c291a85f534fe92fae5efe90ade8"
+        "backend": "57c1cf4500b42a2c164f666bbdd9c0d4565fc1e5c72082b54fe564be971a3681",
+        "computer": "86a1c9f719be6858d59e7369339609f20db94e1aeb3be0a7704bc9800eaf4bc7"
       },
       "urls": {
-        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-linux-x64",
-        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-computer-linux-x64"
+        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-linux-x64",
+        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-computer-linux-x64"
       }
     },
     "x86_64-pc-windows-msvc": {
-      "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
+      "sourceRevision": "e136777789ae3bf1d5d49b3001446269983563ba",
       "assets": {
         "backend": "k-brain-windows-x64.exe",
         "computer": "k-brain-computer-windows-x64.exe"
       },
       "sha256": {
-        "backend": "60d2e6cfa442ab5da90d5c42677240e27fe1e1f4768070d9c5cc059cd8d3b544",
-        "computer": "d4a5f2e43a08f82ddfaba2ced878ee5c74084d3577972f7e1160954578d786fe"
+        "backend": "ced004f256d5ac3a7d8462416d252c75dc932b443108dd1e2a0fadd57719c737",
+        "computer": "1778a652c30252b967a21ff12d4fb799163a4ad9ff55159ca4504ae800ceaaf8"
       },
       "urls": {
-        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-windows-x64.exe",
-        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.54/k-brain-computer-windows-x64.exe"
+        "backend": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-windows-x64.exe",
+        "computer": "https://github.com/Stack-Cairn/K-brain/releases/download/v0.107.55/k-brain-computer-windows-x64.exe"
       }
     }
   },
-  "releaseTag": "v0.107.54"
+  "releaseTag": "v0.107.55"
 }
