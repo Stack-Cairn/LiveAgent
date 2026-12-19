@@ -719,6 +719,10 @@ export const FOREGROUND_WAKEUP_RECENCY_MS = 15_000;
 export const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
 export const SOCKET_AUTH_TIMEOUT_MS = 15_000;
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+// K-brain gives a provider probe 30s and the desktop relay waits 45s for it.
+export const PROVIDER_PROBE_TIMEOUT_MS = 50_000;
+// The availability check gates a button: answer quickly or report "could not check".
+export const PROVIDER_PROBE_CHECK_TIMEOUT_MS = 5_000;
 export const CHAT_PREPARE_REQUEST_TIMEOUT_MS = 2_500;
 export const CHAT_COMMAND_ACK_TIMEOUT_MS = 4_000;
 // Fallback only: agent online/offline transitions arrive as pushed

@@ -22,6 +22,7 @@ const (
 	maxWorkspaceRootGrants     = 64
 	maxSlashCommandWorkdirLen  = 32768
 	maxPermissionRulesInputLen = 32768
+	maxProviderProbeModelLen   = 512
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 	errProxyDetectUnsupported      = "desktop app does not support proxy detection; update LiveAgent on the desktop"
 	errPermissionRulesUnsupported  = "desktop app does not support permission rules; update LiveAgent on the desktop"
 	errUsageStatsUnsupported       = "desktop app does not support usage statistics; update LiveAgent on the desktop"
+	errDiagnosticsUnsupported      = "desktop app does not support connection diagnostics; update LiveAgent on the desktop"
 )
 
 func requireComposerCommands(sm session.AgentView) error {
@@ -142,6 +144,20 @@ func vetAgentRequest(sm session.AgentView, env *gatewayv2.GatewayEnvelope) error
 			return errors.New(errUsageStatsUnsupported)
 		}
 		return vetUsageStats(payload.UsageStats)
+	// 连接探测与诊断日志：只发给声明了 DIAGNOSTICS_V1 的桌面端，理由同上。
+	case *gatewayv2.GatewayEnvelope_ProviderProbe:
+		if !sm.SupportsCapability(gatewayv2.DiagnosticsV1Capability) {
+			return errors.New(errDiagnosticsUnsupported)
+		}
+		return vetProviderProbe(payload.ProviderProbe)
+	case *gatewayv2.GatewayEnvelope_DiagnosticsLogs:
+		if !sm.SupportsCapability(gatewayv2.DiagnosticsV1Capability) {
+			return errors.New(errDiagnosticsUnsupported)
+		}
+		if payload.DiagnosticsLogs == nil {
+			return errors.New("invalid diagnostics_logs request")
+		}
+		return nil
 
 	// ---- 带功能门控 / 限额的直通臂 ----
 	case *gatewayv2.GatewayEnvelope_GitRequest:
@@ -212,6 +228,15 @@ func vetUsageStats(req *gatewayv2.UsageStatsRequest) error {
 	}
 	_, err := kbrain.UsageStatsQuery(req.GetDays(), req.GetTimezone())
 	return err
+}
+
+// 连接探测：草稿字段与模型发现一致，这里只挡空请求和超长的模型名；地址、密钥复用
+// 由落地侧（桌面端与 K-brain）裁决。
+func vetProviderProbe(req *gatewayv2.ProviderProbeRequest) error {
+	if req == nil || len(req.GetModel()) > maxProviderProbeModelLen {
+		return errors.New("invalid provider_probe request")
+	}
+	return nil
 }
 
 // 权限规则：只放行 list/add/delete，参数是 JSON 对象且限长（解释器命令的建议规则

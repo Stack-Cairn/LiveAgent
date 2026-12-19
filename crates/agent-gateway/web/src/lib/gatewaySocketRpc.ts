@@ -56,6 +56,7 @@ import type {
   ConversationStreamHandlers,
 } from "@/lib/chat/stream/streamTypes";
 import type { ChatRuntimeControls } from "@/lib/settings";
+import { GatewayDiagnosticsRpcClient } from "./gatewaySocketDiagnosticsRpc";
 import {
   buildChatCommandPayload,
   CHAT_COMMAND_ACK_TIMEOUT_MS,
@@ -111,7 +112,6 @@ import {
   shouldRecoverMemoryManageRequest,
   type UploadedImagePreviewResponse,
 } from "./gatewaySocketShared";
-import { GatewayWebSocketTransport } from "./gatewaySocketTransport";
 import type {
   ChatQueueResponse,
   ConversationSummary,
@@ -151,7 +151,7 @@ export class GatewaySettingsUpdateError extends Error {
   }
 }
 
-export class GatewayWebSocketRpcClient extends GatewayWebSocketTransport {
+export class GatewayWebSocketRpcClient extends GatewayDiagnosticsRpcClient {
   subscribeChatQueue(listener: ChatQueueListener): () => void {
     this.chatQueueListeners.add(listener);
     return () => {

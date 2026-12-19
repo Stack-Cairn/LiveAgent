@@ -61,6 +61,7 @@ import { aiReviewTitle, localizeAIReviewReason } from "./reviewNotice";
 import { createKBrainSessionFor } from "./sessionRoles";
 import { isSubagentEventType } from "./subagentEvents";
 import { displayImageResultDetails, kbrainToolImages } from "./toolImages";
+import { acceptedRunIds, recordDesktopTurnFailure } from "./turnFailureRecord";
 import type {
   KBrainClientToolRequest,
   KBrainClientToolResult,
@@ -618,8 +619,20 @@ function fallbackRequestId(params: KBrainTurnParams) {
 }
 
 export async function runKBrainTurn(params: KBrainTurnParams): Promise<AssistantMessage> {
+  // A params object reused for another attempt must not keep the previous run.
+  acceptedRunIds.delete(params);
   try {
-    return await executeKBrainTurn(params);
+    const message = await executeKBrainTurn(params);
+    if (message.stopReason === "error") {
+      recordDesktopTurnFailure(params, message.errorMessage ?? "", message.errorDetail);
+    }
+    return message;
+  } catch (error) {
+    // A stopped turn is not a failure; anything else is rethrown unchanged.
+    if (!params.signal.aborted) {
+      recordDesktopTurnFailure(params, error instanceof Error ? error.message : String(error));
+    }
+    throw error;
   } finally {
     params.onStatus?.(null);
   }
@@ -825,6 +838,7 @@ async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMes
   if (accepted.conversation_id !== kbrainSessionId || !accepted.run_id) {
     throw new Error("K-brain returned an invalid run identity");
   }
+  acceptedRunIds.set(params, accepted.run_id);
   params.onAccepted?.();
   if (params.signal.aborted) {
     await client.cancelRun(kbrainSessionId, accepted.run_id).catch(() => undefined);

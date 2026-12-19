@@ -8,11 +8,17 @@ registerTranslations({
     "onboarding.reopenAction": "打开引导",
     "diagnostics.title": "导出诊断信息",
     "diagnostics.description":
-      "生成一个用于反馈问题的 zip 包。保存前请检查包含的文件；密钥、对话内容和文件内容不会被包含。",
+      "生成一个用于反馈问题的 zip 包。保存前可以展开每个文件检查内容；密钥、对话内容和文件内容不会被包含。",
     "diagnostics.collecting": "正在收集诊断信息…",
     "diagnostics.collectFailed": "收集诊断信息失败：{error}",
     "diagnostics.files": "包含的文件",
     "diagnostics.fileCount": "{count} 个文件，共 {size}",
+    "diagnostics.filesHint": "点击文件可查看将要导出的内容。",
+    "diagnostics.fileEmpty": "（空文件）",
+    "diagnostics.fileClippedHead":
+      "预览只显示开头的 {shown}，完整内容（{total}）在保存的诊断包里。",
+    "diagnostics.fileClippedTail":
+      "预览只显示末尾的 {shown}，完整内容（{total}）在保存的诊断包里。",
     "diagnostics.redactions": "已移除的内容",
     "diagnostics.redactionsNone": "未发现需要移除的敏感内容。",
     "diagnostics.redactionsTotal": "共移除 {count} 处",
@@ -43,11 +49,17 @@ registerTranslations({
     "onboarding.reopenAction": "Open guide",
     "diagnostics.title": "Export diagnostics",
     "diagnostics.description":
-      "Builds a zip for bug reports. Review the files before saving; keys, conversations and file contents are never included.",
+      "Builds a zip for bug reports. Open any file to review it before saving; keys, conversations and file contents are never included.",
     "diagnostics.collecting": "Collecting diagnostics…",
     "diagnostics.collectFailed": "Could not collect diagnostics: {error}",
     "diagnostics.files": "Included files",
     "diagnostics.fileCount": "{count} files, {size} in total",
+    "diagnostics.filesHint": "Select a file to see what will be exported.",
+    "diagnostics.fileEmpty": "(empty file)",
+    "diagnostics.fileClippedHead":
+      "The preview shows the first {shown}. The saved bundle has the whole file ({total}).",
+    "diagnostics.fileClippedTail":
+      "The preview shows the last {shown}. The saved bundle has the whole file ({total}).",
     "diagnostics.redactions": "Removed content",
     "diagnostics.redactionsNone": "Nothing sensitive was found to remove.",
     "diagnostics.redactionsTotal": "{count} items removed",

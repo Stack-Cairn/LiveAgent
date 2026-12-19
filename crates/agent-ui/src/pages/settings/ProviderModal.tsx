@@ -19,6 +19,7 @@ import {
 } from "@liveagent/app/lib/settings";
 import { useConfirmDialog } from "@liveagent/ui/components/ui/confirm-dialog";
 import { useLocale } from "@liveagent/ui/i18n/index";
+import type { ProviderProbeInput } from "@liveagent/ui/lib/diagnostics/probeResults";
 import { loadThinkingLiveSupplement } from "@liveagent/ui/lib/models/thinkingLive";
 import {
   applyCliIdentity,
@@ -38,6 +39,7 @@ import {
   createModelOrderSnapshot,
   findNewModelIds,
 } from "@liveagent/ui/lib/providers/modelVendor";
+import { pickProviderProbeModel } from "@liveagent/ui/lib/providers/providerProbe";
 import { isGatewayWebuiRuntime } from "@liveagent/ui/lib/runtimeEnv";
 import {
   applyModelImageMode,
@@ -944,6 +946,41 @@ function useProviderModalController({
     () => applyModelOrderSnapshot(models, modelDisplayOrder),
     [models, modelDisplayOrder],
   );
+  // Draft for "Test connection": the fields model discovery sends, read from the
+  // editor as it stands (unsaved edits included), plus the model for the chat step.
+  const editingModelId = editingModel?.model.id;
+  const probeInput = useMemo<ProviderProbeInput>(
+    () => ({
+      type: providerType,
+      requestFormat,
+      baseUrl: baseUrl.trim(),
+      apiKey: apiKeyForRequest,
+      useSystemProxy,
+      isFullUrl,
+      modelsUrl: providerType === "gemini" ? "" : modelsUrl,
+      providerId: initialData?.id,
+      customHeaders: effectiveCustomHeaders,
+      model: pickProviderProbeModel(
+        orderedModels.map((model) => model.id),
+        activeModels,
+        editingModelId,
+      ),
+    }),
+    [
+      activeModels,
+      apiKeyForRequest,
+      baseUrl,
+      editingModelId,
+      effectiveCustomHeaders,
+      initialData?.id,
+      isFullUrl,
+      modelsUrl,
+      orderedModels,
+      providerType,
+      requestFormat,
+      useSystemProxy,
+    ],
+  );
   const modelSearchQuery = modelSearch.trim().toLowerCase();
   const visibleModels = useMemo(
     () =>
@@ -1101,6 +1138,7 @@ function useProviderModalController({
     onClose,
     openModelSettings,
     persistedUsageQueryProviderId,
+    probeInput,
     promptCacheHintMode,
     promptCacheRetention,
     promptCachingEnabled,

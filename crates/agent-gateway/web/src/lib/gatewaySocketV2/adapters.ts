@@ -74,8 +74,6 @@ import {
   MemoryManageRequestSchema,
   PermissionRulesRequestSchema,
   PlanningRequestSchema,
-  ProviderCustomHeaderSchema,
-  ProviderCustomHeadersSchema,
   ProviderListRequestSchema,
   ProviderModelsRequestSchema,
   ProviderUsageRequestSchema,
@@ -129,6 +127,7 @@ import {
   WorkspaceUnsubscribeRequestSchema,
 } from "@/lib/proto/gen/proto/v2/gateway_ws_pb";
 import { chatRequestReferences } from "./chatReferences";
+import { diagnosticsAnswer, diagnosticsRequest, providerCustomHeaders } from "./diagnostics";
 import { type GatewayErrorFrame, localErrorFields } from "./errorDetail";
 import {
   chatQueueEventPayload,
@@ -549,6 +548,8 @@ function buildAgentRequest(type: string, body: J): GatewayEnvelope {
 }
 
 function agentRequestPayload(type: string, body: J): GatewayEnvelope["payload"] {
+  const diagnostics = diagnosticsRequest(type, body);
+  if (diagnostics) return diagnostics;
   if (type.startsWith("git.")) {
     return {
       case: "gitRequest",
@@ -799,16 +800,7 @@ function agentRequestPayload(type: string, body: J): GatewayEnvelope["payload"] 
           isFullUrl: typeof body.is_full_url === "boolean" ? body.is_full_url : undefined,
           // 字段存在性即语义：调用方没带 custom_headers 才回落到落库配置，带了空
           // 数组表示草稿把头清空了，桌面端必须按空集发。
-          customHeaders: Array.isArray(body.custom_headers)
-            ? create(ProviderCustomHeadersSchema, {
-                headers: body.custom_headers.map((header) =>
-                  create(ProviderCustomHeaderSchema, {
-                    name: trimStr((header as { key?: unknown } | null)?.key),
-                    value: str((header as { value?: unknown } | null)?.value),
-                  }),
-                ),
-              })
-            : undefined,
+          customHeaders: providerCustomHeaders(body.custom_headers),
           requestFormat: trimStr(body.request_format),
         }),
       };
@@ -1756,6 +1748,9 @@ function decodeAgentResponse(envelope: AgentEnvelope, options: { agentOnline: bo
       return payload.value.unsupported
         ? { available: false }
         : { available: true, stats: unmarshalJsonPayload(payload.value.resultJson) };
+    case "providerProbeResp":
+    case "diagnosticsLogsResp":
+      return diagnosticsAnswer(payload, unmarshalJsonPayload);
     case "sftpResponse":
       return sftpResponsePayload(payload.value);
     case "chatQueueResp":

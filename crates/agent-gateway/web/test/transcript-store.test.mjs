@@ -2873,3 +2873,204 @@ test("the edit-resend stash is not changed by later streaming into the same turn
   store.flush();
   assert.equal(rowText(allRows(store.getSnapshot()).at(-1)), "partial reply more");
 });
+
+// G9: a live failure carries the backend's classification, so the error row
+// shows the same kind/status a history reload shows.
+function errorRounds(store) {
+  return allRows(store.getSnapshot())
+    .filter((row) => row.kind === "assistant")
+    .flatMap((row) => row.rounds)
+    .filter((round) => round.meta?.stopReason === "error");
+}
+
+test("a failed run puts the backend's error_detail on the live error row", () => {
+  const store = createTranscriptStore();
+  store.applyEvent(runStarted("run-1", 1));
+  store.applyEvent(token("run-1", 2, "partial"));
+  store.applyEvent(
+    runFinished("run-1", 3, "failed", {
+      message: "x509: certificate signed by unknown authority",
+      error_detail: {
+        kind: "unreachable",
+        upstream_status: 0,
+        provider_message: " handshake failed ",
+        stage: "tls",
+      },
+    }),
+  );
+  store.flush();
+  const [round] = errorRounds(store);
+  assert.equal(round.meta.errorMessage, "x509: certificate signed by unknown authority");
+  assert.deepEqual(round.meta.errorDetail, {
+    kind: "unreachable",
+    providerMessage: "handshake failed",
+    stage: "tls",
+  });
+});
+
+test("a desktop-relayed errorDetail reads the same; a failure without one stays plain", () => {
+  const relayed = createTranscriptStore();
+  relayed.applyEvent(runStarted("run-1", 1));
+  relayed.applyEvent(
+    runFinished("run-1", 2, "failed", {
+      message: "401 Unauthorized",
+      errorDetail: { kind: "invalid_api_key", upstreamStatus: 401 },
+    }),
+  );
+  relayed.flush();
+  assert.deepEqual(errorRounds(relayed)[0].meta.errorDetail, {
+    kind: "invalid_api_key",
+    upstreamStatus: 401,
+  });
+
+  const plain = createTranscriptStore();
+  plain.applyEvent(runStarted("run-2", 1));
+  plain.applyEvent(
+    runFinished("run-2", 2, "failed", { message: "boom", error_detail: { stage: "dns" } }),
+  );
+  plain.flush();
+  const [round] = errorRounds(plain);
+  assert.equal(round.meta.errorMessage, "boom");
+  assert.equal("errorDetail" in round.meta, false);
+});
+
+test("a failed run is recorded once for the diagnostics export", () => {
+  const { installDiagnosticsCapture } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/recentErrors",
+  );
+  const { resetTurnFailureDedup } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/turnFailures",
+  );
+  const capture = installDiagnosticsCapture();
+  resetTurnFailureDedup();
+  const turnFailures = () => capture.errors().filter((entry) => entry.source === "turn");
+  const before = turnFailures().length;
+
+  const store = createTranscriptStore();
+  store.applyEvent(runStarted("run-recorded", 1));
+  store.applyEvent({
+    ...token("run-recorded", 2, "partial"),
+    provider: "provider-a",
+    model: "gpt-test",
+  });
+  const failed = runFinished("run-recorded", 3, "failed", {
+    message: "dial tcp 10.0.0.8:8443: connect: connection refused",
+    error_detail: { kind: "unreachable", stage: "connect" },
+  });
+  store.applyEvent(failed);
+  store.flush();
+
+  const recorded = turnFailures().slice(before);
+  assert.equal(recorded.length, 1);
+  const line = recorded[0].message;
+  assert.match(line, /^surface=webui /);
+  assert.match(line, /kind=unreachable/);
+  assert.match(line, /stage=connect/);
+  assert.match(line, /error=dial tcp /);
+
+  // A replay of the same terminal (resubscribe) does not record the run again.
+  const replay = createTranscriptStore();
+  replay.applyEvent(runStarted("run-recorded", 1));
+  replay.applyEvent(failed);
+  replay.flush();
+  assert.equal(turnFailures().length, before + 1);
+  capture.dispose();
+});
+
+// A turn the desktop ran and failed arrives over the reliable ingress as a
+// completed run: no error event, no failed run_finished. The failure is only in
+// the run's final projection, and it still has to reach the diagnostics export.
+test("a failed turn that only shows in the run's projection is recorded once", () => {
+  const { installDiagnosticsCapture } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/recentErrors",
+  );
+  const { resetTurnFailureDedup } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/turnFailures",
+  );
+  const capture = installDiagnosticsCapture();
+  resetTurnFailureDedup();
+  const turnFailures = () => capture.errors().filter((entry) => entry.source === "turn");
+  const before = turnFailures().length;
+  const failedAt = Date.UTC(2026, 11, 1, 8, 0, 0);
+
+  const store = createTranscriptStore();
+  store.applyEvent(runStarted("run-projected", 1));
+  const snapshot = runContentSnapshot(
+    "run-projected",
+    2,
+    1,
+    [
+      {
+        id: "live-assistant-0-0",
+        kind: "assistant",
+        round: 0,
+        text: "",
+        meta: {
+          stopReason: "error",
+          errorMessage: "dial tcp 10.0.0.8:8443: connect: connection refused",
+          errorDetail: { kind: "unreachable", stage: "connect" },
+          provider: "p",
+          model: "m",
+        },
+      },
+    ],
+    { at: failedAt },
+  );
+  store.applyEvent(snapshot);
+  store.applyEvent(runFinished("run-projected", 3, "completed", { at: failedAt }));
+  store.flush();
+
+  const recorded = turnFailures().slice(before);
+  assert.equal(recorded.length, 1);
+  assert.match(recorded[0].message, /^surface=webui .*kind=unreachable stage=connect/);
+  assert.match(recorded[0].message, /provider=p model=m/);
+  // The record keeps the Gateway's time, not the time the page applied it.
+  assert.equal(recorded[0].at, failedAt);
+
+  // A reload replays the projection into a fresh store: still one record.
+  const reloaded = createTranscriptStore();
+  reloaded.applyEvent(runStarted("run-projected", 1));
+  reloaded.applyEvent(snapshot);
+  reloaded.flush();
+  assert.equal(turnFailures().length, before + 1);
+  capture.dispose();
+});
+
+test("a projection whose last round succeeded records nothing", () => {
+  const { installDiagnosticsCapture } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/recentErrors",
+  );
+  const { resetTurnFailureDedup } = loader.loadModule(
+    "@liveagent/ui/lib/diagnostics/turnFailures",
+  );
+  const capture = installDiagnosticsCapture();
+  resetTurnFailureDedup();
+  const count = () => capture.errors().filter((entry) => entry.source === "turn").length;
+  const before = count();
+
+  const store = createTranscriptStore();
+  store.applyEvent(runStarted("run-ok", 1));
+  store.applyEvent(
+    runContentSnapshot("run-ok", 2, 1, [
+      {
+        id: "live-assistant-0-0",
+        kind: "assistant",
+        round: 0,
+        text: "",
+        meta: { stopReason: "error", errorMessage: "first attempt failed" },
+      },
+      {
+        id: "live-assistant-1-0",
+        kind: "assistant",
+        round: 1,
+        text: "done",
+        meta: { stopReason: "stop", provider: "p", model: "m" },
+      },
+      { id: "live-assistant-1-1", kind: "assistant", round: 1, text: " and more" },
+    ]),
+  );
+  store.applyEvent(runFinished("run-ok", 3, "completed"));
+  store.flush();
+  assert.equal(count(), before);
+  capture.dispose();
+});

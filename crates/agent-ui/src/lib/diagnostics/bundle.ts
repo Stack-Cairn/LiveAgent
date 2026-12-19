@@ -8,6 +8,9 @@
  */
 import type { KBrainHealth } from "../kbrain/health";
 import type { AppSettings } from "../settings/types";
+import { type AddressClass, classifyEndpointAddress } from "./addressClass";
+import { firstFailedProbeStep, type ProviderProbeResult } from "./probeResults";
+import { TURN_FAILURE_SOURCE } from "./recentErrors";
 import {
   emptyRedactionCounts,
   mergeRedactionCounts,
@@ -51,6 +54,27 @@ export type DiagnosticsConnection = {
   error?: string;
 };
 
+/**
+ * The app proxy as the host applies it. Never carries the proxy user name or
+ * password, only whether credentials are configured.
+ */
+export type DiagnosticsProxyStatus = {
+  state: "disabled" | "enabled" | "invalid";
+  kind?: "http" | "socks5";
+  /** `host:port`. */
+  target?: string;
+  authConfigured?: boolean;
+  /** Why the configuration is invalid. */
+  reason?: string;
+};
+
+/** One remembered "test connection" result (see `probeResults.ts`). */
+type DiagnosticsProbeEntry = {
+  providerId: string;
+  at: number;
+  result: ProviderProbeResult;
+};
+
 export type DiagnosticsInput = {
   generatedAt: Date;
   host: DiagnosticsHost;
@@ -77,6 +101,10 @@ export type DiagnosticsInput = {
   /** Home directories to fold to `~`; generic home patterns are always folded. */
   homeDirs: readonly string[];
   dataRoot?: string;
+  /** Effective app proxy, reported by the desktop host; absent on other hosts. */
+  proxy?: DiagnosticsProxyStatus;
+  /** Latest connection probe per provider; each becomes `providers/<id>-probe.json`. */
+  probeResults?: readonly DiagnosticsProbeEntry[];
 };
 
 export type DiagnosticsFile = {
@@ -96,6 +124,16 @@ export type DiagnosticsBundle = {
 export const DIAGNOSTICS_LOG_BUDGET_BYTES = 4 * 1024 * 1024;
 export const DIAGNOSTICS_MAX_LOG_ENTRIES = 400;
 const MAX_ENTRY_CHARS = 2000;
+const SUMMARY_ERROR_ENTRIES = 5;
+const SUMMARY_ERROR_CHARS = 500;
+/** Failed turns are listed first, so other errors cannot push them out of the summary. */
+const SUMMARY_TURN_ENTRIES = 3;
+/** Other errors are taken from around the last failed turn: this long before it … */
+const SUMMARY_ERROR_WINDOW_BEFORE_MS = 10 * 60_000;
+/** … and this long after it, for errors the failure itself set off. */
+const SUMMARY_ERROR_WINDOW_AFTER_MS = 60_000;
+const SUMMARY_PROBE_ENTRIES = 8;
+const SUMMARY_PROBE_ERROR_CHARS = 200;
 
 const encoder = new TextEncoder();
 
@@ -162,7 +200,107 @@ function mcpSummary(settings: AppSettings) {
     }));
 }
 
-function settingsSnapshot(settings: AppSettings) {
+type ProxySnapshot = DiagnosticsProxyStatus & { source: "host" | "settings" };
+
+/**
+ * The proxy section of the bundle. The host's answer wins because it is what
+ * requests really use (including the `invalid` state); without one the saved
+ * settings are described. Only the allowlisted fields are copied, so a user
+ * name or password cannot ride along.
+ */
+function proxySnapshot(input: DiagnosticsInput): ProxySnapshot | null {
+  const reported = input.proxy;
+  if (reported) {
+    return {
+      source: "host",
+      state: reported.state,
+      ...(reported.kind ? { kind: reported.kind } : {}),
+      ...(reported.target ? { target: reported.target } : {}),
+      ...(reported.authConfigured === undefined
+        ? {}
+        : { authConfigured: Boolean(reported.authConfigured) }),
+      ...(reported.reason ? { reason: reported.reason } : {}),
+    };
+  }
+  const saved = input.settings?.system.systemProxy;
+  if (!saved) return null;
+  if (!saved.enabled) return { source: "settings", state: "disabled" };
+  return {
+    source: "settings",
+    state: "enabled",
+    kind: saved.type === "socks5" ? "socks5" : "http",
+    target: `${saved.host.trim()}:${saved.port}`,
+    authConfigured: Boolean(saved.username || saved.password || saved.passwordConfigured),
+  };
+}
+
+function proxyLine(proxy: ProxySnapshot | null): string {
+  if (!proxy) return "unknown";
+  const origin = proxy.source === "settings" ? " [from settings]" : "";
+  if (proxy.state === "disabled") return `disabled${origin}`;
+  if (proxy.state === "invalid") {
+    return `invalid${proxy.reason ? ` - ${proxy.reason}` : ""}${origin}`;
+  }
+  const auth = proxy.authConfigured ? " (auth configured)" : "";
+  return `enabled ${proxy.kind ?? "http"} ${proxy.target ?? "unknown"}${auth}${origin}`;
+}
+
+type SelectedProviderFacts = {
+  providerId: string;
+  model: string;
+  type: string;
+  endpoint: string;
+  addressClass: AddressClass;
+  useSystemProxy: boolean;
+};
+
+/** The provider behind the selected model: the one a failing chat request uses. */
+function selectedProviderFacts(settings: AppSettings): SelectedProviderFacts | null {
+  const selected = settings.selectedModel;
+  if (!selected) return null;
+  const provider = settings.customProviders.find(
+    (candidate) => candidate.id === selected.customProviderId,
+  );
+  if (!provider) return null;
+  return {
+    providerId: provider.id,
+    model: selected.model,
+    type: provider.type,
+    endpoint: urlWithoutSecrets(provider.baseUrl),
+    addressClass: classifyEndpointAddress(provider.baseUrl),
+    useSystemProxy: Boolean(provider.useSystemProxy),
+  };
+}
+
+/** Collapses whitespace so one entry stays on one summary line, then clips it. */
+function oneLine(text: string, maxChars: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > maxChars ? `${flat.slice(0, maxChars)}…` : flat;
+}
+
+function probeSummaryLine(entry: DiagnosticsProbeEntry): string {
+  const head = `  - ${entry.providerId} @ ${new Date(entry.at).toISOString()}:`;
+  const failed = firstFailedProbeStep(entry.result);
+  if (!failed) return `${head} ${entry.result.ok ? "ok" : "failed"}`;
+  const status = failed.status ? ` HTTP ${failed.status}` : "";
+  const error = failed.error ? ` - ${oneLine(failed.error, SUMMARY_PROBE_ERROR_CHARS)}` : "";
+  return `${head} failed at ${failed.name}${status}${error}`;
+}
+
+/** A file name part the native zip writer accepts: `[A-Za-z0-9._-]`, no leading dot. */
+function probeFileStem(providerId: string, taken: Set<string>): string {
+  const base =
+    providerId
+      .replace(/[^A-Za-z0-9._-]/g, "_")
+      .replace(/^\.+/, "")
+      .slice(0, 80) || "provider";
+  let stem = base;
+  for (let index = 2; taken.has(stem); index += 1) stem = `${base}-${index}`;
+  taken.add(stem);
+  return stem;
+}
+
+function settingsSnapshot(settings: AppSettings, proxy: ProxySnapshot | null) {
   const { system, customSettings } = settings;
   return {
     theme: settings.theme,
@@ -179,6 +317,7 @@ function settingsSnapshot(settings: AppSettings) {
       toolPolicyOverrides: Object.keys(system.toolPolicies ?? {}).length,
       cuaAllowSelfTargeting: system.cuaAllowSelfTargeting ?? false,
     },
+    proxy,
     ui: {
       runNotifications: customSettings.runNotifications,
       runCompletionSound: customSettings.runCompletionSound,
@@ -236,6 +375,43 @@ function workspaceSummary(settings: AppSettings, sessionCount: number | null | u
     missing: settings.system.missingWorkspaceProjectPaths.length,
     sessions: sessionCount ?? null,
   };
+}
+
+type SummaryErrorLine = { entry: DiagnosticsLogEntry; repeats: number };
+
+/**
+ * Picks the errors the summary lists. Failed turns come first. The rest is
+ * limited to the minutes around the last failed turn, with repeats of one
+ * message merged into a single line. Without a failed turn there is nothing to
+ * anchor a window on, so the latest distinct errors are listed.
+ */
+export function selectSummaryErrors(entries: readonly DiagnosticsLogEntry[]): SummaryErrorLine[] {
+  // By time, not by arrival: a replayed terminal event records an old failure late.
+  const ordered = [...entries].sort((left, right) => left.at - right.at);
+  const turns = ordered
+    .filter((entry) => entry.source === TURN_FAILURE_SOURCE)
+    .slice(-SUMMARY_TURN_ENTRIES);
+  const anchor = turns.at(-1)?.at;
+  const merged = new Map<string, SummaryErrorLine>();
+  for (const entry of ordered) {
+    if (entry.source === TURN_FAILURE_SOURCE) continue;
+    if (
+      anchor != null &&
+      (entry.at < anchor - SUMMARY_ERROR_WINDOW_BEFORE_MS ||
+        entry.at > anchor + SUMMARY_ERROR_WINDOW_AFTER_MS)
+    ) {
+      continue;
+    }
+    const key = `${entry.source}\n${entry.message}`;
+    const repeats = (merged.get(key)?.repeats ?? 0) + 1;
+    // Re-inserting keeps the map ordered by each message's latest occurrence.
+    merged.delete(key);
+    merged.set(key, { entry, repeats });
+  }
+  return [
+    ...turns.map((entry) => ({ entry, repeats: 1 })),
+    ...[...merged.values()].slice(-SUMMARY_ERROR_ENTRIES),
+  ];
 }
 
 /** Drops the capture-side tally from an entry and adds it to the bundle tally. */
@@ -301,9 +477,36 @@ function buildSummary(
     const providers = settings.customProviders
       .map((provider) => `${provider.type}:${provider.models.length}`)
       .join(", ");
+    const selected = selectedProviderFacts(settings);
+    const proxy = proxySnapshot(input);
     lines.push(
       `Providers: ${settings.customProviders.length}${providers ? ` (${providers})` : ""}`,
-      `Default model: ${settings.selectedModel ? "set" : "not set"}`,
+    );
+    if (selected) {
+      lines.push(
+        `Default model: ${selected.model} (provider ${selected.providerId})`,
+        `Provider: type=${selected.type} endpoint=${selected.endpoint || "unknown"} address=${selected.addressClass} useSystemProxy=${selected.useSystemProxy}`,
+      );
+    } else {
+      lines.push(
+        `Default model: ${settings.selectedModel ? "set (provider not found)" : "not set"}`,
+      );
+    }
+    lines.push(`App proxy: ${proxyLine(proxy)}`);
+    if (selected?.useSystemProxy && proxy?.state === "invalid") {
+      lines.push(
+        "Hint: this provider uses the app proxy and the app proxy configuration is invalid, so its requests fail.",
+      );
+    } else if (
+      selected?.useSystemProxy &&
+      selected.addressClass === "private" &&
+      proxy?.state !== "disabled"
+    ) {
+      lines.push(
+        "Hint: requests to this LAN address are routed through the app proxy (useSystemProxy is on for this provider); a proxy usually cannot reach LAN hosts.",
+      );
+    }
+    lines.push(
       `MCP servers enabled: ${settings.mcp.servers.filter((server) => server.enabled).length}/${settings.mcp.servers.length}`,
       `Workspaces: ${settings.system.workspaceProjects.length}`,
       `Safety mode: ${settings.system.commandSafetyMode}`,
@@ -311,11 +514,15 @@ function buildSummary(
   }
   if (input.sessionCount != null) lines.push(`Sessions: ${input.sessionCount}`);
   lines.push(`Recent errors: ${input.recentErrors.length}`);
-  const latest = input.recentErrors.slice(-3);
-  for (const entry of latest) {
+  for (const { entry, repeats } of selectSummaryErrors(input.recentErrors)) {
     lines.push(
-      `  - ${new Date(entry.at).toISOString()} [${entry.source}] ${entry.message.slice(0, 200)}`,
+      `  - ${new Date(entry.at).toISOString()} [${entry.source}] ${oneLine(entry.message, SUMMARY_ERROR_CHARS)}${repeats > 1 ? ` (x${repeats})` : ""}`,
     );
+  }
+  const probes = (input.probeResults ?? []).slice(-SUMMARY_PROBE_ENTRIES);
+  if (probes.length > 0) {
+    lines.push(`Connection probes: ${input.probeResults?.length ?? probes.length}`);
+    for (const entry of probes) lines.push(probeSummaryLine(entry));
   }
   lines.push(`Bundle files: ${fileCount}`, `Redactions: ${totalRedactions(redactions)}`);
   return lines.join("\n");
@@ -354,7 +561,7 @@ export function buildDiagnosticsBundle(input: DiagnosticsInput): DiagnosticsBund
     endpoint: input.kbrain.connection.endpoint ? urlOrigin(input.kbrain.connection.endpoint) : null,
   });
   if (input.settings) {
-    addJson("settings.json", settingsSnapshot(input.settings));
+    addJson("settings.json", settingsSnapshot(input.settings, proxySnapshot(input)));
     addJson("providers.json", providerSummary(input.settings));
     addJson("mcp.json", {
       servers: mcpSummary(input.settings),
@@ -365,6 +572,13 @@ export function buildDiagnosticsBundle(input: DiagnosticsInput): DiagnosticsBund
       },
     });
     addJson("workspaces.json", workspaceSummary(input.settings, input.sessionCount));
+  }
+  const probeStems = new Set<string>();
+  for (const entry of input.probeResults ?? []) {
+    addJson(`providers/${probeFileStem(entry.providerId, probeStems)}-probe.json`, {
+      recordedAt: new Date(entry.at).toISOString(),
+      ...entry.result,
+    });
   }
   addJson(
     "errors.json",
@@ -420,11 +634,13 @@ export function buildDiagnosticsBundle(input: DiagnosticsInput): DiagnosticsBund
     "LiveAgent diagnostics bundle",
     "",
     "Generated for bug reports. It contains version information, backend health,",
-    "settings structure, provider endpoints and model names, enabled MCP servers,",
-    "workspace counts, recent errors and bounded log tails.",
+    "settings structure, provider endpoints and model names, the app proxy status,",
+    "connection test results, enabled MCP servers, workspace counts, recent errors",
+    "(including failed chat requests) and bounded log tails.",
     "",
-    "Not included: API keys, tokens, cookies, auth headers, passwords, SSH keys or",
-    "host credentials, conversation messages, prompts and file contents.",
+    "Not included: API keys, tokens, cookies, auth headers, passwords, proxy",
+    "credentials, SSH keys or host credentials, conversation messages, prompts and",
+    "file contents.",
     "Home directories are written as ~ and emails are removed.",
     "",
   ].join("\n");
@@ -442,6 +658,39 @@ export async function createDiagnosticsZip(
   return await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
+/** Characters of one file the export dialog renders; the saved file is never clipped. */
+export const DIAGNOSTICS_PREVIEW_MAX_CHARS = 64 * 1024;
+
+type DiagnosticsFilePreview = {
+  text: string;
+  /** Which part is shown when the file is longer than the preview limit. */
+  clipped: "none" | "head" | "tail";
+};
+
+/**
+ * What the dialog shows for one file. Logs are read from the end, where the
+ * failure being reported is; everything else from the start. The cut lands on
+ * a line boundary when there is one nearby.
+ */
+export function diagnosticsFilePreview(
+  file: Pick<DiagnosticsFile, "path" | "content">,
+  maxChars: number = DIAGNOSTICS_PREVIEW_MAX_CHARS,
+): DiagnosticsFilePreview {
+  const { content } = file;
+  if (content.length <= maxChars) return { text: content, clipped: "none" };
+  if (file.path.startsWith("logs/") && !file.path.endsWith(".json")) {
+    const tail = content.slice(content.length - maxChars);
+    const newline = tail.indexOf("\n");
+    return {
+      text: newline >= 0 && newline < tail.length - 1 ? tail.slice(newline + 1) : tail,
+      clipped: "tail",
+    };
+  }
+  const head = content.slice(0, maxChars);
+  const newline = head.lastIndexOf("\n");
+  return { text: newline > 0 ? head.slice(0, newline + 1) : head, clipped: "head" };
+}
+
 export type ClipboardWriter = { writeText(text: string): Promise<void> };
 
 /** Copies the redacted summary. The clipboard is injected so tests never reach a real one. */
@@ -457,7 +706,7 @@ export async function copyDiagnosticsSummary(
 /** Facts a host gathers about itself; settings and captured errors come from the shared app. */
 export type HostDiagnosticsFacts = Pick<
   DiagnosticsInput,
-  "host" | "app" | "kbrain" | "sessionCount" | "logFiles" | "homeDirs" | "dataRoot"
+  "host" | "app" | "kbrain" | "sessionCount" | "logFiles" | "homeDirs" | "dataRoot" | "proxy"
 >;
 
 export type DiagnosticsSaveResult =

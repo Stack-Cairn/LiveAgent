@@ -164,6 +164,16 @@ export function capabilityAtLeast(
   return isNonNegativeInteger(value) && value >= minimum;
 }
 
+/**
+ * `provider_probe` (integer): the backend serves
+ * `POST /v1/settings/providers/{id}/probe`. Announced together with
+ * `diagnostics_logs` (`GET /v1/diagnostics/logs`) and `error_detail_stage`
+ * (`error_detail.stage` on failed runs), both integers compared the same way.
+ */
+export function supportsProviderProbe(health: Pick<KBrainHealth, "capabilities">): boolean {
+  return capabilityAtLeast(health, "provider_probe", 1);
+}
+
 /** Sandbox mechanisms that cannot keep protected workspace paths read-only. */
 const MECHANISMS_WITHOUT_PATH_PROTECTION: ReadonlySet<string> = new Set(["landlock"]);
 

@@ -395,6 +395,9 @@ func (s *conversationStreamStore) appendChatIngressProjectionLocked(
 		"content_complete": contentComplete,
 		"history_required": historyRequired,
 		"sha256":           sha,
+		// When the gateway took the projection in (Unix ms): a replay to a
+		// reloaded page keeps the real time of what the projection reports.
+		"at": now.UnixMilli(),
 	}
 	stream.latestContentSnapshotSeq = stream.lastSeq + 1
 	event := s.appendEventLocked(stream, runID, StreamEventContentSnapshot, payload, now)

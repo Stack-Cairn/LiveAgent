@@ -9,7 +9,7 @@ import { requestOnboarding } from "@liveagent/ui/lib/onboarding/onboardingState"
 /** Settings-search target; hosts write it as a literal so the index test can find it. */
 type AnchorProps = { "data-settings-anchor": string };
 
-/** Settings > About: re-open the first-run guide. */
+/** Settings > Help and feedback (desktop): re-open the first-run guide. */
 export function OnboardingReopenRow(props: AnchorProps) {
   const { t } = useLocale();
   return (
@@ -27,7 +27,7 @@ export function OnboardingReopenRow(props: AnchorProps) {
   );
 }
 
-/** Settings > About: opens the diagnostics export preview. */
+/** Settings > Help and feedback (both hosts): opens the diagnostics export preview. */
 export function DiagnosticsExportRow(props: AnchorProps) {
   const { t } = useLocale();
   return (

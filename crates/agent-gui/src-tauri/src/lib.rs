@@ -351,6 +351,7 @@ macro_rules! app_invoke_handler {
             commands::system::system_save_preview_file,
             commands::diagnostics::diagnostics_collect_native,
             commands::diagnostics::diagnostics_save_bundle,
+            commands::diagnostics::diagnostics_proxy_status,
             commands::image_export::image_export_asset,
             commands::system::system_create_project_folder,
             commands::system::system_import_pasted_texts,

@@ -4,10 +4,10 @@
   "files": {
     "crates/agent-gateway/web/src/app/GatewayApp.tsx": 2576,
     "crates/agent-gateway/web/src/app/GatewayAppView.tsx": 2473,
-    "crates/agent-gateway/web/src/lib/chat/transcript/transcriptStore.ts": 1524,
+    "crates/agent-gateway/web/src/lib/chat/transcript/transcriptStore.ts": 1521,
     "crates/agent-gateway/web/src/lib/gatewaySocketRpc.ts": 1601,
     "crates/agent-gateway/web/src/lib/gatewaySocketTransport.ts": 1540,
-    "crates/agent-gateway/web/src/lib/gatewaySocketV2/adapters.ts": 2398,
+    "crates/agent-gateway/web/src/lib/gatewaySocketV2/adapters.ts": 2393,
     "crates/agent-gateway/web/src/pages/StatusDashboardPage.tsx": 1634,
     "crates/agent-gui/src-tauri/src/commands/app/system.rs": 4564,
     "crates/agent-gui/src-tauri/src/commands/config/settings/tests.rs": 3526,
@@ -26,7 +26,7 @@
     "crates/agent-gui/src-tauri/src/services/browser/embedded.rs": 2007,
     "crates/agent-gui/src-tauri/src/services/gateway_bridge.rs": 3452,
     "crates/agent-gui/src-tauri/src/services/gateway/chat_ingress.rs": 2281,
-    "crates/agent-gui/src-tauri/src/services/gateway/envelope_handler.rs": 1605,
+    "crates/agent-gui/src-tauri/src/services/gateway/envelope_handler.rs": 1590,
     "crates/agent-gui/src-tauri/src/services/kbrain_backend.rs": 1674,
     "crates/agent-gui/src-tauri/src/services/memory/tests.rs": 2621,
     "crates/agent-gui/src-tauri/src/services/planning/store.rs": 1852,
@@ -49,7 +49,7 @@
     "crates/agent-ui/src/lib/chat/uiMessages.ts": 1614,
     "crates/agent-ui/src/lib/settings/index.ts": 2725,
     "crates/agent-ui/src/pages/chat/ChatComposerBar.tsx": 1963,
-    "crates/agent-ui/src/pages/settings/ProviderModalView.tsx": 2015,
+    "crates/agent-ui/src/pages/settings/ProviderModalView.tsx": 1995,
     "crates/agent-ui/src/pages/skills-hub/SkillsHubPage.tsx": 1950,
     "crates/virtual-core/src/index.ts": 2505
   }

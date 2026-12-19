@@ -4,6 +4,8 @@ import {
   normalizeHostedSearchBlock,
 } from "@liveagent/ui/lib/chat/hostedSearch";
 import { toolArgsProgress } from "@liveagent/ui/lib/chat/toolPreview";
+import { readTurnErrorDetail } from "@liveagent/ui/lib/chat/turnError";
+import { recordTurnFailure } from "@liveagent/ui/lib/diagnostics/turnFailures";
 import type { ToolCall } from "@/lib/agentTypes";
 import { isAbortLikeError } from "@/lib/chat/chatPageHelpers";
 import { summarizeToolCall } from "@/lib/chat/uiMessages";
@@ -598,6 +600,20 @@ export function entryErrorText(entry: ChatEntry): string | null {
   return entry.meta?.errorMessage?.trim() || entry.text.trim() || null;
 }
 
+/** Provider and model of the reply that failed, when an earlier event named them. */
+function turnModelFacts(turn: Turn): { providerId?: string; model?: string } {
+  for (let index = turn.entries.length - 1; index >= 0; index -= 1) {
+    const entry = turn.entries[index];
+    if (entry?.kind !== "assistant") continue;
+    const providerId = entry.meta?.provider?.trim();
+    const model = entry.meta?.model?.trim();
+    if (providerId || model) {
+      return { ...(providerId ? { providerId } : {}), ...(model ? { model } : {}) };
+    }
+  }
+  return {};
+}
+
 function applyErrorEvent(turn: Turn, event: Extract<ChatEvent, { type: "error" }>): Turn {
   const round = readRound(event.round);
   const rawMessage = event.message ?? "";
@@ -605,8 +621,37 @@ function applyErrorEvent(turn: Turn, event: Extract<ChatEvent, { type: "error" }
   if (isAbortLikeError(message)) {
     return turn;
   }
-  if (turn.entries.some((entry) => entryErrorText(entry) === message)) {
-    return turn;
+  // The Gateway relays K-brain's snake_case `error_detail` on run_finished and a
+  // desktop error event's camelCase `errorDetail`; both read the same.
+  const errorDetail = readTurnErrorDetail(event.errorDetail ?? event.error_detail);
+  const shown = turn.entries.find((entry) => entryErrorText(entry) === message);
+  // A failed turn is transcript state, never a console error: record it here so
+  // a diagnostics export contains the error the user is reporting. The capture
+  // records each run once, so a replayed terminal does not repeat it.
+  // A replayed terminal (page reload) keeps the time the Gateway stamped on it.
+  recordTurnFailure(
+    {
+      surface: "webui",
+      error: event.rawMessage?.trim() || rawMessage.trim() || message,
+      errorDetail:
+        errorDetail ?? (shown?.kind === "assistant" ? (shown.meta?.errorDetail ?? null) : null),
+      ...turnModelFacts(turn),
+      ...(turn.runId ? { runId: turn.runId } : {}),
+    },
+    typeof event.at === "number" && event.at > 0 ? event.at : undefined,
+  );
+  if (shown) {
+    // The same failure already shows (e.g. from the run's final projection);
+    // only add the classification when that row has none.
+    if (!errorDetail || shown.kind !== "assistant" || shown.meta?.errorDetail) {
+      return turn;
+    }
+    return withEntries(
+      turn,
+      turn.entries.map((entry) =>
+        entry === shown ? { ...shown, meta: { ...shown.meta, errorDetail } } : entry,
+      ),
+    );
   }
   // The error is the round's, not reply text: the transcript renders it as the
   // turn's error row under whatever the reply streamed.
@@ -617,7 +662,11 @@ function applyErrorEvent(turn: Turn, event: Extract<ChatEvent, { type: "error" }
       kind: "assistant",
       round,
       text: "",
-      meta: { stopReason: "error", errorMessage: message },
+      meta: {
+        stopReason: "error",
+        errorMessage: message,
+        ...(errorDetail ? { errorDetail } : {}),
+      },
     },
   ]);
 }

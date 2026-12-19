@@ -1,6 +1,11 @@
-import { Archive, HardDrive, Info, Keyboard } from "@liveagent/ui/components/IconSet";
+import { Archive, CircleHelp, HardDrive, Info, Keyboard } from "@liveagent/ui/components/IconSet";
+import { SettingsCard, SettingsSection } from "@liveagent/ui/components/settings/SettingsLayout";
 import type { SettingsSectionDefinition, UiExtensionSlots } from "@liveagent/ui/contracts/registry";
 import type { SettingsSearchExtension } from "@liveagent/ui/lib/settings/settingsSearchIndex";
+import {
+  DiagnosticsExportRow,
+  OnboardingReopenRow,
+} from "@liveagent/ui/pages/settings/HelpSettingsRows";
 import { isMacOsTauri, MacOsTitleBarSpacer } from "../components/MacOsTitleBarSpacer";
 import { AboutSection } from "../pages/settings/AboutSection";
 import { BackupSyncSection } from "../pages/settings/BackupSyncSection";
@@ -60,6 +65,24 @@ export function createSettingsExtension(props: SettingsPageProps): {
         labelKey: "settings.navDataDir",
         icon: <HardDrive className="size-3.5" />,
         render: () => <DataDirectorySection />,
+      },
+      {
+        // Same page id and label as the WebUI, so "Help and feedback" is one place in both hosts.
+        id: "help",
+        groupKey: "settings.groupOther",
+        groupOrder: 50,
+        order: 18,
+        labelKey: "settings.aboutHelp",
+        icon: <CircleHelp className="size-3.5" />,
+        showSaveIndicator: false,
+        render: () => (
+          <SettingsSection>
+            <SettingsCard>
+              <OnboardingReopenRow data-settings-anchor="help-onboarding" />
+              <DiagnosticsExportRow data-settings-anchor="help-diagnostics" />
+            </SettingsCard>
+          </SettingsSection>
+        ),
       },
       {
         id: "about",

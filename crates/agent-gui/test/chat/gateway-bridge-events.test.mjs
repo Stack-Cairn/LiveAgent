@@ -483,3 +483,33 @@ test("gateway bridge event controller reports every error to onError, even when 
   assert.deepEqual(sent, []);
   assert.deepEqual(errors, ["provider type differs", "after close"]);
 });
+
+test("gateway bridge error events carry the backend's error detail when it has a kind", () => {
+  const { controller, sent } = createController();
+  const detail = {
+    kind: "unreachable",
+    upstreamStatus: 502,
+    providerMessage: "bad gateway",
+    stage: "tls",
+  };
+
+  controller.emitError("x509: certificate signed by unknown authority", undefined, detail);
+  controller.emitError("no classification", undefined, null);
+  controller.emitError("kindless detail", "conversation-explicit", { kind: "", stage: "dns" });
+
+  assert.deepEqual(
+    sent.map((item) => item.event),
+    [
+      {
+        type: "error",
+        message: "x509: certificate signed by unknown authority",
+        errorDetail: detail,
+        conversation_id: "conversation-1",
+      },
+      { type: "error", message: "no classification", conversation_id: "conversation-1" },
+      { type: "error", message: "kindless detail", conversation_id: "conversation-explicit" },
+    ],
+  );
+  // The event owns its copy: later edits to the caller's object do not reach it.
+  assert.notEqual(sent[0].event.errorDetail, detail);
+});

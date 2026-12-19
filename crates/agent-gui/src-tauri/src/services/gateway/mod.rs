@@ -52,6 +52,7 @@ mod envelope_handler;
 mod history_sync;
 mod kbrain_history;
 mod kbrain_ai_approval;
+mod kbrain_diagnostics;
 mod kbrain_memory;
 mod kbrain_usage_stats;
 mod kbrain_web_search;

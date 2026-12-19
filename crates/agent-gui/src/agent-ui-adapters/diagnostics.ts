@@ -4,6 +4,7 @@ import {
   type DiagnosticsBundle,
   type DiagnosticsConnection,
   type DiagnosticsLogFile,
+  type DiagnosticsProxyStatus,
   type DiagnosticsSaveResult,
   downloadDiagnosticsZip,
   type HostDiagnosticsFacts,
@@ -37,6 +38,26 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * The app proxy as Rust applies it (`diagnostics_proxy_status`). Only the
+ * credential-free fields are copied; an unexpected shape reads as "not known".
+ */
+function readProxyStatus(value: unknown): DiagnosticsProxyStatus | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const record = value as Record<string, unknown>;
+  const state = record.state;
+  if (state !== "disabled" && state !== "enabled" && state !== "invalid") return undefined;
+  return {
+    state,
+    ...(record.kind === "http" || record.kind === "socks5" ? { kind: record.kind } : {}),
+    ...(typeof record.target === "string" && record.target ? { target: record.target } : {}),
+    ...(typeof record.authConfigured === "boolean"
+      ? { authConfigured: record.authConfigured }
+      : {}),
+    ...(typeof record.reason === "string" && record.reason ? { reason: record.reason } : {}),
+  };
+}
+
 async function probeBackend(): Promise<{
   health: KBrainHealth | null;
   healthError?: string;
@@ -66,7 +87,7 @@ async function probeBackend(): Promise<{
 
 export async function collectHostDiagnostics(): Promise<HostDiagnosticsFacts> {
   const tauri = isTauriHost();
-  const [backend, native, sessionCount] = await Promise.all([
+  const [backend, native, sessionCount, proxy] = await Promise.all([
     probeBackend(),
     tauri
       ? invoke<NativeDiagnostics>("diagnostics_collect_native").catch((error) => {
@@ -75,6 +96,14 @@ export async function collectHostDiagnostics(): Promise<HostDiagnosticsFacts> {
         })
       : Promise.resolve(null),
     countKBrainSessions().catch(() => null),
+    tauri
+      ? invoke<unknown>("diagnostics_proxy_status")
+          .then(readProxyStatus)
+          .catch((error) => {
+            console.warn("collect proxy status failed", errorText(error));
+            return undefined;
+          })
+      : Promise.resolve(undefined),
   ]);
   const version =
     native?.appVersion ??
@@ -96,6 +125,7 @@ export async function collectHostDiagnostics(): Promise<HostDiagnosticsFacts> {
     logFiles: native?.logFiles ?? [],
     homeDirs: native?.homeDir ? [native.homeDir] : [],
     dataRoot: native?.dataRoot ?? undefined,
+    ...(proxy ? { proxy } : {}),
   };
 }
 

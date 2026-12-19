@@ -722,6 +722,9 @@ func (s *conversationStreamStore) runFinishedLocked(
 	}
 	payload := map[string]any{
 		"status": status,
+		// When the run ended (Unix ms). Replays carry it unchanged, so a page
+		// that reloads does not date an old failure to the reload.
+		"at": now.UnixMilli(),
 	}
 	if errorCode != "" {
 		payload["error_code"] = errorCode

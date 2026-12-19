@@ -7,8 +7,9 @@ import {
   type TurnErrorDetail,
   type TurnErrorKind,
 } from "../../lib/chat/turnError";
+import { requestDiagnosticsExport } from "../../lib/diagnostics/exportRequests";
 import { cn } from "../../lib/shared/utils";
-import { AlertCircle, ChevronRight, RotateCcw, Settings } from "../IconSet";
+import { AlertCircle, Archive, ChevronRight, RotateCcw, Settings } from "../IconSet";
 
 const COPY_KEYS: Record<TurnErrorKind, string> = {
   auth: "auth",
@@ -31,8 +32,9 @@ export const TurnErrorSettingsProvider = TurnErrorSettingsContext.Provider;
 /**
  * The typed error row of a failed turn, shared by the desktop transcript and
  * the WebUI: a translated explanation of the failure, a Retry action that
- * resends the turn's prompt, provider settings for a rejected key, and the raw
- * error collapsed underneath.
+ * resends the turn's prompt, provider settings for a rejected key, a shortcut
+ * to the diagnostics export (every kind), and the raw error collapsed
+ * underneath.
  */
 export const TurnErrorNotice = memo(function TurnErrorNotice({
   error,
@@ -82,28 +84,37 @@ export const TurnErrorNotice = memo(function TurnErrorNotice({
           {showDetail ? <p className="break-words text-foreground/80">{info.detail}</p> : null}
         </div>
       </div>
-      {onRetry || (info.kind === "auth" && openProviderSettings) ? (
-        <div className="flex flex-wrap items-center gap-2 pl-6">
-          {onRetry ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={retryDisabled}
-              onClick={onRetry}
-              data-turn-error-retry=""
-            >
-              <RotateCcw aria-hidden="true" className="size-3.5" />
-              {t("chat.turnError.retry")}
-            </Button>
-          ) : null}
-          {info.kind === "auth" && openProviderSettings ? (
-            <Button size="sm" variant="ghost" onClick={openProviderSettings}>
-              <Settings aria-hidden="true" className="size-3.5" />
-              {t("chat.turnError.openProviderSettings")}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-2 pl-6">
+        {onRetry ? (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={retryDisabled}
+            onClick={onRetry}
+            data-turn-error-retry=""
+          >
+            <RotateCcw aria-hidden="true" className="size-3.5" />
+            {t("chat.turnError.retry")}
+          </Button>
+        ) : null}
+        {info.kind === "auth" && openProviderSettings ? (
+          <Button size="sm" variant="ghost" onClick={openProviderSettings}>
+            <Settings aria-hidden="true" className="size-3.5" />
+            {t("chat.turnError.openProviderSettings")}
+          </Button>
+        ) : null}
+        {/* The label wraps instead of being clipped on narrow transcripts. */}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left"
+          onClick={requestDiagnosticsExport}
+          data-turn-error-export=""
+        >
+          <Archive aria-hidden="true" className="size-3.5 shrink-0" />
+          {t("chat.turnError.exportDiagnostics")}
+        </Button>
+      </div>
       <details className="group/turn-error pl-6">
         <summary className="flex w-fit cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
           <ChevronRight

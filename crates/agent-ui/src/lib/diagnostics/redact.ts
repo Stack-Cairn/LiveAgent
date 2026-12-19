@@ -6,7 +6,9 @@
  * costs a little debugging context, a false negative leaks a credential.
  *
  * Two layers:
- * - `redactText` scrubs free-form text (logs, error messages, URLs).
+ * - `redactText` scrubs free-form text (logs, error messages, URLs). It also
+ *   empties content-carrying JSON fields quoted inside that text, because a
+ *   provider error can echo the request body (the conversation) back.
  * - `redactJson` walks structured data, drops values under secret-looking or
  *   content-carrying keys outright and runs `redactText` over every other
  *   string.
@@ -127,6 +129,10 @@ const CONTENT_KEYS = new Set([
 // every value is dropped.
 const VALUE_MAP_KEYS = new Set(["headers", "customheaders", "env", "environment"]);
 
+// Account names inside a proxy configuration (`systemProxy.username`). A proxy
+// user name is half of a credential and identifies the user's network account.
+const PROXY_ACCOUNT_KEYS = new Set(["username", "user", "login", "account"]);
+
 function normaliseKey(key: string): string {
   return key.toLowerCase().replace(/[_\-.\s]/g, "");
 }
@@ -156,12 +162,43 @@ function hasMixedClasses(value: string): boolean {
   return (upper && lower && digit) || (upper && digit && value.length >= 40);
 }
 
+// Field names that hold conversation content when a request body is echoed
+// into an error message. `body` and `message` are left out on purpose: they
+// carry the upstream error itself.
+const CONTENT_NAME_SOURCE =
+  "contents?|prompts?|system|system_?prompt|instructions|text|input|output|transcript";
+
+const REDACTED_CONTENT = "[REDACTED:content]";
+
 const TEXT_RULES: TextRule[] = [
   {
     category: "privateKey",
     pattern:
       /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$)/g,
     replace: () => "[REDACTED:private-key]",
+  },
+  {
+    // An echoed request body inside error or log text: "content":"…". The value
+    // may be cut off by the backend's length limit, so the end of the text also
+    // closes it.
+    category: "contentField",
+    pattern: new RegExp(`"(${CONTENT_NAME_SOURCE})"(\\s*:\\s*)"((?:\\\\.|[^"\\\\])*)("|$)`, "gi"),
+    replace: (_match, name, separator, value, close) =>
+      !value || isAlreadyRedacted(value)
+        ? null
+        : `"${name}"${separator}"${REDACTED_CONTENT}${close}`,
+  },
+  {
+    // The same body one JSON level down: \"content\":\"…\" inside a string value.
+    category: "contentField",
+    pattern: new RegExp(
+      `\\\\"(${CONTENT_NAME_SOURCE})\\\\"(\\s*:\\s*)\\\\"((?:\\\\\\\\\\\\"|\\\\\\\\\\\\\\\\|\\\\(?!")|[^\\\\])*?)(\\\\"|$)`,
+      "gi",
+    ),
+    replace: (_match, name, separator, value, close) =>
+      !value || isAlreadyRedacted(value)
+        ? null
+        : `\\"${name}\\"${separator}\\"${REDACTED_CONTENT}${close}`,
   },
   {
     // `Authorization: Bearer x`, `"authorization":"Basic x"`, `Proxy-Authorization=...`
@@ -331,13 +368,14 @@ function isHeaderPair(value: Record<string, unknown>): boolean {
 /**
  * Deep-copies structured data with secrets and content removed. Booleans,
  * numbers and null are kept under secret keys (they describe, not hold, a
- * credential: `apiKeyConfigured: true`, `maxTokens: 4096`).
+ * credential: `apiKeyConfigured: true`, `maxTokens: 4096`). Directly under a
+ * `…proxy…` key the account name is removed as well.
  */
 export function redactJson(value: unknown, options: RedactOptions = {}): unknown {
   const counts = options.counts ?? emptyRedactionCounts();
   const textOptions = { ...options, counts };
   const seen = new WeakSet<object>();
-  const visit = (node: unknown, depth: number): unknown => {
+  const visit = (node: unknown, depth: number, insideProxy = false): unknown => {
     if (typeof node === "string") return redactText(node, textOptions);
     if (node === null || typeof node !== "object") return node;
     if (depth > 32 || seen.has(node)) return "[REDACTED:depth]";
@@ -372,7 +410,7 @@ export function redactJson(value: unknown, options: RedactOptions = {}): unknown
         continue;
       }
       if (
-        isSecretKey(key) &&
+        (isSecretKey(key) || (insideProxy && PROXY_ACCOUNT_KEYS.has(normaliseKey(key)))) &&
         child != null &&
         typeof child !== "boolean" &&
         typeof child !== "number"
@@ -381,7 +419,7 @@ export function redactJson(value: unknown, options: RedactOptions = {}): unknown
         output[safeKey] = child === "" ? "" : REDACTED;
         continue;
       }
-      output[safeKey] = visit(child, depth + 1);
+      output[safeKey] = visit(child, depth + 1, normaliseKey(key).includes("proxy"));
     }
     return output;
   };

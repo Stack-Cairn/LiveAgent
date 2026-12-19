@@ -61,6 +61,14 @@ type GatewayBridgeEventControllerParams = {
   verifyRunLease?: () => Promise<void>;
 };
 
+/** A failed run's `error_detail` as the desktop holds it (camelCase once read). */
+type GatewayBridgeErrorDetail = {
+  kind: string;
+  upstreamStatus?: number;
+  providerMessage?: string;
+  stage?: string;
+};
+
 export type GatewayBridgeEventController = {
   onRunAccepted?: () => void;
   persistRoleDraftPost?: PersistRoleDraftPost;
@@ -84,7 +92,16 @@ export type GatewayBridgeEventController = {
     status: ManualCompactionTerminalStatus,
     message?: string,
   ) => void;
-  emitError: (message: string, conversationIdOverride?: string) => void;
+  /**
+   * `errorDetail` is the backend's classification of the failure (kind, upstream
+   * status, provider message, stage); remote clients show it on the live error
+   * row. Peers that predate it ignore the extra field.
+   */
+  emitError: (
+    message: string,
+    conversationIdOverride?: string,
+    errorDetail?: GatewayBridgeErrorDetail | null,
+  ) => void;
   close: () => Promise<void>;
   hasForwardedText: () => boolean;
   isClosed: () => boolean;
@@ -288,11 +305,16 @@ export function createGatewayBridgeEventController(
         });
       }
     },
-    emitError(message: string, conversationIdOverride?: string) {
+    emitError(
+      message: string,
+      conversationIdOverride?: string,
+      errorDetail?: GatewayBridgeErrorDetail | null,
+    ) {
       params.onError?.(message);
       queueEvent({
         type: "error",
         message,
+        ...(errorDetail?.kind ? { errorDetail: { ...errorDetail } } : {}),
         conversation_id:
           conversationIdOverride ?? params.resolveErrorConversationId?.() ?? params.conversationId,
       });

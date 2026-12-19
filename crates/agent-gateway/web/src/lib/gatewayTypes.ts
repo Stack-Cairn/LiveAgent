@@ -178,7 +178,19 @@ export type ChatEvent = (
       message?: string;
       conversation_id?: string;
     }
-  | { type: "error"; message: string; round?: number; conversation_id?: string }
+  | {
+      type: "error";
+      message: string;
+      round?: number;
+      conversation_id?: string;
+      /** The backend's `error_detail` of the failed run (snake_case or camelCase). */
+      errorDetail?: unknown;
+      error_detail?: unknown;
+      /** The backend's own error text when `message` was reworded for display. */
+      rawMessage?: string;
+      /** When the failure happened (Unix ms), when the Gateway stamped it. */
+      at?: number;
+    }
   | {
       // 轨迹骨架：`event` 是一条紧凑 TrajectoryEvent。转录区忽略它，只有轨迹页
       // 消费；分段全文不在这里，由 trajectory.fetch 按需拉。
@@ -189,6 +201,15 @@ export type ChatEvent = (
   | ChatUserMessageEvent
   | ChatRebasedEvent
 ) & { seq?: number; workdir?: string };
+
+/** `provider.probe` / `provider.probe.check`: `probe` is K-brain's answer as is
+ *  (null for a check); `available: false` means the backend has no probe. */
+export type GatewayProviderProbeAnswer = { available: true; probe: unknown } | { available: false };
+
+/** `diagnostics.logs`: `logs` is K-brain's `{ files: [...] }` answer as is. */
+export type GatewayDiagnosticsLogsAnswer =
+  | { available: true; logs: unknown }
+  | { available: false };
 
 export type CronManagePayload = {
   action: string;

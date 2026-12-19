@@ -788,7 +788,7 @@ func (r *Relay) execute(ctx context.Context, state *runState, cwd string, prompt
 			if control != nil {
 				control.RequestId = gatewayRunID
 				if control.Type == "completed" || control.Type == "failed" || control.Type == "cancelled" {
-					r.emitTerminal(gatewayRunID, conversationID, cb, control.Type, control.ErrorCode, control.Message)
+					r.emitTerminalDetail(gatewayRunID, conversationID, cb, control.Type, control.ErrorCode, control.Message, control.GetErrorDetail())
 				} else {
 					r.emitControl(gatewayRunID, cb, control)
 				}
@@ -834,6 +834,12 @@ func (r *Relay) emitControl(gatewayRunID string, cb Callbacks, control *gatewayv
 }
 
 func (r *Relay) emitTerminal(gatewayRunID, conversationID string, cb Callbacks, status, errorCode, message string) {
+	r.emitTerminalDetail(gatewayRunID, conversationID, cb, status, errorCode, message, nil)
+}
+
+// emitTerminalDetail is emitTerminal for a run K-brain itself ended: detail is
+// its classification of the failure (nil when it gave none).
+func (r *Relay) emitTerminalDetail(gatewayRunID, conversationID string, cb Callbacks, status, errorCode, message string, detail *gatewayv2.ChatErrorDetail) {
 	r.mu.Lock()
 	state := r.runs[gatewayRunID]
 	if state != nil {
@@ -850,7 +856,7 @@ func (r *Relay) emitTerminal(gatewayRunID, conversationID string, cb Callbacks, 
 	if cb.OnControl == nil {
 		return
 	}
-	cb.OnControl(gatewayRunID, &gatewayv2.ChatControlEvent{RequestId: gatewayRunID, ConversationId: conversationID, Type: status, ErrorCode: errorCode, Message: message})
+	cb.OnControl(gatewayRunID, &gatewayv2.ChatControlEvent{RequestId: gatewayRunID, ConversationId: conversationID, Type: status, ErrorCode: errorCode, Message: message, ErrorDetail: detail})
 }
 
 func (r *Relay) session(ctx context.Context, conversationID string, model *ModelRef, cwd, roleID string) (string, error) {
@@ -1034,7 +1040,7 @@ func (r *Relay) resumeRun(state *runState) {
 					state.restored = false
 					callbacks = state.callbacks
 					r.mu.Unlock()
-					r.emitTerminal(state.gatewayRunID, state.conversationID, callbacks, control.Type, control.ErrorCode, control.Message)
+					r.emitTerminalDetail(state.gatewayRunID, state.conversationID, callbacks, control.Type, control.ErrorCode, control.Message, control.GetErrorDetail())
 				} else {
 					r.emitControl(state.gatewayRunID, callbacks, control)
 				}

@@ -82,6 +82,8 @@ import type {
   CreateProjectFolderResponse,
   CronManagePayload,
   CronManageResponse,
+  GatewayDiagnosticsLogsAnswer,
+  GatewayProviderProbeAnswer,
   GatewayProviderSummary,
   HistoryDetail,
   HistoryList,
@@ -454,6 +456,20 @@ export type GatewayWebSocketClientLike = {
     customHeaders?: readonly { key: string; value: string }[],
     requestFormat?: string,
   ): Promise<unknown>;
+  providerProbe(input: {
+    type: string;
+    baseUrl: string;
+    apiKey?: string;
+    useSystemProxy?: boolean;
+    modelsUrl?: string;
+    providerId?: string;
+    isFullUrl?: boolean;
+    customHeaders?: readonly { key: string; value: string }[];
+    requestFormat?: string;
+    model?: string;
+  }): Promise<GatewayProviderProbeAnswer>;
+  providerProbeAvailable(): Promise<boolean>;
+  diagnosticsLogs(): Promise<GatewayDiagnosticsLogsAnswer>;
   providerUsageQuery<T = unknown>(providerId: string, refresh: boolean): Promise<T>;
   providerUsageTest<T = unknown>(providerId: string, configJson: string): Promise<T>;
   dispose(): void;

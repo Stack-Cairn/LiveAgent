@@ -1,8 +1,8 @@
 //! Diagnostics export: native facts, bounded log tails and the zip writer.
 //!
 //! The frontend builds and redacts the bundle; this module only adds what the
-//! webview cannot see (OS facts, K-brain log tails) and writes the archive the
-//! user previewed. Every text file is passed through a backstop redaction
+//! webview cannot see (OS facts, K-brain log tails, the effective app proxy
+//! without its credentials) and writes the archive the user previewed. Every text file is passed through a backstop redaction
 //! before it is written, so a frontend bug cannot put a home path, bearer
 //! token or well-known key format into the archive.
 
@@ -160,6 +160,11 @@ fn backstop_patterns() -> &'static [(Regex, &'static str)] {
             (
                 r#"(?i)\b(authorization|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password|passwd|cookie)(["']?\s*[:=]\s*["']?)([^\s"',;\]\[]{4,})"#,
                 "$1$2[REDACTED]",
+            ),
+            // userinfo in scheme://user:pass@host, e.g. a proxy URL in an error line
+            (
+                r#"(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@?#"'<>]+@"#,
+                "$1[REDACTED]@",
             ),
             (r"\bsk-[A-Za-z0-9_-]{16,}", "[REDACTED:key]"),
             (r"\bgh[pousr]_[A-Za-z0-9]{20,}", "[REDACTED:key]"),
@@ -358,8 +363,110 @@ fn os_version() -> Option<String> {
             .find_map(|line| line.strip_prefix("PRETTY_NAME="))
             .map(|value| value.trim_matches('"').to_string());
     }
+    #[cfg(target_os = "windows")]
+    {
+        return windows_version::read();
+    }
     #[allow(unreachable_code)]
     None
+}
+
+/// `11 24H2 (build 26100.2314)` from the pieces Windows keeps in the registry.
+/// `ProductName` still says "Windows 10" on Windows 11, so the client name comes
+/// from the build number; server editions keep their product name.
+#[cfg(any(target_os = "windows", test))]
+fn format_windows_version(
+    product: Option<&str>,
+    build: &str,
+    revision: Option<u32>,
+    display: Option<&str>,
+) -> Option<String> {
+    let build = build.trim();
+    let number: u32 = build.parse().ok()?;
+    let name = match product.map(str::trim).filter(|name| name.contains("Server")) {
+        Some(server) => server.trim_start_matches("Windows ").to_string(),
+        None if number >= 22000 => "11".to_string(),
+        None => "10".to_string(),
+    };
+    let display = display
+        .map(str::trim)
+        .filter(|display| !display.is_empty())
+        .map(|display| format!(" {display}"))
+        .unwrap_or_default();
+    let revision = revision
+        .map(|revision| format!(".{revision}"))
+        .unwrap_or_default();
+    Some(format!("{name}{display} (build {build}{revision})"))
+}
+
+#[cfg(target_os = "windows")]
+mod windows_version {
+    use windows_sys::Win32::Foundation::NO_ERROR;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    };
+
+    const CURRENT_VERSION_KEY: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn read_string(name: &str) -> Option<String> {
+        let key = wide(CURRENT_VERSION_KEY);
+        let value = wide(name);
+        let mut buffer = vec![0u16; 256];
+        let mut size = (buffer.len() * 2) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if status != NO_ERROR {
+            return None;
+        }
+        let length = (size as usize / 2).min(buffer.len());
+        let text = String::from_utf16_lossy(&buffer[..length]);
+        let text = text.trim_end_matches('\0').trim();
+        (!text.is_empty()).then(|| text.to_string())
+    }
+
+    fn read_dword(name: &str) -> Option<u32> {
+        let key = wide(CURRENT_VERSION_KEY);
+        let value = wide(name);
+        let mut data = 0u32;
+        let mut size = std::mem::size_of::<u32>() as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&mut data as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        (status == NO_ERROR).then_some(data)
+    }
+
+    /// `CurrentBuild` is required; `DisplayVersion` (20H2 and later), `UBR` and
+    /// `ProductName` are added when present.
+    pub(super) fn read() -> Option<String> {
+        let build = read_string("CurrentBuild")?;
+        super::format_windows_version(
+            read_string("ProductName").as_deref(),
+            &build,
+            read_dword("UBR"),
+            read_string("DisplayVersion").as_deref(),
+        )
+    }
 }
 
 pub(crate) fn collect_native(home: Option<&Path>, root: Option<&Path>) -> NativeDiagnostics {
@@ -404,6 +511,14 @@ pub async fn diagnostics_collect_native() -> Result<NativeDiagnostics, String> {
     })
     .await
     .map_err(|error| format!("diagnostics_collect_native join failed: {error}"))
+}
+
+/// The app proxy as requests use it: state, type, `host:port` and whether
+/// credentials are configured. The user name and password never leave Rust.
+#[tauri::command]
+pub fn diagnostics_proxy_status(
+) -> Result<crate::services::system_proxy::ProxyDiagnosticsStatus, String> {
+    Ok(crate::services::system_proxy::diagnostics_status())
 }
 
 /// Asks where to save, then writes the previewed files. `None` means cancelled.
@@ -561,6 +676,83 @@ mod tests {
             backstop_redact("password=hunter2hunter2", None),
             "password=[REDACTED]"
         );
+    }
+
+    #[test]
+    fn backstop_removes_url_userinfo() {
+        assert_eq!(
+            backstop_redact(
+                "proxyconnect tcp: dial http://proxy-user-fixture:proxy-pass-fixture@10.0.0.1:8080 failed",
+                None,
+            ),
+            "proxyconnect tcp: dial http://[REDACTED]@10.0.0.1:8080 failed"
+        );
+        assert_eq!(
+            backstop_redact("socks5h://proxy-user-fixture@proxy.local:1080", None),
+            "socks5h://[REDACTED]@proxy.local:1080"
+        );
+        // Idempotent, and a plain endpoint is left alone.
+        let once = backstop_redact("Post \"https://u:p@h.example.test/v1/chat\"", None);
+        assert_eq!(backstop_redact(&once, None), once);
+        assert_eq!(
+            backstop_redact("Post \"https://h.example.test:8443/v1/chat\": EOF", None),
+            "Post \"https://h.example.test:8443/v1/chat\": EOF"
+        );
+    }
+
+    #[test]
+    fn windows_version_is_built_from_registry_values() {
+        assert_eq!(
+            format_windows_version(Some("Windows 10 Pro"), "26100", Some(2314), Some("24H2")),
+            Some("11 24H2 (build 26100.2314)".into())
+        );
+        assert_eq!(
+            format_windows_version(Some("Windows 10 Home"), " 19045 ", None, Some("22H2")),
+            Some("10 22H2 (build 19045)".into())
+        );
+        // Releases before 20H2 have no DisplayVersion.
+        assert_eq!(
+            format_windows_version(None, "17763", Some(1), None),
+            Some("10 (build 17763.1)".into())
+        );
+        assert_eq!(
+            format_windows_version(
+                Some("Windows Server 2022 Datacenter"),
+                "20348",
+                Some(2700),
+                Some("21H2"),
+            ),
+            Some("Server 2022 Datacenter 21H2 (build 20348.2700)".into())
+        );
+        assert_eq!(format_windows_version(None, "", None, None), None);
+        assert_eq!(format_windows_version(None, "not-a-build", None, None), None);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_version_is_read_from_the_registry() {
+        let version = os_version().expect("CurrentBuild is present on every supported Windows");
+        assert!(version.contains("(build "), "{version}");
+    }
+
+    #[test]
+    fn proxy_status_command_reports_the_shared_state_without_credentials() {
+        let status = diagnostics_proxy_status().expect("proxy status");
+        let serialized = serde_json::to_value(&status).expect("serialize proxy status");
+        let object = serialized.as_object().expect("status is an object");
+        assert!(matches!(
+            object["state"].as_str(),
+            Some("disabled" | "enabled" | "invalid")
+        ));
+        for key in object.keys() {
+            assert!(
+                matches!(
+                    key.as_str(),
+                    "state" | "kind" | "target" | "authConfigured" | "reason"
+                ),
+                "unexpected field {key}"
+            );
+        }
     }
 
     #[test]

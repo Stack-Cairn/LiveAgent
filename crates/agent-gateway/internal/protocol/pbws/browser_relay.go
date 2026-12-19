@@ -164,6 +164,28 @@ func (c *browserConn) handleKBrainProviderModels(requestID, agentID string, requ
 	c.sendKBrainResponse(requestID, agentID, &gatewayv2.AgentEnvelope{Payload: &gatewayv2.AgentEnvelope_ProviderModelsResp{ProviderModelsResp: response}})
 }
 
+func (c *browserConn) handleKBrainProviderProbe(requestID, agentID string, request *gatewayv2.ProviderProbeRequest) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.srv.requestTimeout())
+	defer cancel()
+	response, err := c.srv.kbrainRelay.ProviderProbe(ctx, request)
+	if err != nil {
+		_ = c.sendLocalErrorFrom(requestID, err)
+		return
+	}
+	c.sendKBrainResponse(requestID, agentID, &gatewayv2.AgentEnvelope{Payload: &gatewayv2.AgentEnvelope_ProviderProbeResp{ProviderProbeResp: response}})
+}
+
+func (c *browserConn) handleKBrainDiagnosticsLogs(requestID, agentID string, request *gatewayv2.DiagnosticsLogsRequest) {
+	ctx, cancel := context.WithTimeout(context.Background(), c.srv.requestTimeout())
+	defer cancel()
+	response, err := c.srv.kbrainRelay.DiagnosticsLogs(ctx, request)
+	if err != nil {
+		_ = c.sendLocalError(requestID, errorMessage(err))
+		return
+	}
+	c.sendKBrainResponse(requestID, agentID, &gatewayv2.AgentEnvelope{Payload: &gatewayv2.AgentEnvelope_DiagnosticsLogsResp{DiagnosticsLogsResp: response}})
+}
+
 func (c *browserConn) handleKBrainMemoryManage(requestID, agentID string, request *gatewayv2.MemoryManageRequest) {
 	ctx, cancel := context.WithTimeout(context.Background(), c.srv.requestTimeout())
 	defer cancel()
@@ -305,6 +327,18 @@ func (c *browserConn) handleAgentRequest(requestID, agentID string, env *gateway
 		}
 		if providerModels := env.GetProviderModels(); providerModels != nil {
 			c.handleKBrainProviderModels(requestID, agentID, providerModels)
+			return
+		}
+		if providerProbe := env.GetProviderProbe(); providerProbe != nil {
+			if err := vetProviderProbe(providerProbe); err != nil {
+				_ = c.sendLocalError(requestID, err.Error())
+				return
+			}
+			c.handleKBrainProviderProbe(requestID, agentID, providerProbe)
+			return
+		}
+		if diagnosticsLogs := env.GetDiagnosticsLogs(); diagnosticsLogs != nil {
+			c.handleKBrainDiagnosticsLogs(requestID, agentID, diagnosticsLogs)
 			return
 		}
 		if memoryManage := env.GetMemoryManage(); memoryManage != nil {

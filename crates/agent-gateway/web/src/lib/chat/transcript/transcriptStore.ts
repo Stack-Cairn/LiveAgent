@@ -13,7 +13,7 @@ import {
   noteLiveUsageReport,
   resetLiveTrajectoryForRebase,
 } from "@/lib/trajectory/liveTrajectory";
-
+import { failedRunFields, type RunFinishedPayload, recordProjectedFailure } from "./failedRuns";
 import { alignHistory } from "./historyAlignment";
 import {
   namedRolesField,
@@ -821,6 +821,7 @@ export function createTranscriptStore(options?: {
     };
     replaceTurn(turn, next);
     schedule(true);
+    recordProjectedFailure(parsed, runId, event);
   };
 
   const applyRunFinished = (event: ConversationStreamEvent) => {
@@ -858,12 +859,7 @@ export function createTranscriptStore(options?: {
         return;
       }
     }
-    const payload = event as {
-      status?: string;
-      message?: string;
-      reason?: string;
-      error_code?: string;
-    };
+    const payload = event as RunFinishedPayload;
     const inferredLoss =
       payload.status === "failed" && isInferredRunLossErrorCode(payload.error_code);
     let turn = findTurnByRunId(runId) ?? findStreamingTurn();
@@ -889,6 +885,7 @@ export function createTranscriptStore(options?: {
         type: "error",
         message:
           options?.describeRunFailure?.(payload.error_code, payload.message) ?? payload.message,
+        ...failedRunFields(payload, event),
       } as ChatEvent);
       if (inferredLoss) {
         const inferredErrorEntry = withError.entries.find(

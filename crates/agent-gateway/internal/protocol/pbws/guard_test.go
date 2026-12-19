@@ -591,3 +591,44 @@ func permissionRulesAgentView(t *testing.T) session.AgentView {
 	t.Cleanup(func() { manager.ClearSession(agent) })
 	return manager.AgentView("agent-1")
 }
+
+// 旧桌面端不认识 provider_probe / diagnostics_logs 载荷臂；网关要立即拒绝并提示更新桌面端。
+func TestVetAgentRequestDiagnosticsRequiresDesktopCapability(t *testing.T) {
+	requests := []*gatewayv2.GatewayEnvelope{
+		{Payload: &gatewayv2.GatewayEnvelope_ProviderProbe{ProviderProbe: &gatewayv2.ProviderProbeRequest{ProviderType: "codex", BaseUrl: "https://host/v1"}}},
+		{Payload: &gatewayv2.GatewayEnvelope_ProviderProbe{ProviderProbe: &gatewayv2.ProviderProbeRequest{CheckOnly: true}}},
+		{Payload: &gatewayv2.GatewayEnvelope_DiagnosticsLogs{DiagnosticsLogs: &gatewayv2.DiagnosticsLogsRequest{}}},
+	}
+	for _, env := range requests {
+		err := vetAgentRequest(permissionRulesAgentView(t), env)
+		if err == nil || !strings.Contains(err.Error(), "does not support") || !strings.Contains(err.Error(), "update LiveAgent") {
+			t.Fatalf("vetAgentRequest(%T) error = %v, want capability rejection", env.GetPayload(), err)
+		}
+	}
+
+	view := diagnosticsAgentView(t)
+	for _, env := range requests {
+		if err := vetAgentRequest(view, env); err != nil {
+			t.Fatalf("vetAgentRequest(%T) rejected a capable desktop: %v", env.GetPayload(), err)
+		}
+	}
+}
+
+func TestVetAgentRequestProviderProbeBoundsModelName(t *testing.T) {
+	env := &gatewayv2.GatewayEnvelope{Payload: &gatewayv2.GatewayEnvelope_ProviderProbe{
+		ProviderProbe: &gatewayv2.ProviderProbeRequest{ProviderType: "codex", Model: strings.Repeat("m", maxProviderProbeModelLen+1)},
+	}}
+	if err := vetAgentRequest(diagnosticsAgentView(t), env); err == nil || !strings.Contains(err.Error(), "provider_probe") {
+		t.Fatalf("vetAgentRequest() error = %v, want invalid provider_probe request", err)
+	}
+}
+
+func diagnosticsAgentView(t *testing.T) session.AgentView {
+	t.Helper()
+	manager := session.NewManager()
+	agent := session.NewAgentSession(session.AuthSnapshot{AgentID: "agent-1", SessionID: "session-1"})
+	agent.SetCapabilities([]string{gatewayv2.DiagnosticsV1Capability})
+	manager.SetSession(agent)
+	t.Cleanup(func() { manager.ClearSession(agent) })
+	return manager.AgentView("agent-1")
+}

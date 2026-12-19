@@ -140,10 +140,12 @@ func toChatEvent(event Event, callArgs func(id string) map[string]any) (*v2.Chat
 		return nil, &v2.ChatControlEvent{RequestId: event.RunID, ConversationId: event.ConversationID, Type: "completed"}, nil
 	case "run.failed":
 		message := ""
+		var detail *v2.ChatErrorDetail
 		if terminal, ok := payloadAsMap(payload); ok {
 			message, _ = terminal["error"].(string)
+			detail = chatErrorDetail(terminal["error_detail"])
 		}
-		return nil, &v2.ChatControlEvent{RequestId: event.RunID, ConversationId: event.ConversationID, Type: "failed", Message: message}, nil
+		return nil, &v2.ChatControlEvent{RequestId: event.RunID, ConversationId: event.ConversationID, Type: "failed", Message: message, ErrorDetail: detail}, nil
 	case "run.cancelled":
 		return nil, &v2.ChatControlEvent{RequestId: event.RunID, ConversationId: event.ConversationID, Type: "cancelled"}, nil
 	default:
@@ -169,6 +171,31 @@ func retryMax(payload map[string]any, attempt float64) int64 {
 }
 
 func payloadAsMap(payload map[string]any) (map[string]any, bool) { return payload, payload != nil }
+
+// chatErrorDetail reads K-brain's `error_detail` of a failed run. A detail
+// without a kind is not a classification and is dropped, like the clients do.
+func chatErrorDetail(value any) *v2.ChatErrorDetail {
+	object, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+	kind, _ := object["kind"].(string)
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		return nil
+	}
+	detail := &v2.ChatErrorDetail{Kind: kind}
+	if status, ok := object["upstream_status"].(float64); ok && status > 0 && status < 1000 {
+		detail.UpstreamStatus = int32(status)
+	}
+	if message, ok := object["provider_message"].(string); ok {
+		detail.ProviderMessage = strings.TrimSpace(message)
+	}
+	if stage, ok := object["stage"].(string); ok {
+		detail.Stage = strings.TrimSpace(stage)
+	}
+	return detail
+}
 
 // liveAgentUsage maps a K-brain usage report to LiveAgent's usage fields. K-brain's
 // input_tokens include cache reads and writes; LiveAgent's input excludes them.
