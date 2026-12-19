@@ -91,7 +91,7 @@ make mobile-android-release  # 配置签名后输出 app-release.apk，否则为
 | 变量 | 说明 |
 |---|---|
 | `LIVEAGENT_APP_VERSION` | 版本名，缺省取 `crates/agent-gui/package.json`。 |
-| `LIVEAGENT_ANDROID_VERSION_CODE` | 整数版本号，每次发布必须递增，缺省为 `1`。 |
+| `LIVEAGENT_ANDROID_VERSION_CODE` | 整数版本号，每次发布必须递增，缺省为 `1`；CI 使用构建时间（1970 年以来的分钟数）。 |
 | `LIVEAGENT_ANDROID_KEYSTORE` | 签名文件的绝对路径。 |
 | `LIVEAGENT_ANDROID_KEYSTORE_PASSWORD`、`LIVEAGENT_ANDROID_KEY_ALIAS`、`LIVEAGENT_ANDROID_KEY_PASSWORD` | 签名口令与别名。 |
 
@@ -109,4 +109,4 @@ make mobile-ios-simulator    # 模拟器构建，不签名
 - 在 Android 16 模拟器上运行 `crates/agent-mobile/test/android-smoke.mjs`：安装后自动登录，聊天，执行命令，访问外网，在 K-brain 被终止后恢复，并在关闭再打开后继续工作，截图和日志附在运行结果中；
 - 测试 iOS 核心逻辑并构建模拟器版本。
 
-Android 的签名包尚未随桌面端发布到 GitHub Releases；iOS 签名和两端的商店发布也未接入。
+推送 `v*` tag 时，`desktop-release.yml` 用同一证书构建 `LiveAgent-<tag>-Android-arm64.apk` 并随桌面端发布到 GitHub Releases。两个工作流都通过 `scripts/release/build-android-release.sh` 构建并核对证书。iOS 签名和两端的商店发布尚未接入。

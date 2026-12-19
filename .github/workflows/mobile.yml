@@ -8,6 +8,7 @@ on:
     paths:
       - "crates/agent-mobile/**"
       - "scripts/release/build-android-backend.mjs"
+      - "scripts/release/build-android-release.sh"
       - "scripts/release/kbrain.lock.json"
       - ".github/workflows/mobile.yml"
   push:
@@ -16,6 +17,7 @@ on:
     paths:
       - "crates/agent-mobile/**"
       - "scripts/release/build-android-backend.mjs"
+      - "scripts/release/build-android-release.sh"
       - "scripts/release/kbrain.lock.json"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
@@ -93,27 +95,11 @@ jobs:
       - name: Build the signed release APK
         if: github.event_name != 'pull_request'
         env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          LIVEAGENT_ANDROID_KEYSTORE: ${{ runner.temp }}/release.keystore
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           LIVEAGENT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           LIVEAGENT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           LIVEAGENT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          # Android refuses to install a lower one over a higher one.
-          LIVEAGENT_ANDROID_VERSION_CODE: ${{ github.run_number }}
-          # Phones only accept updates signed with the same certificate.
-          CERTIFICATE_SHA256: 3dfb0e1a41a4c8d830a3307da6fd13d08cdd02c7a1ee0ca16b332a3a1407bee5
-        run: |
-          set -euo pipefail
-          trap 'rm -f "$LIVEAGENT_ANDROID_KEYSTORE"' EXIT
-          # Windows tools add CRLF and BEGIN/END lines.
-          (umask 077 && sed '/^-----/d' <<<"$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$LIVEAGENT_ANDROID_KEYSTORE")
-          (cd crates/agent-mobile/android && sh gradlew --console=plain assembleRelease)
-          apk=apk/liveagent-arm64-v8a.apk
-          cp crates/agent-mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"
-          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
-          certificates=$("$apksigner" verify --print-certs "$apk")
-          echo "$certificates"
-          grep -qF "certificate SHA-256 digest: $CERTIFICATE_SHA256" <<<"$certificates"
+        run: bash scripts/release/build-android-release.sh apk/liveagent-arm64-v8a.apk
 
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request'

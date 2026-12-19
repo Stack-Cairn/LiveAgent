@@ -478,6 +478,58 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  android:
+    name: Android arm64
+    runs-on: ubuntu-latest
+    needs: release-metadata
+    env:
+      LIVEAGENT_APP_VERSION: ${{ needs.release-metadata.outputs.app_version }}
+      LIVEAGENT_RELEASE_TAG: ${{ needs.release-metadata.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.release-metadata.outputs.release_tag }}
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: crates/agent-gateway/go.mod
+          cache-dependency-path: crates/agent-gateway/go.sum
+
+      - name: Build the WebUI
+        run: |
+          npm install -g pnpm@10.32.1
+          pnpm install --frozen-lockfile --filter @liveagent/gateway-webui...
+          pnpm --dir crates/agent-gateway/web run build
+
+      - name: Build K-brain and the Gateway
+        env:
+          # setup-go sets "local"; K-brain may need a newer Go than the Gateway.
+          GOTOOLCHAIN: auto
+        run: node scripts/release/build-android-backend.mjs --abi arm64-v8a
+
+      - name: Build the signed APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          LIVEAGENT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          LIVEAGENT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          LIVEAGENT_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash scripts/release/build-android-release.sh "dist/LiveAgent-${LIVEAGENT_RELEASE_TAG}-Android-arm64.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: liveagent-android-arm64
+          path: dist/*
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
@@ -486,6 +538,7 @@ jobs:
       - macos
       - windows
       - linux
+      - android
     env:
       LIVEAGENT_APP_VERSION: ${{ needs.release-metadata.outputs.app_version }}
       LIVEAGENT_IS_PRERELEASE: ${{ needs.release-metadata.outputs.is_prerelease }}
