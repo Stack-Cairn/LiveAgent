@@ -111,6 +111,7 @@ import type { TrustedGatewayImageIdentity } from "@/agent-ui-adapters/imageStudi
 import { createGatewayTrajectoryHost } from "@/agent-ui-adapters/trajectory";
 import { GatewayTranscript } from "@/components/GatewayTranscript";
 import { executeClarifyPromptTurn } from "@/lib/chat/clarifyPromptTurn";
+import { isStandaloneApp } from "@/lib/mobileShell";
 import type { SttProviderId } from "@/lib/settings";
 import {
   getNextTheme,
@@ -1534,6 +1535,8 @@ export function GatewayAppView({
       : null;
   const getCommandPaletteFiles = useCallback(() => commandPaletteFilesLatestRef.current(), []);
 
+  const toggleTheme = () => setSettings((prev) => ({ ...prev, theme: getNextTheme(prev.theme) }));
+
   // 拖拽幽灵:跟随指针的载荷标题,提交/取消后随 dragState 清空。
   const workbenchDragGhost =
     sessionWorkbench.enabled && workbenchController.dragState ? (
@@ -1594,12 +1597,8 @@ export function GatewayAppView({
               settings={settings}
               sidebarOpen={sidebarOpen}
               onOpenSettings={openSettings}
-              onToggleTheme={() =>
-                setSettings((prev) => ({
-                  ...prev,
-                  theme: getNextTheme(prev.theme),
-                }))
-              }
+              onToggleTheme={toggleTheme}
+              hideAppActions={isStandaloneApp()}
               onOpenSidebar={() => setSidebarOpen((open) => !open)}
               history={navigationHistory}
               leadingActions={
@@ -1629,6 +1628,9 @@ export function GatewayAppView({
                       <AgentSelector api={api} onAgentChange={handleActiveAgentChange} />
                     }
                     onLogout={handleLogout}
+                    theme={settings.theme}
+                    onToggleTheme={toggleTheme}
+                    onOpenSettings={() => openSettings()}
                   />
                 </>
               }
@@ -2001,6 +2003,7 @@ export function GatewayAppView({
                                   </button>
                                 ) : null}
                                 <ChatComposerBar
+                                  collapseControls={isStandaloneApp()}
                                   surface="web"
                                   overlayHeightOwnerRef={chatFrameRef}
                                   runClarifyTurn={

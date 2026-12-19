@@ -104,6 +104,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -315,7 +316,45 @@ export type ChatComposerBarProps = {
    * 插槽即使传入也不挂载。
    */
   contextDisplayMode?: ComposerContextDisplayMode;
+  /**
+   * 手机布局：输入框只留“+”、语音和发送，其余控件收进“+”展开的面板。
+   * 面板在卡片内展开而不是弹出菜单，因为其中的控件自己就是弹出菜单。
+   */
+  collapseControls?: boolean;
 };
+
+/** One entry of the panel behind "+" (collapseControls). */
+function PanelAction(props: {
+  icon: ReactNode;
+  label: string;
+  disabled?: boolean;
+  /** Set for switches. */
+  pressed?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="ghost"
+      disabled={props.disabled}
+      aria-pressed={props.pressed}
+      onClick={props.onClick}
+      className={cn(
+        "h-10 w-full min-w-0 justify-start gap-2 rounded-xl px-3 text-xs font-medium",
+        props.pressed && "bg-info/10 text-info",
+      )}
+    >
+      {props.icon}
+      <span className="min-w-0 truncate">{props.label}</span>
+    </Button>
+  );
+}
+
+// The controls in the panel: full-width rows with their labels, also on a narrow card.
+const PANEL_CONTROLS_CLASS = cn(
+  "[&_.composer-model-trigger]:h-10! [&_.composer-model-trigger]:w-full! [&_.composer-model-trigger]:max-w-none!",
+  "[&_.composer-model-trigger]:justify-start! [&_.composer-model-trigger]:gap-2! [&_.composer-model-trigger]:rounded-xl! [&_.composer-model-trigger]:px-3!",
+  "[&_.composer-model-trigger>.truncate]:block! [&_.composer-model-trigger>svg:last-child]:ml-auto [&_.composer-model-trigger>svg:last-child]:block!",
+);
 
 export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposerBarProps) {
   const {
@@ -392,6 +431,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     fileDropOverlay,
     statsBar,
     contextDisplayMode,
+    collapseControls = false,
   } = props;
   const { t } = useLocale();
   const { label: modelLabel, sendBlockedReason } = useComposerRole(props);
@@ -489,6 +529,9 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
   const controlsDisabled = isInputDisabled || stt.active;
   // /model 无参数时打开模型弹层：开关在这里受控，宿主没提供 openModelPicker 时由本组件补上。
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  // /model opens the picker without "+"; it needs its button on screen as an anchor.
+  const showControls = !collapseControls || controlsOpen || modelPickerOpen;
   const pendingUploadCountRef = useRef(pendingUploadedFiles.length);
   pendingUploadCountRef.current = pendingUploadedFiles.length;
   const modelPickerAvailable = hasModels && !controlsDisabled;
@@ -1074,6 +1117,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
     // 以已注册指令开头的草稿改走指令执行（发送按钮路径；Enter 在输入框内已拦截）。
     if (composerRef.current?.runCommandDraft()) return;
     setComposerExpanded(false);
+    setControlsOpen(false);
     onSend();
   }, [clarifyOpen, composerRef, onSend, sendBlockedReason, setComposerExpanded]);
 
@@ -1126,6 +1170,44 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
   }, []);
 
   const showComposerExpandToggle = isComposerExpanded || composerHasOverflow;
+
+  const addButtonClass = cn(
+    "composer-toolbar-action relative inline-flex size-8 shrink-0 items-center justify-center",
+    "rounded-full outline-hidden transition-colors",
+    "hover:bg-muted/60 focus-visible:bg-muted/60 data-[popup-open]:bg-muted/60",
+    "disabled:pointer-events-none disabled:opacity-40",
+    pendingUploadedFiles.length > 0
+      ? "text-info hover:text-info"
+      : "text-muted-foreground hover:text-foreground",
+  );
+  const addButtonContent = (
+    <>
+      {isUploadingFiles ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        <Plus
+          className={cn(
+            "size-4 transition-transform",
+            collapseControls && showControls && "rotate-45",
+          )}
+        />
+      )}
+      {pendingUploadedFiles.length > 0 ? (
+        <span
+          aria-hidden
+          className={cn(
+            "absolute -right-0.5 -top-0.5 flex h-15px min-w-15px items-center justify-center",
+            "rounded-full bg-info px-3px",
+            "text-tiny font-semibold leading-none text-info-foreground shadow-ui-chatcomposerbar-41",
+            "dark:shadow-ui-chatcomposerbar-42",
+          )}
+        >
+          {pendingUploadedFiles.length}
+        </span>
+      ) : null}
+    </>
+  );
+  const controlsId = useId();
 
   useEffect(() => {
     const hasQueuedTurns = queuedTurns.length > 0;
@@ -1620,7 +1702,11 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 pendingUploadedFiles.length > 0 ? "pt-1.5" : "pt-3",
                 isComposerExpanded && "min-h-0",
               )}
-              onFocusCapture={onPrepareChatRuntime}
+              onFocusCapture={() => {
+                // Make room for the on-screen keyboard.
+                setControlsOpen(false);
+                onPrepareChatRuntime?.();
+              }}
               onInput={handleComposerInput}
             >
               <MentionComposer
@@ -1655,104 +1741,96 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
 
             <div className="relative flex items-center justify-between gap-2 px-3 pb-2 pt-0.5">
               <div className="flex min-w-0 flex-1 items-center gap-1">
-                <DropdownMenu>
-                  <ShortcutTooltip label={addMenuTooltip} triggerDisabled={composerAddMenuDisabled}>
-                    <DropdownMenuTrigger
-                      render={
-                        <button
-                          type="button"
-                          disabled={composerAddMenuDisabled}
-                          aria-label={addMenuTooltip}
-                          className={cn(
-                            "composer-toolbar-action relative inline-flex size-8 shrink-0 items-center justify-center",
-                            "rounded-full outline-hidden transition-colors",
-                            "hover:bg-muted/60 focus-visible:bg-muted/60 data-[popup-open]:bg-muted/60",
-                            "disabled:pointer-events-none disabled:opacity-40",
-                            pendingUploadedFiles.length > 0
-                              ? "text-info hover:text-info"
-                              : "text-muted-foreground hover:text-foreground",
-                          )}
-                        />
-                      }
-                    >
-                      {isUploadingFiles ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Plus className="size-4" />
-                      )}
-                      {pendingUploadedFiles.length > 0 ? (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            "absolute -right-0.5 -top-0.5 flex h-15px min-w-15px items-center justify-center",
-                            "rounded-full bg-info px-3px",
-                            "text-tiny font-semibold leading-none text-info-foreground shadow-ui-chatcomposerbar-41",
-                            "dark:shadow-ui-chatcomposerbar-42",
-                          )}
-                        >
-                          {pendingUploadedFiles.length}
-                        </span>
-                      ) : null}
-                    </DropdownMenuTrigger>
-                  </ShortcutTooltip>
-                  <DropdownMenuContent
-                    variant="soft"
-                    className="flex w-60 flex-col overflow-hidden"
-                    side="top"
-                    align="start"
+                {collapseControls ? (
+                  <button
+                    type="button"
+                    onClick={() => setControlsOpen((open) => !open)}
+                    aria-label={t("chat.composer.moreControls")}
+                    aria-expanded={showControls}
+                    aria-controls={controlsId}
+                    data-testid="composer-more-controls"
+                    className={addButtonClass}
                   >
-                    <DropdownMenuLabel>{t("chat.upload.addSection")}</DropdownMenuLabel>
-                    <DropdownMenuItem
-                      onSelect={onPickReadableFiles}
-                      disabled={uploadDisabled}
-                      className="gap-2"
+                    {addButtonContent}
+                  </button>
+                ) : (
+                  <DropdownMenu>
+                    <ShortcutTooltip
+                      label={addMenuTooltip}
+                      triggerDisabled={composerAddMenuDisabled}
                     >
-                      <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="font-medium leading-5">{t("chat.upload.files")}</span>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      onSelect={onPickWorkspaceFolder}
-                      disabled={uploadDisabled}
-                      className="gap-2"
-                    >
-                      <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="font-medium leading-5">{t("chat.upload.folder")}</span>
-                    </DropdownMenuItem>
-                    {isAgentMode ? (
-                      // 计划模式开关行:整行即开关,右侧迷你 switch 呈现状态。
-                      // closeOnClick=false 让切换就地生效——开关动画可见,菜单
-                      // 不弹跳;行为说明降为 hover 提示,不再挤占行内小字。
-                      <DropdownMenuItem
-                        closeOnClick={false}
-                        role="menuitemcheckbox"
-                        aria-checked={chatRuntimeControls.planModeEnabled}
-                        title={t("chat.runtime.planModeHint")}
-                        onSelect={() =>
-                          onChatRuntimeControlsChange({
-                            planModeEnabled: !chatRuntimeControls.planModeEnabled,
-                          })
+                      <DropdownMenuTrigger
+                        render={
+                          <button
+                            type="button"
+                            disabled={composerAddMenuDisabled}
+                            aria-label={addMenuTooltip}
+                            className={addButtonClass}
+                          />
                         }
+                      >
+                        {addButtonContent}
+                      </DropdownMenuTrigger>
+                    </ShortcutTooltip>
+                    <DropdownMenuContent
+                      variant="soft"
+                      className="flex w-60 flex-col overflow-hidden"
+                      side="top"
+                      align="start"
+                    >
+                      <DropdownMenuLabel>{t("chat.upload.addSection")}</DropdownMenuLabel>
+                      <DropdownMenuItem
+                        onSelect={onPickReadableFiles}
+                        disabled={uploadDisabled}
                         className="gap-2"
                       >
-                        <Lightbulb
-                          className={cn(
-                            "size-3.5 shrink-0 transition-colors",
-                            chatRuntimeControls.planModeEnabled
-                              ? "text-info"
-                              : "text-muted-foreground",
-                          )}
-                        />
-                        <span className="min-w-0 flex-1 truncate font-medium leading-5">
-                          {t("chat.runtime.planModeTitle")}
-                        </span>
-                        <SwitchIndicator
-                          className="ml-auto"
-                          checked={chatRuntimeControls.planModeEnabled}
-                        />
+                        <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="font-medium leading-5">{t("chat.upload.files")}</span>
                       </DropdownMenuItem>
-                    ) : null}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                      <DropdownMenuItem
+                        onSelect={onPickWorkspaceFolder}
+                        disabled={uploadDisabled}
+                        className="gap-2"
+                      >
+                        <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="font-medium leading-5">{t("chat.upload.folder")}</span>
+                      </DropdownMenuItem>
+                      {isAgentMode ? (
+                        // 计划模式开关行:整行即开关,右侧迷你 switch 呈现状态。
+                        // closeOnClick=false 让切换就地生效——开关动画可见,菜单
+                        // 不弹跳;行为说明降为 hover 提示,不再挤占行内小字。
+                        <DropdownMenuItem
+                          closeOnClick={false}
+                          role="menuitemcheckbox"
+                          aria-checked={chatRuntimeControls.planModeEnabled}
+                          title={t("chat.runtime.planModeHint")}
+                          onSelect={() =>
+                            onChatRuntimeControlsChange({
+                              planModeEnabled: !chatRuntimeControls.planModeEnabled,
+                            })
+                          }
+                          className="gap-2"
+                        >
+                          <Lightbulb
+                            className={cn(
+                              "size-3.5 shrink-0 transition-colors",
+                              chatRuntimeControls.planModeEnabled
+                                ? "text-info"
+                                : "text-muted-foreground",
+                            )}
+                          />
+                          <span className="min-w-0 flex-1 truncate font-medium leading-5">
+                            {t("chat.runtime.planModeTitle")}
+                          </span>
+                          <SwitchIndicator
+                            className="ml-auto"
+                            checked={chatRuntimeControls.planModeEnabled}
+                          />
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
 
                 {/* 计划模式开启指示(Codex 风格 pill):一眼可见,点击即关。 */}
                 {isAgentMode && chatRuntimeControls.planModeEnabled ? (
@@ -1773,7 +1851,7 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                   </button>
                 ) : null}
 
-                {clarifyEnabled ? (
+                {clarifyEnabled && !collapseControls ? (
                   <RuntimeControlTooltip label={t("chat.clarify.title")}>
                     <button
                       type="button"
@@ -1892,17 +1970,79 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
           </div>
 
           <div
+            id={controlsId}
+            hidden={!showControls}
             className={cn(
-              "composer-control-deck relative z-0 flex min-h-9 shrink-0 items-center justify-between",
-              "gap-2 bg-muted px-3 py-1",
+              "composer-control-deck relative z-0 min-h-9 shrink-0 bg-muted",
+              collapseControls
+                ? cn(showControls && "grid grid-cols-2 gap-1 p-2", PANEL_CONTROLS_CLASS)
+                : "flex items-center justify-between gap-2 px-3 py-1",
             )}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-clip">
+            {collapseControls ? (
+              <>
+                <PanelAction
+                  icon={<Paperclip className="size-4 shrink-0 text-muted-foreground" />}
+                  label={t("chat.upload.files")}
+                  disabled={uploadDisabled}
+                  onClick={() => {
+                    setControlsOpen(false);
+                    onPickReadableFiles();
+                  }}
+                />
+                <PanelAction
+                  icon={<FolderOpen className="size-4 shrink-0 text-muted-foreground" />}
+                  label={t("chat.upload.folder")}
+                  disabled={uploadDisabled}
+                  onClick={() => {
+                    setControlsOpen(false);
+                    onPickWorkspaceFolder();
+                  }}
+                />
+                {isAgentMode ? (
+                  <PanelAction
+                    icon={<Lightbulb className="size-4 shrink-0" />}
+                    label={t("chat.runtime.planModeTitle")}
+                    disabled={controlsDisabled}
+                    pressed={chatRuntimeControls.planModeEnabled}
+                    onClick={() =>
+                      onChatRuntimeControlsChange({
+                        planModeEnabled: !chatRuntimeControls.planModeEnabled,
+                      })
+                    }
+                  />
+                ) : null}
+                {clarifyEnabled ? (
+                  <PanelAction
+                    icon={<WandSparkles className="size-4 shrink-0" />}
+                    label={t("chat.clarify.title")}
+                    disabled={clarifyButtonDisabled}
+                    onClick={() => {
+                      setControlsOpen(false);
+                      handleClarifyToggle();
+                    }}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            <div
+              className={
+                collapseControls
+                  ? "contents"
+                  : "flex min-w-0 flex-1 items-center gap-1 overflow-x-clip"
+              }
+            >
               {/* The mode notice floats over the controls beside the picker
                   instead of pushing them out of a narrow deck. */}
-              <span className="relative flex shrink-0 items-center">
+              <span
+                className={cn(
+                  "relative flex items-center",
+                  collapseControls ? "min-w-0" : "shrink-0",
+                )}
+              >
                 {commandSafetyMode && onCommandSafetyModeChange ? (
                   <CommandSafetyModeSelector
+                    showLabel={collapseControls}
                     value={commandSafetyMode}
                     disabled={controlsDisabled || !isAgentMode}
                     onChange={onCommandSafetyModeChange}
@@ -1958,16 +2098,19 @@ export const ChatComposerBar = memo(function ChatComposerBar(props: ChatComposer
                 onOpenChange={setModelPickerOpen}
               />
 
-              <GitBranchSelector
-                workdir={workdir}
-                gitClient={gitClient}
-                workspaceActivityClient={workspaceActivityClient}
-                disabled={controlsDisabled}
-                canWrite={gitWriteEnabled}
-                disabledMessage={gitDisabledMessage}
-                onOpenWorktree={onOpenWorktree}
-                onWorktreeRemoved={onWorktreeRemoved}
-              />
+              {/* The panel only lists what works: there is no Git on a phone. */}
+              {!collapseControls || gitWriteEnabled ? (
+                <GitBranchSelector
+                  workdir={workdir}
+                  gitClient={gitClient}
+                  workspaceActivityClient={workspaceActivityClient}
+                  disabled={controlsDisabled}
+                  canWrite={gitWriteEnabled}
+                  disabledMessage={gitDisabledMessage}
+                  onOpenWorktree={onOpenWorktree}
+                  onWorktreeRemoved={onWorktreeRemoved}
+                />
+              ) : null}
             </div>
 
             {contextDisplayMode === "ring" || contextDisplayMode === "both" ? (

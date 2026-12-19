@@ -54,6 +54,9 @@ function renderUserMenu() {
       agentStatus: "online",
       agentSelector: "agents",
       onLogout() {},
+      theme: "light",
+      onToggleTheme() {},
+      onOpenSettings() {},
     }),
   );
 }
@@ -91,6 +94,10 @@ test("the account menu offers only what the app can do", () => {
   assert.doesNotMatch(standalone, logout);
   assert.doesNotMatch(standalone, change);
   assert.match(standalone, /agents/);
+  // Its header has no room for these two.
+  const settings = /设置|Settings/;
+  assert.match(standalone, settings);
+  assert.doesNotMatch(browser, settings);
 });
 
 test("the login page offers to change the Gateway only inside the apps", () => {

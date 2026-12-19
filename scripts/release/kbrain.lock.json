@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "repository": "https://github.com/Stack-Cairn/K-brain",
   "sourceRevision": "acdf3ac7bb888646532c31b799b6b551218a10ba",
-  "androidSourceRevision": "83fdd92c8b2dd0b3a6bb1c79b70983a334b0ceb4",
+  "androidSourceRevision": "91837e643bc6693d4d64a965536c602384474bcd",
   "protocol": "kbrain.agent.v1",
   "requiredBackendFlags": [
     "-parent-stdio",

@@ -122,14 +122,24 @@ jobs:
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           (yes || true) | "$tools/sdkmanager" --licenses >/dev/null
           "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
+          # Both tools have to agree on the place; their defaults differ on the runners.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name smoke --package "$IMAGE" --device pixel_6
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           # Started permissive, the zygote leaves out the seccomp filter, which on
           # x86_64 (not on phones) stops the Gateway's SQLite; see mobile.md.
           nohup "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim \
             -no-snapshot -gpu swiftshader -memory 4096 -selinux permissive > emulator.log 2>&1 &
-          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
-            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 "$emulator" || { cat emulator.log; exit 1; }
+            booted=$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') || true
+            if [ "$booted" = 1 ]; then exit 0; fi
+            sleep 5
+          done
+          cat emulator.log
+          exit 1
 
       - name: Enforce SELinux again
         run: |

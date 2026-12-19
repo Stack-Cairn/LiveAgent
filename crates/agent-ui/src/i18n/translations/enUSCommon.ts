@@ -420,6 +420,7 @@ export const EN_US_COMMON_TRANSLATIONS = {
   "chat.goToSettings": "Configure Provider",
   "chat.loading": "Loading settings...",
   "chat.loadingConversation": "Loading conversation...",
+  "chat.composer.moreControls": "More options",
   "chat.sendMessage": "Send Message",
   "chat.stt.configurationIncompleteTitle": "Voice input isn't configured",
   "chat.stt.configurationIncompleteDescription":

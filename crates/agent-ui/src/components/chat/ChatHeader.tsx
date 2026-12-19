@@ -25,6 +25,8 @@ export type ChatHeaderProps = {
   preThemeActions?: ReactNode;
   trailingActions?: ReactNode;
   windowControls?: ReactNode;
+  /** The host offers theme and settings elsewhere: a phone header has no room. */
+  hideAppActions?: boolean;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ export const ChatHeader = memo(function ChatHeader(props: ChatHeaderProps) {
     preThemeActions,
     trailingActions,
     windowControls,
+    hideAppActions = false,
     className,
   } = props;
   const { t } = useLocale();
@@ -102,8 +105,10 @@ export const ChatHeader = memo(function ChatHeader(props: ChatHeaderProps) {
         className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       >
         {preThemeActions}
-        <ThemeToggleButton theme={settings.theme} onToggle={onToggleTheme} />
-        {!sidebarOpen && !desktopTitleBarInset ? (
+        {hideAppActions ? null : (
+          <ThemeToggleButton theme={settings.theme} onToggle={onToggleTheme} />
+        )}
+        {!hideAppActions && !sidebarOpen && !desktopTitleBarInset ? (
           <ShortcutTooltip label={t("tooltip.settings")} side="bottom">
             <IconButton
               label={t("tooltip.settings")}

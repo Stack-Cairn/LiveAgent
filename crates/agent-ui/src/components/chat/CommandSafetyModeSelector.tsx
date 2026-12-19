@@ -168,10 +168,12 @@ export function CommandSafetyModeSelector(props: {
   onConfigureAutoReview?: () => void;
   /** Keyboard shortcut that cycles the mode, shown in the trigger's tooltip. */
   shortcutHint?: string;
+  /** Names the mode beside its icon. */
+  showLabel?: boolean;
 }) {
   // Plan mode has its own switch in the composer's plus menu; this menu only
   // picks the permission mode, and choosing one leaves plan mode as it is.
-  const { value, disabled, onChange, onConfigureAutoReview, shortcutHint } = props;
+  const { value, disabled, onChange, onConfigureAutoReview, shortcutHint, showLabel } = props;
   const { t } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   // Counts openings only, so the reviewer check re-reads on open and not on close.
@@ -238,6 +240,7 @@ export function CommandSafetyModeSelector(props: {
           data-mode={selected}
         >
           {modeIcon(selected, triggerIconClass(selected, reviewerMissing))}
+          {showLabel ? <span className="truncate">{t(MODE_I18N_KEYS[selected])}</span> : null}
         </DropdownMenuTrigger>
         <DropdownMenuContent
           variant="soft"
