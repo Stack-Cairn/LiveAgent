@@ -15,8 +15,10 @@ registerTranslations({
     "diagnostics.fileCount": "{count} 个文件，共 {size}",
     "diagnostics.filesHint": "点击文件可查看将要导出的内容。",
     "diagnostics.fileEmpty": "（空文件）",
-    "diagnostics.fileClippedHead": "预览只显示开头的 {shown}，完整内容（{total}）在保存的诊断包里。",
-    "diagnostics.fileClippedTail": "预览只显示末尾的 {shown}，完整内容（{total}）在保存的诊断包里。",
+    "diagnostics.fileClippedHead":
+      "预览只显示开头的 {shown}，完整内容（{total}）在保存的诊断包里。",
+    "diagnostics.fileClippedTail":
+      "预览只显示末尾的 {shown}，完整内容（{total}）在保存的诊断包里。",
     "diagnostics.redactions": "已移除的内容",
     "diagnostics.redactionsNone": "未发现需要移除的敏感内容。",
     "diagnostics.redactionsTotal": "共移除 {count} 处",

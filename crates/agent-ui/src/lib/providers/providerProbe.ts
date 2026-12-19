@@ -208,9 +208,6 @@ export function parseProviderProbeResult(value: unknown): ProviderProbeResult {
     },
     ...(tls ? { tls } : {}),
     steps,
-    ok:
-      typeof value.ok === "boolean"
-        ? value.ok
-        : steps.every((step) => step.skipped || step.ok),
+    ok: typeof value.ok === "boolean" ? value.ok : steps.every((step) => step.skipped || step.ok),
   };
 }

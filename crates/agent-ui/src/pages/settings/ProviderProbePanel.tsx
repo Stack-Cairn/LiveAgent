@@ -23,8 +23,8 @@ import {
   PROVIDER_PROBE_STATUS_LABEL_KEYS,
   PROVIDER_PROBE_STEP_LABEL_KEYS,
   providerProbeHints,
-  providerProbeSteps,
   providerProbeStepStatus,
+  providerProbeSteps,
 } from "@liveagent/ui/lib/providers/providerProbe";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import type { ProviderProbeController } from "./useProviderProbe";

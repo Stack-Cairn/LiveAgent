@@ -204,9 +204,7 @@ export type ChatEvent = (
 
 /** `provider.probe` / `provider.probe.check`: `probe` is K-brain's answer as is
  *  (null for a check); `available: false` means the backend has no probe. */
-export type GatewayProviderProbeAnswer =
-  | { available: true; probe: unknown }
-  | { available: false };
+export type GatewayProviderProbeAnswer = { available: true; probe: unknown } | { available: false };
 
 /** `diagnostics.logs`: `logs` is K-brain's `{ files: [...] }` answer as is. */
 export type GatewayDiagnosticsLogsAnswer =

@@ -182,10 +182,7 @@ const TEXT_RULES: TextRule[] = [
     // may be cut off by the backend's length limit, so the end of the text also
     // closes it.
     category: "contentField",
-    pattern: new RegExp(
-      `"(${CONTENT_NAME_SOURCE})"(\\s*:\\s*)"((?:\\\\.|[^"\\\\])*)("|$)`,
-      "gi",
-    ),
+    pattern: new RegExp(`"(${CONTENT_NAME_SOURCE})"(\\s*:\\s*)"((?:\\\\.|[^"\\\\])*)("|$)`, "gi"),
     replace: (_match, name, separator, value, close) =>
       !value || isAlreadyRedacted(value)
         ? null
