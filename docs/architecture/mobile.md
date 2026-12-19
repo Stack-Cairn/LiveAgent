@@ -31,7 +31,7 @@ libgateway.so ──-kbrain-url 直连──> libkbrain.so ──HTTPS──> �
 
 - **程序以 `lib*.so` 命名**：Android 10 起应用只能执行安装器解压到 `nativeLibraryDir` 的文件，因此开启 `useLegacyPackaging`。
 - **必须用 NDK 和 cgo 编译**：Go 自带的 DNS 解析依赖 `/etc/resolv.conf`，Android 上没有。
-- **手机布局**：输入框只留“+”、语音和发送，附件、计划模式、权限、模型等在点“+”后展开的面板里；主题和设置在右上角头像菜单里。WebUI 通过 `isStandaloneApp()` 识别 App。
+- **手机布局**：输入框只留“+”、语音和发送，附件、计划模式、权限、模型等在点“+”后展开的面板里；主题和设置在右上角头像菜单里。共享组件通过适配层的 `isPhoneApp()` 识别 App。
 - **端口固定**：WebUI 的部分设置保存在浏览器存储里，按来源隔离。首次启动选定端口后一直沿用，被其他应用占用时才更换，此时这部分设置会重置。
 - **K-brain 端口不固定**：每次启动由系统分配。Gateway 默认按完整地址校验上次的队列状态，端口变化会被当成另一个 K-brain，因此 App 设置 `LIVEAGENT_GATEWAY_KBRAIN_EPHEMERAL_PORT=true`，校验时忽略本机地址的端口。
 - **K-brain 的 Android 适配**在 K-brain 仓库：SELinux 禁止应用创建硬链接，改为独占重命名（`internal/exclusive`）；Go 在 Android 上的 `time.Local` 恒为 UTC，改为读取 App 传入的 `TZ`。

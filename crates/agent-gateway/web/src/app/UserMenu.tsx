@@ -111,7 +111,7 @@ export function UserMenu(props: UserMenuProps) {
               <nextTheme.Icon className="size-3.5" />
               {nextTheme.label}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onOpenSettings} className="gap-2">
+            <DropdownMenuItem onSelect={() => onOpenSettings()} className="gap-2">
               <Settings className="size-3.5" />
               {t("tooltip.settings")}
             </DropdownMenuItem>

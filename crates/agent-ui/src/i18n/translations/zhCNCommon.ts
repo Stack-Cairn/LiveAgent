@@ -393,7 +393,6 @@ export const ZH_CN_COMMON_TRANSLATIONS = {
   "chat.goToSettings": "配置供应商",
   "chat.loading": "正在加载设置...",
   "chat.loadingConversation": "正在加载对话...",
-  "chat.composer.moreControls": "更多选项",
   "chat.sendMessage": "发送消息",
   "chat.stt.configurationIncompleteTitle": "语音输入尚未配置完成",
   "chat.stt.configurationIncompleteDescription": "请先补全语音供应商配置，再使用麦克风输入。",

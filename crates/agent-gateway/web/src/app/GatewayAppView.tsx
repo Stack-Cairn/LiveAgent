@@ -111,7 +111,6 @@ import type { TrustedGatewayImageIdentity } from "@/agent-ui-adapters/imageStudi
 import { createGatewayTrajectoryHost } from "@/agent-ui-adapters/trajectory";
 import { GatewayTranscript } from "@/components/GatewayTranscript";
 import { executeClarifyPromptTurn } from "@/lib/chat/clarifyPromptTurn";
-import { isStandaloneApp } from "@/lib/mobileShell";
 import type { SttProviderId } from "@/lib/settings";
 import {
   getNextTheme,
@@ -1598,7 +1597,6 @@ export function GatewayAppView({
               sidebarOpen={sidebarOpen}
               onOpenSettings={openSettings}
               onToggleTheme={toggleTheme}
-              hideAppActions={isStandaloneApp()}
               onOpenSidebar={() => setSidebarOpen((open) => !open)}
               history={navigationHistory}
               leadingActions={
@@ -1630,7 +1628,7 @@ export function GatewayAppView({
                     onLogout={handleLogout}
                     theme={settings.theme}
                     onToggleTheme={toggleTheme}
-                    onOpenSettings={() => openSettings()}
+                    onOpenSettings={openSettings}
                   />
                 </>
               }
@@ -2003,7 +2001,6 @@ export function GatewayAppView({
                                   </button>
                                 ) : null}
                                 <ChatComposerBar
-                                  collapseControls={isStandaloneApp()}
                                   surface="web"
                                   overlayHeightOwnerRef={chatFrameRef}
                                   runClarifyTurn={

@@ -1,3 +1,4 @@
+import { isPhoneApp } from "@liveagent/adapters/appShell";
 import { isDesktopChatHeaderInset } from "@liveagent/adapters/chatHeaderChrome";
 import type { AppSettings } from "@liveagent/app/lib/settings";
 import { PanelLeft, Settings } from "@liveagent/ui/components/IconSet";
@@ -25,8 +26,6 @@ export type ChatHeaderProps = {
   preThemeActions?: ReactNode;
   trailingActions?: ReactNode;
   windowControls?: ReactNode;
-  /** The host offers theme and settings elsewhere: a phone header has no room. */
-  hideAppActions?: boolean;
   className?: string;
 };
 
@@ -43,12 +42,13 @@ export const ChatHeader = memo(function ChatHeader(props: ChatHeaderProps) {
     preThemeActions,
     trailingActions,
     windowControls,
-    hideAppActions = false,
     className,
   } = props;
   const { t } = useLocale();
   const sidebarToggleShortcut = useSidebarToggleShortcut();
   const desktopTitleBarInset = isDesktopChatHeaderInset();
+  // A phone header has no room for theme and settings: the account menu has them.
+  const hideAppActions = isPhoneApp();
   const sidebarToggleLabel = t(sidebarOpen ? "sidebar.closeSidebar" : "tooltip.openSidebar");
 
   return (

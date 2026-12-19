@@ -72,7 +72,6 @@ import { retainTranscriptStream } from "@/lib/chat/stream/retainTranscriptStream
 import type { TranscriptStoreRegistry } from "@/lib/chat/stream/useConversationChat";
 import type { GatewayWebSocketClient } from "@/lib/gatewaySocket";
 import { parseHistoryMessagesJsonAsync } from "@/lib/historyParser";
-import { isStandaloneApp } from "@/lib/mobileShell";
 import { toModelValue } from "@/lib/providers/llm";
 import {
   type AppSettings,
@@ -963,7 +962,6 @@ export function GatewayConversationPaneHost(props: GatewayConversationPaneHostPr
             </div>
           )}
           <ChatComposerBar
-            collapseControls={isStandaloneApp()}
             surface="web"
             overlayHeightOwnerRef={chatFrameRef}
             runClarifyTurn={

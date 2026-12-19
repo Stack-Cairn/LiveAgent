@@ -63,11 +63,8 @@ test("model picker does not autofocus search on touch", () => {
   assert.match(modelControlsSource, /searchInputRef\.current\.focus\(\);/);
 });
 
-test("the standalone app keeps the composer controls behind the plus button", () => {
-  for (const file of ["GatewayAppView.tsx", "workbench/GatewayConversationPaneHost.tsx"]) {
-    const host = readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8");
-    assert.match(host, /collapseControls=\{isStandaloneApp\(\)\}/, file);
-  }
+test("the phone app keeps the composer controls behind the plus button", () => {
+  assert.match(composerSource, /const collapseControls = isPhoneApp\(\);/);
   // /model has to show the controls: the picker hangs on one of them.
   assert.match(composerSource, /!collapseControls \|\| controlsOpen \|\| modelPickerOpen/);
   assert.match(composerSource, /hidden=\{!showControls\}/);
