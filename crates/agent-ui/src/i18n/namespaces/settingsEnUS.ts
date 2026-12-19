@@ -1056,6 +1056,41 @@ export const SETTINGS_EN_US = {
   "settings.localGatewayError.desktopDirectory": "Unable to locate desktop directory.",
   "settings.providerModelsNeedApiKey":
     "The address changed. Enter the API key again to fetch the model list automatically.",
+  "settings.providerProbe.action": "Test connection",
+  "settings.providerProbe.running": "Testing…",
+  "settings.providerProbe.runningHint":
+    "Checking DNS, connection, TLS, the model list and a chat request in turn. This takes up to 30 seconds.",
+  "settings.providerProbe.unsupported":
+    "This backend version does not support Test connection. Update K-brain to use it.",
+  "settings.providerProbe.availabilityUnknown":
+    "Could not confirm whether the backend supports this. Clicking the test checks again.",
+  "settings.providerProbe.resultOk": "Connection OK",
+  "settings.providerProbe.resultFailed": "Connection test failed",
+  "settings.providerProbe.resultFailedAt": "Connection test failed at: {step}",
+  "settings.providerProbe.requestFailed": "The test request did not complete: {error}",
+  "settings.providerProbe.model": "Model used for the chat step: {model}",
+  "settings.providerProbe.dismiss": "Dismiss test result",
+  "settings.providerProbe.step.dns": "DNS lookup",
+  "settings.providerProbe.step.connect": "Connect",
+  "settings.providerProbe.step.tls": "TLS handshake",
+  "settings.providerProbe.step.models": "Model list",
+  "settings.providerProbe.step.chat": "Chat request",
+  "settings.providerProbe.status.ok": "OK",
+  "settings.providerProbe.status.failed": "Failed",
+  "settings.providerProbe.status.skipped": "Skipped",
+  "settings.providerProbe.addressClass.loopback": "Loopback address",
+  "settings.providerProbe.addressClass.private": "LAN address",
+  "settings.providerProbe.addressClass.public": "Public address",
+  "settings.providerProbe.addressClass.unknown": "Unknown address type",
+  "settings.providerProbe.route.direct": "Direct",
+  "settings.providerProbe.route.proxy": "Via app proxy",
+  "settings.providerProbe.route.invalid": "App proxy misconfigured",
+  "settings.providerProbe.hint.lanViaProxy":
+    'This is a LAN address, but requests to it go through the app proxy, which usually cannot reach your local network. Turn off "Use app proxy" for this provider under Advanced settings and test again.',
+  "settings.providerProbe.hint.untrustedCertificate":
+    "The server certificate is not trusted by the system certificate store (typical for a self-signed certificate or a private CA). Install the certificate or its issuing CA into the system trust store and test again.",
+  "settings.providerProbe.hint.proxyInvalid":
+    'The app proxy configuration is invalid, so every request sent through it fails. Check the app proxy settings, or turn off "Use app proxy" for this provider under Advanced settings.',
   "shortcuts.inAppDesc":
     "Work while LiveAgent is focused. Click a shortcut and press a new key combination; Esc cancels. Shortcuts without Ctrl or ⌘ never fire while you type in a text field.",
   "shortcuts.group.general": "General",

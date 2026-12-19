@@ -704,7 +704,9 @@ export async function runKBrainConversationTurn(params: Params): Promise<void> {
         stopReason: projected.stopReason,
         usage: finalUsage,
       });
-      if (projected.errorMessage) gatewayBridgeEvents.emitError(projected.errorMessage);
+      if (projected.errorMessage) {
+        gatewayBridgeEvents.emitError(projected.errorMessage, undefined, projected.errorDetail);
+      }
       let state = appendMessagesToConversation(params.getNextConversationState(), [
         projected,
         ...results.values(),

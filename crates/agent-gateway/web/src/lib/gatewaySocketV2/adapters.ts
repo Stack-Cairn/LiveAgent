@@ -42,6 +42,7 @@ import {
   ClarifyTurnRequestSchema,
   CronManageRequestSchema,
   CuaDriverRequestSchema,
+  DiagnosticsLogsRequestSchema,
   FileMentionListRequestSchema,
   FsCreateDirRequestSchema,
   FsCreateProjectFolderRequestSchema,
@@ -78,6 +79,7 @@ import {
   ProviderCustomHeadersSchema,
   ProviderListRequestSchema,
   ProviderModelsRequestSchema,
+  ProviderProbeRequestSchema,
   ProviderUsageRequestSchema,
   ProxyDetectRequestSchema,
   SettingsGetRequestSchema,
@@ -812,6 +814,41 @@ function agentRequestPayload(type: string, body: J): GatewayEnvelope["payload"] 
           requestFormat: trimStr(body.request_format),
         }),
       };
+    // 服务商设置的“测试连接”：草稿字段与 provider.models 一致，另带对话步骤用的模型。
+    // provider.probe.check 只问后端是否支持探测，不发任何网络请求。
+    case "provider.probe.check":
+      return {
+        case: "providerProbe",
+        value: create(ProviderProbeRequestSchema, { checkOnly: true }),
+      };
+    case "provider.probe":
+      return {
+        case: "providerProbe",
+        value: create(ProviderProbeRequestSchema, {
+          providerType: trimStr(body.type),
+          baseUrl: trimStr(body.base_url),
+          apiKey: trimStr(body.api_key),
+          useSystemProxy: bool(body.use_system_proxy),
+          modelsUrl: trimStr(body.models_url),
+          providerId: trimStr(body.provider_id),
+          isFullUrl: typeof body.is_full_url === "boolean" ? body.is_full_url : undefined,
+          customHeaders: Array.isArray(body.custom_headers)
+            ? create(ProviderCustomHeadersSchema, {
+                headers: body.custom_headers.map((header) =>
+                  create(ProviderCustomHeaderSchema, {
+                    name: trimStr((header as { key?: unknown } | null)?.key),
+                    value: str((header as { value?: unknown } | null)?.value),
+                  }),
+                ),
+              })
+            : undefined,
+          requestFormat: trimStr(body.request_format),
+          model: trimStr(body.model),
+        }),
+      };
+    // 诊断导出：K-brain 进程内脱敏后的日志尾部，只读。
+    case "diagnostics.logs":
+      return { case: "diagnosticsLogs", value: create(DiagnosticsLogsRequestSchema, {}) };
     case "provider.usage.query":
       return {
         case: "providerUsage",
@@ -1756,6 +1793,20 @@ function decodeAgentResponse(envelope: AgentEnvelope, options: { agentOnline: bo
       return payload.value.unsupported
         ? { available: false }
         : { available: true, stats: unmarshalJsonPayload(payload.value.resultJson) };
+    // 旧后端（K-brain 没有对应能力或接口 404）回 unsupported，页面据此置灰或跳过。
+    case "providerProbeResp":
+      return payload.value.unsupported
+        ? { available: false }
+        : {
+            available: true,
+            probe: payload.value.probeJson.trim()
+              ? unmarshalJsonPayload(payload.value.probeJson)
+              : null,
+          };
+    case "diagnosticsLogsResp":
+      return payload.value.unsupported
+        ? { available: false }
+        : { available: true, logs: unmarshalJsonPayload(payload.value.logsJson) };
     case "sftpResponse":
       return sftpResponsePayload(payload.value);
     case "chatQueueResp":

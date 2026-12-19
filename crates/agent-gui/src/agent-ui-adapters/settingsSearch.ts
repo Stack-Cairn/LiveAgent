@@ -6,6 +6,7 @@ export const desktopSettingsSearch: SettingsSearchExtension = {
     backup: "settings.navBackup",
     "data-dir": "settings.navDataDir",
     about: "settings.navAbout",
+    help: "settings.aboutHelp",
   },
   entries: [
     {
@@ -110,15 +111,15 @@ export const desktopSettingsSearch: SettingsSearchExtension = {
       keywords: ["debug", "logs", "developer"],
     },
     {
-      section: "about",
-      anchor: "about-onboarding",
+      section: "help",
+      anchor: "help-onboarding",
       labelKey: "onboarding.reopen",
       descriptionKey: "onboarding.reopenDesc",
       keywords: ["getting started", "onboarding", "setup", "welcome", "guide", "tour"],
     },
     {
-      section: "about",
-      anchor: "about-diagnostics",
+      section: "help",
+      anchor: "help-diagnostics",
       labelKey: "diagnostics.export",
       descriptionKey: "diagnostics.exportDesc",
       keywords: ["diagnostics", "logs", "bug report", "support", "debug", "zip"],

@@ -342,6 +342,61 @@ pub fn kbrain_proxy_value() -> String {
     }
 }
 
+/// 诊断导出用的代理状态：类型、`host:port` 与“是否配置了凭据”。
+/// 绝不含用户名、密码或代理 URL（`kbrain_proxy_value()` 的取值带 `user:pass@`，不能用于展示）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProxyDiagnosticsStatus {
+    /// `disabled` | `enabled` | `invalid`
+    pub state: &'static str,
+    /// `http` | `socks5`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
+    /// `host:port`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_configured: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+fn diagnostics_status_for_mode(mode: &ProxyMode) -> ProxyDiagnosticsStatus {
+    match mode {
+        ProxyMode::Disabled => ProxyDiagnosticsStatus {
+            state: "disabled",
+            kind: None,
+            target: None,
+            auth_configured: None,
+            reason: None,
+        },
+        // Invalid 的原因文本由本模块生成，只可能带 `host:port`。
+        ProxyMode::Invalid(reason) => ProxyDiagnosticsStatus {
+            state: "invalid",
+            kind: None,
+            target: None,
+            auth_configured: None,
+            reason: Some(reason.clone()),
+        },
+        ProxyMode::Enabled(config) => ProxyDiagnosticsStatus {
+            state: "enabled",
+            kind: Some(if config.proxy_type == SYSTEM_PROXY_TYPE_SOCKS5 {
+                SYSTEM_PROXY_TYPE_SOCKS5
+            } else {
+                SYSTEM_PROXY_TYPE_HTTP
+            }),
+            target: Some(config.display_target()),
+            auth_configured: Some(!config.username.is_empty() || !config.password.is_empty()),
+            reason: None,
+        },
+    }
+}
+
+/// 当前生效的应用代理状态（不含凭据），供诊断导出展示。
+pub fn diagnostics_status() -> ProxyDiagnosticsStatus {
+    diagnostics_status_for_mode(&current_snapshot().mode)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,6 +529,53 @@ mod tests {
         assert!(shell_proxy_envs_for_mode(&ProxyMode::Disabled)
             .expect("disabled proxy envs")
             .is_empty());
+    }
+
+    #[test]
+    fn diagnostics_status_never_carries_credentials() {
+        let enabled = parse_proxy_mode(Some(&json!({
+            "enabled": true, "type": "socks5", "host": "10.0.0.1", "port": 1080,
+            "username": "proxy-user-fixture", "password": "proxy-pass-fixture"
+        })));
+        let status = diagnostics_status_for_mode(&enabled);
+        assert_eq!(status.state, "enabled");
+        assert_eq!(status.kind, Some("socks5"));
+        assert_eq!(status.target.as_deref(), Some("10.0.0.1:1080"));
+        assert_eq!(status.auth_configured, Some(true));
+        let serialized = serde_json::to_string(&status).expect("serialize status");
+        assert_eq!(
+            serialized,
+            r#"{"state":"enabled","kind":"socks5","target":"10.0.0.1:1080","authConfigured":true}"#
+        );
+        assert!(!serialized.contains("proxy-user-fixture"), "{serialized}");
+        assert!(!serialized.contains("proxy-pass-fixture"), "{serialized}");
+
+        let anonymous = parse_proxy_mode(Some(&json!({
+            "enabled": true, "type": "http", "host": "::1", "port": 8080
+        })));
+        let status = diagnostics_status_for_mode(&anonymous);
+        assert_eq!(status.kind, Some("http"));
+        assert_eq!(status.target.as_deref(), Some("[::1]:8080"));
+        assert_eq!(status.auth_configured, Some(false));
+
+        assert_eq!(
+            serde_json::to_string(&diagnostics_status_for_mode(&ProxyMode::Disabled))
+                .expect("serialize disabled"),
+            r#"{"state":"disabled"}"#
+        );
+
+        // 无效配置即使带凭据，状态里也只有原因文本。
+        let invalid = parse_proxy_mode(Some(&json!({
+            "enabled": true, "type": "http", "host": "bad host/@", "port": 8080,
+            "username": "proxy-user-fixture", "password": "proxy-pass-fixture"
+        })));
+        let status = diagnostics_status_for_mode(&invalid);
+        assert_eq!(status.state, "invalid");
+        assert!(status.reason.as_deref().is_some_and(|reason| !reason.is_empty()));
+        let serialized = serde_json::to_string(&status).expect("serialize invalid");
+        assert!(!serialized.contains("proxy-user-fixture"), "{serialized}");
+        assert!(!serialized.contains("proxy-pass-fixture"), "{serialized}");
+        assert!(!serialized.contains("target"), "{serialized}");
     }
 
     #[test]

@@ -1356,6 +1356,64 @@ impl GatewayController {
                 });
                 Ok(())
             }
+            Some(proto::gateway_envelope::Payload::ProviderProbe(request)) => {
+                // 连接探测：K-brain 最长跑 30 秒，放到阻塞线程，别卡住单线程的分发循环。
+                let this = Arc::clone(self);
+                tauri::async_runtime::spawn(async move {
+                    let app = this.app_handle.clone();
+                    let outcome = tauri::async_runtime::spawn_blocking(move || {
+                        super::kbrain_diagnostics::handle_provider_probe(&app, request)
+                    })
+                    .await
+                    .unwrap_or_else(|error| Err(format!("provider probe task failed: {error}")));
+                    let result = match outcome {
+                        Ok(response) => {
+                            this.send_agent_envelope(proto::AgentEnvelope {
+                                request_id: request_id.clone(),
+                                timestamp: now_unix_seconds(),
+                                payload: Some(proto::agent_envelope::Payload::ProviderProbeResp(
+                                    response,
+                                )),
+                            })
+                            .await
+                        }
+                        Err(error) => this.send_error_response(request_id, 502, error).await,
+                    };
+                    if let Err(error) = result {
+                        eprintln!("handle provider probe failed: {error}");
+                    }
+                });
+                Ok(())
+            }
+            Some(proto::gateway_envelope::Payload::DiagnosticsLogs(request)) => {
+                // 诊断导出：只读 K-brain 已脱敏的日志尾部，同样放到阻塞线程。
+                let this = Arc::clone(self);
+                tauri::async_runtime::spawn(async move {
+                    let app = this.app_handle.clone();
+                    let outcome = tauri::async_runtime::spawn_blocking(move || {
+                        super::kbrain_diagnostics::handle_diagnostics_logs(&app, request)
+                    })
+                    .await
+                    .unwrap_or_else(|error| Err(format!("diagnostics logs task failed: {error}")));
+                    let result = match outcome {
+                        Ok(response) => {
+                            this.send_agent_envelope(proto::AgentEnvelope {
+                                request_id: request_id.clone(),
+                                timestamp: now_unix_seconds(),
+                                payload: Some(proto::agent_envelope::Payload::DiagnosticsLogsResp(
+                                    response,
+                                )),
+                            })
+                            .await
+                        }
+                        Err(error) => this.send_error_response(request_id, 502, error).await,
+                    };
+                    if let Err(error) = result {
+                        eprintln!("handle diagnostics logs failed: {error}");
+                    }
+                });
+                Ok(())
+            }
             Some(proto::gateway_envelope::Payload::ProxyDetect(request)) => {
                 // 检测要等握手超时（约 1.5s），测速最长 10s；spawn 出去，别让 Ping、
                 // 聊天探活（ChatPrepareTimeout 2s）在单线程调度循环里排队。

@@ -96,6 +96,8 @@ import {
   USAGE_QUERY_SCRIPT_HELP_EXAMPLE,
   UsagePlanLine,
 } from "./ProviderPresentation";
+import { ProviderProbeButton, ProviderProbePanel } from "./ProviderProbePanel";
+import { useProviderProbe } from "./useProviderProbe";
 
 export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewModel }) {
   const {
@@ -156,6 +158,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
     onClose,
     openModelSettings,
     persistedUsageQueryProviderId,
+    probeInput,
     promptCacheHintMode,
     promptCacheRetention,
     promptCachingEnabled,
@@ -209,6 +212,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
     visibleModels,
   } = viewModel;
   const visibleModelById = new Map(visibleModels.map((model) => [model.id, model]));
+  const probe = useProviderProbe(probeInput);
   return (
     <Dialog
       open={dialogOpen}
@@ -375,8 +379,9 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
               </div>
               <div className="grid min-h-0 flex-1 grid-cols-2 items-stretch gap-3 max-[640px]:min-h-96 max-[640px]:grid-cols-1">
                 <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-settings-tile">
-                  <div className="flex items-center gap-2 border-b bg-muted/30 p-2.5 max-[720px]:flex-wrap">
-                    <div className="relative min-w-0 flex-1 max-[720px]:basis-full">
+                  {/* Wraps at any width: three actions do not fit beside the search in a narrow tile. */}
+                  <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 p-2.5">
+                    <div className="relative min-w-40 flex-1 max-[720px]:basis-full">
                       <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                       <Input
                         variant="plain"
@@ -424,6 +429,12 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                       />
                       {fetchingModels ? t("settings.fetching") : t("settings.refreshModels")}
                     </RefreshButton>
+                    <ProviderProbeButton
+                      probe={probe}
+                      disabled={!baseUrl.trim()}
+                      className="h-8 max-[720px]:h-10 max-[720px]:min-w-36 max-[720px]:flex-1"
+                      t={t}
+                    />
                     <Button
                       type="button"
                       variant="outline"
@@ -480,6 +491,8 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                       {fetchError}
                     </div>
                   ) : null}
+
+                  <ProviderProbePanel probe={probe} t={t} />
 
                   {addingModel ? (
                     <div className="settings-inline-form flex gap-2 border-b bg-muted/20 p-2.5 max-[720px]:flex-wrap">

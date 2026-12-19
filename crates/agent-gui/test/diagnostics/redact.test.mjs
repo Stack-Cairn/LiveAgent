@@ -200,3 +200,93 @@ test("redaction is idempotent and leaves ordinary text alone", () => {
   assert.equal(redactText(plain, { counts: plainCounts }), plain);
   assert.equal(totalRedactions(plainCounts), 0);
 });
+
+test("raw turn errors: an echoed request body loses its content, the endpoint and cause stay", () => {
+  const counts = emptyRedactionCounts();
+  const out = redactText(
+    [
+      // Go transport error: URL with userinfo and a key parameter, then the cause.
+      'Post "https://user:hunter2-password@llm.example.test:8443/v1/chat/completions?api_key=q-param-secret-123": dial tcp 192.168.1.20:8443: connect: connection refused',
+      // HTTP error whose body echoes the request.
+      '400 Bad Request: {"error":{"message":"model not found","type":"invalid_request_error"},"request":{"model":"m1","messages":[{"role":"system","content":"SYSTEM PROMPT fixture"},{"role":"user","content":[{"type":"text","text":"user said \\"fixture secret\\" here"}]}],"prompt":"legacy prompt fixture","input":"responses input fixture","system":"anthropic system fixture","instructions":"instructions fixture"}}',
+      // The same body one JSON level down, as a string field.
+      '502 Bad Gateway: {"upstream":"{\\"messages\\":[{\\"role\\":\\"user\\",\\"content\\":\\"nested \\\\\\"quoted\\\\\\" fixture\\"}],\\"model\\":\\"m1\\"}"}',
+      "Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz0123 was rejected",
+    ].join("\n"),
+    { counts },
+  );
+  assertClean(out, "turn error");
+  for (const content of [
+    "SYSTEM PROMPT fixture",
+    "fixture secret",
+    "legacy prompt fixture",
+    "responses input fixture",
+    "anthropic system fixture",
+    "instructions fixture",
+    "nested",
+    "quoted",
+  ]) {
+    assert.ok(!out.includes(content), `kept ${content}\n${out}`);
+  }
+  // Still enough to tell DNS, refused connections, TLS and HTTP errors apart.
+  assert.match(out, /llm\.example\.test:8443\/v1\/chat\/completions/);
+  assert.match(out, /dial tcp 192\.168\.1\.20:8443: connect: connection refused/);
+  assert.match(out, /400 Bad Request/);
+  assert.match(out, /"message":"model not found"/);
+  assert.match(out, /"model":"m1"/);
+  assert.match(out, /\\"model\\":\\"m1\\"/);
+  assert.match(out, /"role":"user"/);
+  assert.ok(counts.contentField >= 7, JSON.stringify(counts));
+
+  // A body cut off by the backend's length limit has no closing quote.
+  const cut = redactText('413: {"messages":[{"role":"user","content":"cut off in the mid');
+  assert.ok(!cut.includes("cut off"), cut);
+  assert.match(cut, /"content":"\[REDACTED:content\]$/);
+
+  // Already scrubbed text and empty fields are left alone.
+  const again = emptyRedactionCounts();
+  assert.equal(redactText(out, { counts: again }), out);
+  assert.equal(totalRedactions(again), 0);
+  assert.equal(redactText('{"content":"","text":null}'), '{"content":"","text":null}');
+});
+
+test("proxy credentials: the user name goes with the password, in URLs and in settings objects", () => {
+  const counts = emptyRedactionCounts();
+  const out = redactText(
+    [
+      // Go masks the password of a proxy URL but prints the user name.
+      "proxyconnect tcp: dial tcp 10.0.0.1:8080: i/o timeout (proxy http://proxy-user-fixture:xxxxx@10.0.0.1:8080)",
+      "socks connect tcp proxy.local:1080->llm.example.test:443: socks5h://proxy-user-fixture@proxy.local:1080 unreachable",
+      "HTTPS_PROXY=http://proxy-user-fixture:hunter2-password@proxy.local:8080",
+    ].join("\n"),
+    { counts },
+  );
+  assertClean(out, "proxy url");
+  assert.ok(!out.includes("proxy-user-fixture"), out);
+  assert.match(out, /10\.0\.0\.1:8080/);
+  assert.match(out, /proxy\.local:1080/);
+  assert.ok(counts.urlCredential >= 3, JSON.stringify(counts));
+
+  const json = redactJson({
+    system: {
+      systemProxy: {
+        enabled: true,
+        type: "socks5",
+        host: "proxy.local",
+        port: 1080,
+        username: "proxy-user-fixture",
+        password: "hunter2-password",
+        passwordConfigured: true,
+      },
+    },
+    // Outside a proxy object a user name is ordinary context.
+    profile: { username: "display-name" },
+  });
+  const text = JSON.stringify(json);
+  assertClean(text, "proxy settings");
+  assert.ok(!text.includes("proxy-user-fixture"), text);
+  assert.equal(json.system.systemProxy.host, "proxy.local");
+  assert.equal(json.system.systemProxy.port, 1080);
+  assert.equal(json.system.systemProxy.passwordConfigured, true);
+  assert.equal(json.profile.username, "display-name");
+});

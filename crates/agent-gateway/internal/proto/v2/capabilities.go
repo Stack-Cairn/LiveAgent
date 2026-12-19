@@ -30,3 +30,8 @@ const PermissionRulesV1Capability = "PERMISSION_RULES_V1"
 // usage_stats agent request (Settings → Usage: read-only token usage
 // aggregated by K-brain across sessions).
 const UsageStatsV1Capability = "USAGE_STATS_V1"
+
+// DiagnosticsV1Capability identifies desktop runtimes that handle the
+// provider_probe and diagnostics_logs agent requests (provider settings →
+// Test connection, and the WebUI's diagnostics export).
+const DiagnosticsV1Capability = "DIAGNOSTICS_V1"

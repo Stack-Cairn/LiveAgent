@@ -137,6 +137,21 @@ export type KBrainProviderModelsResponse = {
   models: unknown[];
 };
 
+/** K-brain's own probe limit is 30 s; the margin covers the local round trip. */
+const PROVIDER_PROBE_TIMEOUT_MS = 45_000;
+
+async function hasErrorField(response: Response): Promise<boolean> {
+  try {
+    const body = (await response.json()) as unknown;
+    if (!isRecord(body) || typeof body.error !== "string") return false;
+    const text = body.error.trim();
+    // An older K-brain answers an unknown route as {"error":"route not found"}.
+    return text !== "" && text !== "route not found";
+  } catch {
+    return false;
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -532,6 +547,41 @@ export function createKBrainClient(
       cache: "no-store",
       body: JSON.stringify(input),
     });
+  }
+
+  /**
+   * Connectivity probe of a provider draft (`provider_probe`): same body as model
+   * discovery plus an optional `model`. The backend bounds the probe at 30 s and
+   * reports failures inside `steps` of a 200 answer, so the client waits a little
+   * longer than that instead of indefinitely.
+   */
+  async function probeProvider(providerId: string | undefined, input: unknown): Promise<unknown> {
+    const id = providerId?.trim() || "draft";
+    const response = await fetchKBrain(
+      `/v1/settings/providers/${encodeURIComponent(id)}/probe`,
+      {
+        method: "POST",
+        // As for discovery: a fetch option, never a Cache-Control header (CORS preflight).
+        cache: "no-store",
+        body: JSON.stringify(input),
+        signal: AbortSignal.timeout(PROVIDER_PROBE_TIMEOUT_MS),
+      },
+      inputOptions,
+    );
+    if (response.ok) return response.json();
+    // A 404 with no error text, or with the router's "route not found", comes
+    // from a backend that has no probe route. Other 404s (e.g. "provider not
+    // found") are real answers and go through readError.
+    if (response.status === 404 && !(await hasErrorField(response.clone()))) {
+      await response.body?.cancel();
+      throw Object.assign(new Error("K-brain backend does not support the provider probe"), {
+        status: 404,
+        // PROVIDER_PROBE_UNSUPPORTED_CODE of lib/providers/providerProbe; not imported
+        // here so the client does not load the settings messages with it.
+        code: "provider_probe_unsupported",
+      });
+    }
+    throw await readError(response);
   }
 
   /** Explicit opt-in read of stored credentials; the settings document always redacts them. */
@@ -1387,6 +1437,7 @@ export function createKBrainClient(
     getSessionWorkdirs,
     listModels,
     discoverProviderModels,
+    probeProvider,
     revealProviderSecrets,
     getSettings,
     updateSettings,

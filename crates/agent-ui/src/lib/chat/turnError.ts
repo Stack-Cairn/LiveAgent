@@ -44,6 +44,8 @@ export type TurnErrorDetail = {
   kind: string;
   upstreamStatus?: number;
   providerMessage?: string;
+  /** Where the request failed: dns, connect, tls, proxy, http or stream. Newer backends only. */
+  stage?: string;
 };
 
 /** Read an `error_detail` object (snake_case from K-brain, camelCase once relayed). */
@@ -54,12 +56,14 @@ export function readTurnErrorDetail(value: unknown): TurnErrorDetail | undefined
   if (!kind) return undefined;
   const status = record.upstream_status ?? record.upstreamStatus;
   const message = record.provider_message ?? record.providerMessage;
+  const stage = typeof record.stage === "string" ? record.stage.trim() : "";
   return {
     kind,
     ...(typeof status === "number" && Number.isInteger(status) && status > 0
       ? { upstreamStatus: status }
       : {}),
     ...(typeof message === "string" && message.trim() ? { providerMessage: message.trim() } : {}),
+    ...(stage ? { stage } : {}),
   };
 }
 

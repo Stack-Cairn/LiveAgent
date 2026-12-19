@@ -122,3 +122,35 @@ func TestUsageReportsMapToLiveAgentUsage(t *testing.T) {
 		t.Fatalf("unexpected message usage: %s", event.Data)
 	}
 }
+
+// A failed run keeps K-brain's classification (kind, upstream status, provider
+// message and the stage it failed at) next to the raw error, so a live WebUI
+// error row reads like the one a history reload shows.
+func TestRunFailedKeepsErrorDetail(t *testing.T) {
+	payload := json.RawMessage(`{"error":"Post \"https://host/v1/chat/completions\": x509: certificate signed by unknown authority","error_detail":{"kind":"unreachable","upstream_status":0,"provider_message":" handshake failed ","stage":"tls"}}`)
+	event, control, err := ToChatEvent(Event{ConversationID: "c1", RunID: "r1", Type: "run.failed", Payload: payload})
+	if err != nil || event != nil || control == nil {
+		t.Fatalf("event=%+v control=%+v err=%v", event, control, err)
+	}
+	if control.Type != "failed" || !strings.Contains(control.Message, "x509") {
+		t.Fatalf("control=%+v", control)
+	}
+	detail := control.GetErrorDetail()
+	if detail.GetKind() != "unreachable" || detail.GetStage() != "tls" || detail.GetProviderMessage() != "handshake failed" || detail.GetUpstreamStatus() != 0 {
+		t.Fatalf("detail=%+v", detail)
+	}
+
+	payload = json.RawMessage(`{"error":"401 Unauthorized","error_detail":{"kind":"invalid_api_key","upstream_status":401}}`)
+	_, control, err = ToChatEvent(Event{ConversationID: "c1", RunID: "r1", Type: "run.failed", Payload: payload})
+	if err != nil || control.GetErrorDetail().GetUpstreamStatus() != 401 || control.GetErrorDetail().GetStage() != "" {
+		t.Fatalf("control=%+v err=%v", control, err)
+	}
+
+	// Older backends send no detail, and a detail without a kind classifies nothing.
+	for _, raw := range []string{`{"error":"boom"}`, `{"error":"boom","error_detail":{"stage":"dns"}}`, `{"error":"boom","error_detail":"unreachable"}`} {
+		_, control, err = ToChatEvent(Event{ConversationID: "c1", RunID: "r1", Type: "run.failed", Payload: json.RawMessage(raw)})
+		if err != nil || control == nil || control.Message != "boom" || control.ErrorDetail != nil {
+			t.Fatalf("payload %s: control=%+v err=%v", raw, control, err)
+		}
+	}
+}

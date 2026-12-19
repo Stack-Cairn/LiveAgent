@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Archive,
   CheckCircle2,
+  ChevronRight,
   Copy,
   FileText,
   Loader2,
@@ -30,11 +31,14 @@ import {
   type ClipboardWriter,
   copyDiagnosticsSummary,
   type DiagnosticsBundle,
+  type DiagnosticsFile,
+  diagnosticsFilePreview,
 } from "@liveagent/ui/lib/diagnostics/bundle";
+import { recentProbeResults } from "@liveagent/ui/lib/diagnostics/probeResults";
 import { getDiagnosticsCapture } from "@liveagent/ui/lib/diagnostics/recentErrors";
 import { REDACTION_CATEGORIES, totalRedactions } from "@liveagent/ui/lib/diagnostics/redact";
 import { cn } from "@liveagent/ui/lib/shared/utils";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 function formatDiagnosticsSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -45,6 +49,84 @@ function formatDiagnosticsSize(bytes: number): string {
 function format(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (match, key: string) =>
     key in values ? String(values[key]) : match,
+  );
+}
+
+/**
+ * One file of the bundle: a button row (path and size) that opens the redacted
+ * content underneath. The content is rendered only while the row is open.
+ */
+function DiagnosticsFileRow(props: {
+  file: DiagnosticsFile;
+  expanded: boolean;
+  onToggle: () => void;
+  contentId: string;
+}) {
+  const { file, expanded, onToggle, contentId } = props;
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={expanded ? contentId : undefined}
+        onClick={onToggle}
+        className="flex w-full min-w-0 items-start gap-2 px-3 py-1.5 text-left text-xs hover:bg-accent/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        data-testid="diagnostics-file-toggle"
+        data-file-path={file.path}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className={cn(
+            "mt-0.5 size-3 shrink-0 text-muted-foreground transition-transform",
+            expanded && "rotate-90",
+          )}
+        />
+        <FileText aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 break-all font-mono text-tiny">{file.path}</span>
+        <span className="shrink-0 tabular-nums text-muted-foreground">
+          {formatDiagnosticsSize(file.bytes)}
+        </span>
+      </button>
+      {expanded ? <DiagnosticsFileContent file={file} id={contentId} /> : null}
+    </li>
+  );
+}
+
+function DiagnosticsFileContent(props: { file: DiagnosticsFile; id: string }) {
+  const { t } = useLocale();
+  const { file, id } = props;
+  const preview = useMemo(() => diagnosticsFilePreview(file), [file]);
+  return (
+    <div id={id} className="min-w-0 space-y-1 px-3 pb-2" data-testid="diagnostics-file-content">
+      {preview.clipped !== "none" ? (
+        <p
+          className="text-tiny leading-4 text-muted-foreground"
+          data-testid="diagnostics-file-clipped"
+        >
+          {format(
+            t(
+              preview.clipped === "tail"
+                ? "diagnostics.fileClippedTail"
+                : "diagnostics.fileClippedHead",
+            ),
+            {
+              shown: formatDiagnosticsSize(new TextEncoder().encode(preview.text).length),
+              total: formatDiagnosticsSize(file.bytes),
+            },
+          )}
+        </p>
+      ) : null}
+      <section
+        aria-label={file.path}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users must be able to scroll the file content.
+        tabIndex={0}
+        className="max-h-64 min-w-0 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <pre className="whitespace-pre-wrap break-all font-mono text-tiny leading-4 text-foreground/90">
+          {preview.text || t("diagnostics.fileEmpty")}
+        </pre>
+      </section>
+    </div>
   );
 }
 
@@ -65,8 +147,11 @@ export type DiagnosticsExportDialogProps = {
 };
 
 /**
- * Collects a redacted diagnostics bundle, previews every file and the redaction
- * tally, and only then saves (desktop: native dialog, browser: download).
+ * Collects a redacted diagnostics bundle and shows it before anything is
+ * saved: the file list, where every row opens to the exact redacted text that
+ * goes into the zip (long files are clipped in the view only), and the tally
+ * of what redaction removed. Saving is a separate step (desktop: native
+ * dialog, browser: download); nothing is uploaded.
  */
 export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
   const { t } = useLocale();
@@ -74,6 +159,8 @@ export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
   const [phase, setPhase] = useState<Phase>({ kind: "collecting" });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const contentIdPrefix = useId();
   const settingsRef = useRef(props.settings);
   settingsRef.current = props.settings;
 
@@ -82,6 +169,7 @@ export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
     let cancelled = false;
     setPhase({ kind: "collecting" });
     setNotice(null);
+    setExpanded(new Set());
     void (async () => {
       try {
         const facts = await collectHostDiagnostics();
@@ -92,6 +180,7 @@ export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
           settings: settingsRef.current,
           recentErrors: capture?.errors() ?? [],
           appLog: capture?.log() ?? [],
+          probeResults: recentProbeResults(),
         });
         if (!cancelled) setPhase({ kind: "ready", bundle });
       } catch (error) {
@@ -112,6 +201,13 @@ export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
   const redactionRows = bundle
     ? REDACTION_CATEGORIES.filter((category) => bundle.redactions[category] > 0)
     : [];
+
+  const toggleFile = (path: string) =>
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
 
   const save = async () => {
     if (!bundle) return;
@@ -204,21 +300,22 @@ export function DiagnosticsExportDialog(props: DiagnosticsExportDialogProps) {
                   </span>
                 </div>
                 <ul
-                  className="divide-y divide-border/50 rounded-lg bg-settings-tile"
+                  className="min-w-0 divide-y divide-border/50 overflow-hidden rounded-lg bg-settings-tile"
                   data-testid="diagnostics-file-list"
                 >
-                  {bundle.files.map((file) => (
-                    <li key={file.path} className="flex items-center gap-2 px-3 py-1.5 text-xs">
-                      <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 truncate font-mono text-tiny">
-                        {file.path}
-                      </span>
-                      <span className="shrink-0 tabular-nums text-muted-foreground">
-                        {formatDiagnosticsSize(file.bytes)}
-                      </span>
-                    </li>
+                  {bundle.files.map((file, index) => (
+                    <DiagnosticsFileRow
+                      key={file.path}
+                      file={file}
+                      expanded={expanded.has(file.path)}
+                      onToggle={() => toggleFile(file.path)}
+                      contentId={`${contentIdPrefix}-file-${index}`}
+                    />
                   ))}
                 </ul>
+                <p className="text-tiny leading-4 text-muted-foreground">
+                  {t("diagnostics.filesHint")}
+                </p>
               </section>
               <section className="space-y-2" aria-labelledby="diagnostics-redactions-heading">
                 <div className="flex items-baseline justify-between gap-2">

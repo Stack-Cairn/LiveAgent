@@ -1031,3 +1031,116 @@ test("usage stats requests carry days and time zone; unsupported answers are not
   assert.deepEqual(ready.payload, { available: true, stats });
   assert.deepEqual(response({ unsupported: true }).payload, { available: false });
 });
+
+test("provider probe requests carry the discovery draft plus the chat model", () => {
+  const request = decodeClientFrame(
+    encodeRequestFrame(
+      "probe-1",
+      "provider.probe",
+      {
+        type: " codex ",
+        base_url: "https://relay.example.com/v1",
+        api_key: "",
+        use_system_proxy: true,
+        models_url: "https://relay.example.com/models",
+        provider_id: "provider-a",
+        is_full_url: false,
+        custom_headers: [{ key: " X-Org ", value: "acme" }],
+        request_format: "openai-completions",
+        model: " gpt-test ",
+      },
+      "agent-1",
+    ),
+  );
+  assert.equal(request.agentId, "agent-1");
+  assert.equal(request.payload.value.payload.case, "providerProbe");
+  const probe = request.payload.value.payload.value;
+  assert.deepEqual(
+    {
+      providerType: probe.providerType,
+      baseUrl: probe.baseUrl,
+      apiKey: probe.apiKey,
+      useSystemProxy: probe.useSystemProxy,
+      modelsUrl: probe.modelsUrl,
+      providerId: probe.providerId,
+      isFullUrl: probe.isFullUrl,
+      headers: probe.customHeaders.headers.map(({ name, value }) => ({ name, value })),
+      requestFormat: probe.requestFormat,
+      model: probe.model,
+      checkOnly: probe.checkOnly,
+    },
+    {
+      providerType: "codex",
+      baseUrl: "https://relay.example.com/v1",
+      apiKey: "",
+      useSystemProxy: true,
+      modelsUrl: "https://relay.example.com/models",
+      providerId: "provider-a",
+      isFullUrl: false,
+      headers: [{ name: "X-Org", value: "acme" }],
+      requestFormat: "openai-completions",
+      model: "gpt-test",
+      checkOnly: false,
+    },
+  );
+
+  // A draft that names neither stays three-state, so the desktop keeps the saved values.
+  const bare = decodeClientFrame(
+    encodeRequestFrame("probe-2", "provider.probe", { type: "codex", base_url: "https://h/v1" }, "agent-1"),
+  ).payload.value.payload.value;
+  assert.equal(bare.isFullUrl, undefined);
+  assert.equal(bare.customHeaders, undefined);
+  assert.equal(bare.model, "");
+
+  const check = decodeClientFrame(
+    encodeRequestFrame("probe-3", "provider.probe.check", { type: "codex" }, "agent-1"),
+  ).payload.value.payload;
+  assert.equal(check.case, "providerProbe");
+  assert.equal(check.value.checkOnly, true);
+  assert.equal(check.value.providerType, "");
+});
+
+test("provider probe and diagnostics log answers keep K-brain's JSON; unsupported is not an error", () => {
+  const response = (agent_response) =>
+    decodeServerFrame(
+      roundtrip(
+        serverFrame({
+          request_id: "diag-1",
+          agent_id: "agent-1",
+          agent_response: { request_id: "diag-1", ...agent_response },
+        }),
+      ),
+      { agentOnline: true },
+    );
+
+  const probe = {
+    providerId: "provider-a",
+    endpoint: "https://relay.example.com",
+    addressClass: "public",
+    proxy: { mode: "managed", route: "direct", useSystemProxy: false },
+    steps: [{ name: "tls", ok: false, skipped: false, errorCode: "unreachable" }],
+    ok: false,
+  };
+  const ready = response({ provider_probe_resp: { probe_json: JSON.stringify(probe) } });
+  assert.equal(ready.kind, "response");
+  assert.deepEqual(ready.payload, { available: true, probe });
+  assert.deepEqual(response({ provider_probe_resp: {} }).payload, { available: true, probe: null });
+  assert.deepEqual(response({ provider_probe_resp: { unsupported: true } }).payload, {
+    available: false,
+  });
+
+  const request = decodeClientFrame(
+    encodeRequestFrame("logs-1", "diagnostics.logs", { anything: 1 }, "agent-1"),
+  );
+  assert.equal(request.payload.value.payload.case, "diagnosticsLogs");
+  const logs = {
+    files: [{ name: "k-brain.log", content: "line\n", truncated: true, originalBytes: 859552 }],
+  };
+  assert.deepEqual(response({ diagnostics_logs_resp: { logs_json: JSON.stringify(logs) } }).payload, {
+    available: true,
+    logs,
+  });
+  assert.deepEqual(response({ diagnostics_logs_resp: { unsupported: true } }).payload, {
+    available: false,
+  });
+});

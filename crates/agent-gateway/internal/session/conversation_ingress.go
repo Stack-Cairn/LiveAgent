@@ -247,13 +247,34 @@ func (m *Manager) ingestChatControl(agentID, requestID string, control *gatewayv
 				return
 			}
 		}
-		s.runFinishedLocked(stream, runID, controlType, errorCode, message, nil, now)
+		s.runFinishedLocked(stream, runID, controlType, errorCode, message, runFailureExtra(controlType, control.GetErrorDetail()), now)
 	case "queued_in_gui":
 		s.markRunQueuedInGUILocked(stream, runID, now)
 	case "accepted", "delivered", "claimed", "starting":
 		record := s.runRecordLocked(agentID, runID, conversationID)
 		s.markRunQueuedLocked(stream, runID, record.clientRequestID, now)
 	}
+}
+
+// runFailureExtra is the run_finished payload a failed control adds: the
+// backend's classification of the failure, in K-brain's own field names. Peers
+// that send no detail (or a detail without a kind) add nothing.
+func runFailureExtra(controlType string, detail *gatewayv2.ChatErrorDetail) map[string]any {
+	kind := strings.TrimSpace(detail.GetKind())
+	if controlType != "failed" || kind == "" {
+		return nil
+	}
+	out := map[string]any{"kind": kind}
+	if status := detail.GetUpstreamStatus(); status > 0 {
+		out["upstream_status"] = status
+	}
+	if message := strings.TrimSpace(detail.GetProviderMessage()); message != "" {
+		out["provider_message"] = message
+	}
+	if stage := strings.TrimSpace(detail.GetStage()); stage != "" {
+		out["stage"] = stage
+	}
+	return map[string]any{"error_detail": out}
 }
 
 // markRunQueuedInGUILocked handles a command the desktop app parked in its

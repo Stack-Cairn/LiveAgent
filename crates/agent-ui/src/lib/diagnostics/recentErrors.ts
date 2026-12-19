@@ -17,7 +17,16 @@ import {
 } from "./redact";
 
 const MAX_ENTRIES = 200;
+/** `source` of a failed turn (see turnFailures.ts). */
+export const TURN_FAILURE_SOURCE = "turn";
+// Failed turns are what a report is about, so they are kept apart from the
+// ring buffers: a burst of console errors after a failure cannot evict it.
+const MAX_TURN_ENTRIES = 20;
 const MAX_MESSAGE_CHARS = 2000;
+// Text is scrubbed before it is clipped to MAX_MESSAGE_CHARS: a cut through the
+// middle of a key would leave a fragment no pattern recognises. This larger
+// bound only keeps the scrub itself cheap for very long messages.
+const MAX_SCRUB_CHARS = MAX_MESSAGE_CHARS * 4;
 
 type CaptureTarget = {
   console: Pick<Console, "error" | "warn">;
@@ -49,8 +58,10 @@ function formatConsoleArguments(
   counts: RedactionCounts = emptyRedactionCounts(),
 ): string {
   const text = args.map((arg) => stringifyArgument(arg, counts)).join(" ");
-  const clipped = text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}…` : text;
-  return redactText(clipped, { counts });
+  const scrubbed = redactText(text.slice(0, MAX_SCRUB_CHARS), { counts });
+  return scrubbed.length > MAX_MESSAGE_CHARS || text.length > MAX_SCRUB_CHARS
+    ? `${scrubbed.slice(0, MAX_MESSAGE_CHARS)}…`
+    : scrubbed;
 }
 
 export function createDiagnosticsCapture(
@@ -59,17 +70,42 @@ export function createDiagnosticsCapture(
 ): DiagnosticsCapture {
   const errorEntries: DiagnosticsLogEntry[] = [];
   const logEntries: DiagnosticsLogEntry[] = [];
+  const turnEntries: DiagnosticsLogEntry[] = [];
   const push = (list: DiagnosticsLogEntry[], entry: DiagnosticsLogEntry) => {
     list.push(entry);
     if (list.length > MAX_ENTRIES) list.splice(0, list.length - MAX_ENTRIES);
   };
+  const pushTurn = (entry: DiagnosticsLogEntry) => {
+    turnEntries.push(entry);
+    if (turnEntries.length <= MAX_TURN_ENTRIES) return;
+    // Drop the oldest failure by time, not by arrival: a replayed session
+    // records its old failures late and must not evict the current one.
+    let oldest = 0;
+    for (let index = 1; index < turnEntries.length; index += 1) {
+      if (turnEntries[index].at < turnEntries[oldest].at) oldest = index;
+    }
+    turnEntries.splice(oldest, 1);
+  };
+  // Readers get one list in order of arrival, as if there were a single buffer.
+  const arrival = new WeakMap<DiagnosticsLogEntry, number>();
+  let arrivals = 0;
+  const withTurns = (list: readonly DiagnosticsLogEntry[]) =>
+    turnEntries.length === 0
+      ? [...list]
+      : [...list, ...turnEntries].sort(
+          (left, right) => (arrival.get(left) ?? 0) - (arrival.get(right) ?? 0),
+        );
   // `counts` carries what formatting already removed, so the export preview can
   // report it even though only scrubbed text is kept in memory.
   const store = (
     entry: Omit<DiagnosticsLogEntry, "at" | "redactions"> & { at?: number },
     counts: RedactionCounts,
   ) => {
-    const message = redactText(entry.message.slice(0, MAX_MESSAGE_CHARS), { counts });
+    // One extra character keeps the ellipsis a clipped console message ends with.
+    const message = redactText(entry.message.slice(0, MAX_SCRUB_CHARS), { counts }).slice(
+      0,
+      MAX_MESSAGE_CHARS + 1,
+    );
     const complete: DiagnosticsLogEntry = {
       at: entry.at ?? now(),
       level: entry.level,
@@ -77,6 +113,11 @@ export function createDiagnosticsCapture(
       message,
       ...(totalRedactions(counts) > 0 ? { redactions: counts } : {}),
     };
+    arrival.set(complete, arrivals++);
+    if (complete.source === TURN_FAILURE_SOURCE) {
+      pushTurn(complete);
+      return;
+    }
     push(logEntries, complete);
     if (complete.level === "error") push(errorEntries, complete);
   };
@@ -108,8 +149,8 @@ export function createDiagnosticsCapture(
   target.addEventListener?.("unhandledrejection", onRejection);
 
   return {
-    errors: () => [...errorEntries],
-    log: () => [...logEntries],
+    errors: () => withTurns(errorEntries),
+    log: () => withTurns(logEntries),
     record,
     dispose() {
       target.console.error = originalError;
