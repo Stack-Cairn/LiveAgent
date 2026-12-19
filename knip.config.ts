@@ -164,7 +164,7 @@ export default {
   // unplugin-icons virtual modules.
   ignoreUnresolved: ["^~icons/"],
   // Tools the scripts call that are not npm binaries.
-  ignoreBinaries: ["mise", "rustc", "tauri", "cargo", "go", "buf", "protoc", "xvfb-run", "dbus-run-session"],
+  ignoreBinaries: ["mise", "rustc", "tauri", "cargo", "go", "buf", "protoc", "xvfb-run", "dbus-run-session", "adb"],
   workspaces: {
     ".": {
       entry: ["scripts/**/*.mjs", "crates/agent-gateway/test/**/*.{mjs,js}"],

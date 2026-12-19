@@ -70,12 +70,15 @@ func NewServer(cfg *config.Config, sm *session.Manager, tokens *agenttoken.Store
 	s := &Server{cfg: cfg, sm: sm, tokens: tokens}
 	if cfg != nil && cfg.KBrainURL != "" && cfg.KBrainAgentID != "" {
 		if client, err := kbrain.New(cfg.KBrainURL, cfg.KBrainToken, nil); err == nil {
+			client.EphemeralPort = cfg.KBrainEphemeralPort
 			queuePath := ""
 			if cfg.AgentDB != "" {
 				queuePath = cfg.AgentDB + ".kbrain-queue.json"
 			}
 			relay, relayErr := kbrain.NewRelayWithQueueState(client, cfg.KBrainAgentID, kbrain.ModelRef{Provider: cfg.KBrainProvider, Model: cfg.KBrainModel}, "", queuePath, s.kbrainCallbacks(cfg.KBrainAgentID))
-			if relayErr == nil {
+			if relayErr != nil {
+				slog.Error("K-brain target unavailable", "err", relayErr)
+			} else {
 				callbacks := s.kbrainCallbacks(cfg.KBrainAgentID)
 				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				if err := relay.EnableBackendQueue(ctx, callbacks); err != nil {

@@ -40,6 +40,7 @@ RELEASE_TAG ?=
 .PHONY: proto proto-check webui gateway-build gateway-docker-build gateway-docker-run gateway-docker-smoke build-linux build-linux-amd build-linux-arm
 .PHONY: clean check-rust-target-% check-macos-signing-identity check-macos-notary-profile desktop-store-macos-notary-profile desktop-wait-macos-notary desktop-staple-macos desktop-verify-macos
 .PHONY: check-fast check-all check-strict
+.PHONY: mobile-android-backend mobile-android-check mobile-android-debug mobile-android-release mobile-ios-check mobile-ios-simulator
 
 all: build gateway-build
 
@@ -169,6 +170,26 @@ dev-stack-status:
 
 dev-stack-logs:
 	node scripts/dev-stack.mjs logs
+
+# KBRAIN_SOURCE builds a local K-brain checkout instead of the locked revision.
+MOBILE_ANDROID_ABIS ?= arm64-v8a
+mobile-android-backend: webui
+	node scripts/release/build-android-backend.mjs $(addprefix --abi ,$(MOBILE_ANDROID_ABIS)) $(if $(KBRAIN_SOURCE),--source-dir "$(KBRAIN_SOURCE)")
+
+mobile-android-check:
+	cd crates/agent-mobile/android && sh gradlew testDebugUnitTest lintDebug
+
+mobile-android-debug: mobile-android-backend
+	cd crates/agent-mobile/android && sh gradlew assembleDebug
+
+mobile-android-release: mobile-android-backend
+	cd crates/agent-mobile/android && sh gradlew assembleRelease
+
+mobile-ios-check:
+	cd crates/agent-mobile/ios && swift test
+
+mobile-ios-simulator:
+	cd crates/agent-mobile/ios && xcodebuild build -project LiveAgent.xcodeproj -scheme LiveAgent -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
 
 check-fast:
 	node scripts/check.mjs fast
@@ -335,6 +356,13 @@ help:
 	@printf "  %-34s %s\n" "make build-linux" "构建 agent-gateway Linux amd64 二进制"
 	@printf "  %-34s %s\n" "make build-linux-arm" "构建 agent-gateway Linux arm64 二进制"
 	@printf "  %-34s %s\n" "make build-windows" "构建 agent-gateway Windows amd64 二进制"
+	@printf "\n%s\n" "Mobile"
+	@printf "  %-34s %s\n" "make mobile-android-backend" "为 APK 编译 K-brain 与 Gateway（可用 KBRAIN_SOURCE、MOBILE_ANDROID_ABIS 覆盖）"
+	@printf "  %-34s %s\n" "make mobile-android-check" "Android 单元测试与 lint"
+	@printf "  %-34s %s\n" "make mobile-android-debug" "构建 Android 调试 APK"
+	@printf "  %-34s %s\n" "make mobile-android-release" "构建 Android 发布 APK（签名见 docs/architecture/mobile.md）"
+	@printf "  %-34s %s\n" "make mobile-ios-check" "iOS 核心逻辑测试"
+	@printf "  %-34s %s\n" "make mobile-ios-simulator" "构建 iOS 模拟器版本（需要 macOS + Xcode）"
 	@printf "\n%s\n" "Maintenance"
 	@printf "  %-34s %s\n" "make all" "同时构建 GUI 和 agent-gateway"
 	@printf "  %-34s %s\n" "make clean" "清理 agent-gateway 构建产物"

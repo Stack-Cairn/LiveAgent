@@ -21,6 +21,10 @@ const headerSource = readFileSync(
   new URL("../../../agent-ui/src/components/chat/ChatHeader.tsx", import.meta.url),
   "utf8",
 );
+const addMenuSource = readFileSync(
+  new URL("../../../agent-ui/src/components/chat/ComposerAddMenu.tsx", import.meta.url),
+  "utf8",
+);
 const composerSource = readFileSync(
   new URL("../../../agent-ui/src/pages/chat/ChatComposerBar.tsx", import.meta.url),
   "utf8",
@@ -106,19 +110,21 @@ test("provider groups keep a reachable edit affordance", () => {
 test("upload stays leftmost before model controls in the composer toolbar", () => {
   assert.match(composerSource, /<ComposerModelControls/);
   // 上传入口是 Codex 风格的 + 菜单。触发键按菜单可用性禁用(aria-label 用
-  // addMenuTooltip),上传专属限制(需要 workdir 等)下沉到上传菜单项自身——
+  // addMenuTooltip 传入的 tooltip),上传专属限制(需要 workdir 等)下沉到上传菜单项自身——
   // plan 开关不依赖上传前置条件,不得被 uploadDisabled 连坐锁死。
-  assert.match(composerSource, /aria-label=\{addMenuTooltip\}/);
-  assert.match(composerSource, /disabled=\{composerAddMenuDisabled\}/);
-  assert.match(composerSource, /onSelect=\{onPickReadableFiles\}\s+disabled=\{uploadDisabled\}/);
-  assert.match(composerSource, /onSelect=\{onPickWorkspaceFolder\}\s+disabled=\{uploadDisabled\}/);
-  assert.match(composerSource, /chat\.upload\.files/);
-  assert.match(composerSource, /chat\.upload\.folder/);
-  assert.match(composerSource, /<FolderOpen/);
-  assert.doesNotMatch(composerSource, /chat\.upload\.filesAndFolders/);
+  assert.match(composerSource, /tooltip=\{addMenuTooltip\}\s+disabled=\{composerAddMenuDisabled\}/);
+  assert.match(composerSource, /onPickFiles: onPickReadableFiles/);
+  assert.match(composerSource, /onPickFolder: onPickWorkspaceFolder/);
+  assert.match(addMenuSource, /disabled=\{disabled\}\s+aria-label=\{tooltip\}/);
+  assert.match(addMenuSource, /onSelect=\{actions\.onPickFiles\}\s+disabled=\{uploadDisabled\}/);
+  assert.match(addMenuSource, /onSelect=\{actions\.onPickFolder\}\s+disabled=\{uploadDisabled\}/);
+  assert.match(addMenuSource, /chat\.upload\.files/);
+  assert.match(addMenuSource, /chat\.upload\.folder/);
+  assert.match(addMenuSource, /<FolderOpen/);
+  assert.doesNotMatch(addMenuSource, /chat\.upload\.filesAndFolders/);
   assert.match(composerSource, /<CommandSafetyModeSelector/);
   assert.ok(
-    composerSource.indexOf("aria-label={addMenuTooltip}") <
+    composerSource.indexOf("<ComposerAddMenu") <
       composerSource.indexOf("<CommandSafetyModeSelector"),
   );
   assert.ok(

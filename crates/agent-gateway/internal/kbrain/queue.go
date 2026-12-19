@@ -398,7 +398,7 @@ func (r *Relay) restoreQueue(cb Callbacks) error {
 	if err := json.Unmarshal(data, &document); err != nil {
 		return fmt.Errorf("decode kbrain queue state: %w", err)
 	}
-	if document.Version != 1 || document.Target != r.target || document.Backend != r.client.BaseURL ||
+	if document.Version != 1 || document.Target != r.target || !r.client.isBackend(document.Backend) ||
 		document.Sessions == nil || document.Items == nil || document.Revisions == nil || document.Edits == nil || document.Dedupe == nil {
 		return errors.New("invalid kbrain queue state or target mismatch")
 	}

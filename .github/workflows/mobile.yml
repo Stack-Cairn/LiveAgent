@@ -1,0 +1,202 @@
+name: Mobile
+
+# Compiles and tests the Android and iOS apps in crates/agent-mobile. Nothing
+# is released here; the debug APK for phones is attached to the run.
+on:
+  pull_request:
+    paths:
+      - "crates/agent-mobile/**"
+      - "scripts/release/build-android-backend.mjs"
+      - "scripts/release/kbrain.lock.json"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "crates/agent-mobile/**"
+      - "scripts/release/build-android-backend.mjs"
+      - "scripts/release/kbrain.lock.json"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 22.19.0
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            crates/agent-mobile/android/**/*.gradle.kts
+            crates/agent-mobile/android/gradle/wrapper/gradle-wrapper.properties
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: crates/agent-gateway/go.mod
+          cache-dependency-path: crates/agent-gateway/go.sum
+
+      - name: Test and lint
+        working-directory: crates/agent-mobile/android
+        run: sh gradlew --console=plain testDebugUnitTest lintDebug
+
+      - name: Build the WebUI
+        run: |
+          npm install -g pnpm@10.32.1
+          pnpm install --frozen-lockfile --filter @liveagent/gateway-webui...
+          pnpm --dir crates/agent-gateway/web run build
+
+      # One APK per ABI: phones get arm64-v8a, x86_64 is only for the emulator
+      # below. The runner image ships an NDK and sets ANDROID_NDK_HOME.
+      - name: Build the APKs
+        env:
+          # setup-go sets "local"; K-brain may need a newer Go than the Gateway.
+          GOTOOLCHAIN: auto
+        run: |
+          set -euo pipefail
+          mkdir -p apk
+          for abi in arm64-v8a x86_64; do
+            node scripts/release/build-android-backend.mjs --abi "$abi"
+            (cd crates/agent-mobile/android && sh gradlew --console=plain assembleDebug)
+            cp crates/agent-mobile/android/app/build/outputs/apk/debug/app-debug.apk "apk/liveagent-$abi-debug.apk"
+          done
+          ls -l apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: liveagent-android-arm64-debug
+          path: apk/liveagent-arm64-v8a-debug.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: liveagent-android-emulator
+          path: apk/liveagent-x86_64-debug.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  android-smoke:
+    name: Android on an emulator
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: liveagent-android-emulator
+          path: apk
+
+      - name: Start the emulator
+        env:
+          IMAGE: system-images;android-36;google_apis;x86_64
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --licenses >/dev/null
+          "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" >/dev/null
+          # Both tools have to agree on the place; their defaults differ on the runners.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$tools/avdmanager" create avd --name smoke --package "$IMAGE" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # Started permissive, the zygote leaves out the seccomp filter, which on
+          # x86_64 (not on phones) stops the Gateway's SQLite; see mobile.md.
+          nohup "$ANDROID_HOME/emulator/emulator" -avd smoke -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader -memory 4096 -selinux permissive > emulator.log 2>&1 &
+          emulator=$!
+          for _ in $(seq 120); do
+            kill -0 "$emulator" || { cat emulator.log; exit 1; }
+            booted=$(timeout 10 "$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') || true
+            if [ "$booted" = 1 ]; then exit 0; fi
+            sleep 5
+          done
+          cat emulator.log
+          exit 1
+
+      - name: Enforce SELinux again
+        run: |
+          set -euo pipefail
+          adb root
+          adb wait-for-device
+          adb shell setenforce 1
+          test "$(adb shell getenforce | tr -d '\r')" = Enforcing
+
+      - name: Install the app and use it
+        run: node crates/agent-mobile/test/android-smoke.mjs apk/liveagent-x86_64-debug.apk smoke
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: liveagent-android-smoke
+          path: |
+            smoke
+            emulator.log
+
+  bridge:
+    name: Injected bridge script
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        # The test runs the script in jsdom, a dev dependency of the WebUI.
+        run: |
+          npm install -g pnpm@10.32.1
+          pnpm install --frozen-lockfile --filter @liveagent/gateway-webui...
+
+      - name: Test
+        run: node --test crates/agent-mobile/test/bridge.test.mjs
+
+  ios:
+    name: iOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Test core
+        working-directory: crates/agent-mobile/ios
+        run: swift test
+
+      - name: Build for the simulator
+        working-directory: crates/agent-mobile/ios
+        run: |
+          xcodebuild build \
+            -project LiveAgent.xcodeproj \
+            -scheme LiveAgent \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO

@@ -1,3 +1,4 @@
+import { isPhoneApp } from "@liveagent/adapters/appShell";
 import { isDesktopChatHeaderInset } from "@liveagent/adapters/chatHeaderChrome";
 import type { AppSettings } from "@liveagent/app/lib/settings";
 import { PanelLeft, Settings } from "@liveagent/ui/components/IconSet";
@@ -46,6 +47,8 @@ export const ChatHeader = memo(function ChatHeader(props: ChatHeaderProps) {
   const { t } = useLocale();
   const sidebarToggleShortcut = useSidebarToggleShortcut();
   const desktopTitleBarInset = isDesktopChatHeaderInset();
+  // A phone header has no room for theme and settings: the account menu has them.
+  const hideAppActions = isPhoneApp();
   const sidebarToggleLabel = t(sidebarOpen ? "sidebar.closeSidebar" : "tooltip.openSidebar");
 
   return (
@@ -102,8 +105,10 @@ export const ChatHeader = memo(function ChatHeader(props: ChatHeaderProps) {
         className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
       >
         {preThemeActions}
-        <ThemeToggleButton theme={settings.theme} onToggle={onToggleTheme} />
-        {!sidebarOpen && !desktopTitleBarInset ? (
+        {hideAppActions ? null : (
+          <ThemeToggleButton theme={settings.theme} onToggle={onToggleTheme} />
+        )}
+        {!hideAppActions && !sidebarOpen && !desktopTitleBarInset ? (
           <ShortcutTooltip label={t("tooltip.settings")} side="bottom">
             <IconButton
               label={t("tooltip.settings")}

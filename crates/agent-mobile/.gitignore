@@ -1,0 +1,14 @@
+# Android
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+android/app/src/main/jniLibs/
+*.jks
+*.keystore
+
+# iOS
+ios/.build/
+ios/build/
+xcuserdata/
+*.xcworkspace/

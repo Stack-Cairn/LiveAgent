@@ -1,4 +1,5 @@
-import { ChevronDown, LogOut, User } from "@liveagent/ui/components/IconSet";
+import { ChevronDown, LogOut, Server, Settings, User } from "@liveagent/ui/components/IconSet";
+import { useNextThemeAction } from "@liveagent/ui/components/ThemeToggleButton";
 import { Button } from "@liveagent/ui/components/ui/button";
 import {
   DropdownMenu,
@@ -10,6 +11,8 @@ import {
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import type { ReactNode } from "react";
+import { isMobileShell, isStandaloneApp, requestGatewayChange } from "@/lib/mobileShell";
+import type { Theme } from "@/lib/settings";
 
 type UserMenuAgentStatus = "online" | "offline" | "reconnecting" | "unknown";
 
@@ -31,6 +34,10 @@ type UserMenuProps = {
   agentStatus: UserMenuAgentStatus;
   agentSelector?: ReactNode;
   onLogout: () => void;
+  /** The header hides these two in the standalone app. */
+  theme: Theme;
+  onToggleTheme: () => void;
+  onOpenSettings: () => void;
 };
 
 export function UserMenu(props: UserMenuProps) {
@@ -42,8 +49,12 @@ export function UserMenu(props: UserMenuProps) {
     agentStatus,
     agentSelector,
     onLogout,
+    theme,
+    onToggleTheme,
+    onOpenSettings,
   } = props;
   const { t } = useLocale();
+  const nextTheme = useNextThemeAction(theme);
   const statusLabel =
     agentStatus === "online"
       ? t("settings.devicesOnlineStatus")
@@ -94,13 +105,33 @@ export function UserMenu(props: UserMenuProps) {
       <DropdownMenuContent variant="soft" align="end" sideOffset={8}>
         {agentSelector}
         <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={onLogout}
-          className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-        >
-          <LogOut className="size-3.5" />
-          {t("common.logout")}
-        </DropdownMenuItem>
+        {isStandaloneApp() && (
+          <>
+            <DropdownMenuItem onSelect={onToggleTheme} className="gap-2">
+              <nextTheme.Icon className="size-3.5" />
+              {nextTheme.label}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenSettings()} className="gap-2">
+              <Settings className="size-3.5" />
+              {t("tooltip.settings")}
+            </DropdownMenuItem>
+          </>
+        )}
+        {isMobileShell() && (
+          <DropdownMenuItem onSelect={requestGatewayChange} className="gap-2">
+            <Server className="size-3.5" />
+            {t("gatewayWeb.mobile.changeGateway")}
+          </DropdownMenuItem>
+        )}
+        {!isStandaloneApp() && (
+          <DropdownMenuItem
+            onSelect={onLogout}
+            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+          >
+            <LogOut className="size-3.5" />
+            {t("common.logout")}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );

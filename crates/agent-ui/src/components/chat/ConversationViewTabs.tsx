@@ -51,7 +51,8 @@ export function ConversationViewTabs(props: {
             )}
           >
             <Icon className="size-3.5" />
-            <span>{t(tab.labelKey)}</span>
+            {/* Phones have no room for the words next to the header buttons. */}
+            <span className="max-520:sr-only">{t(tab.labelKey)}</span>
           </TabsTrigger>
         );
       })}

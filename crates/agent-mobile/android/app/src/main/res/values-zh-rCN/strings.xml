@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiveAgent</string>
+    <string name="retry">重试</string>
+    <string name="no_app_for_link">没有可以打开此链接的应用。</string>
+    <string name="no_file_picker">没有可用的文件选择器。</string>
+    <string name="folder_upload_unsupported">安卓客户端不支持上传文件夹，请直接选择文件。</string>
+    <string name="download_saved">已保存</string>
+    <string name="download_failed">文件保存失败。</string>
+    <string name="download_too_large">文件过大，无法在客户端保存。</string>
+    <string name="starting">正在启动 LiveAgent…</string>
+    <string name="error_backend">LiveAgent 启动失败</string>
+    <string name="error_page">页面无法打开</string>
+    <string name="error_webview_outdated">请在应用商店更新 Android System WebView（或 Chrome）后重试。</string>
+    <string name="notification_channel">后台运行</string>
+    <string name="notification_title">LiveAgent 正在运行</string>
+    <string name="notification_stop">停止</string>
+</resources>

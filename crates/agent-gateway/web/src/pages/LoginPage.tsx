@@ -14,6 +14,7 @@ import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import { type FormEvent, useState } from "react";
 import { isGatewayAuthErrorKey } from "@/lib/gatewayAuth";
+import { isMobileShell, requestGatewayChange } from "@/lib/mobileShell";
 
 type LoginPageProps = {
   token: string;
@@ -297,6 +298,16 @@ export function LoginPage({ token, error, isSubmitting, onTokenChange, onSubmit 
             <p className="mt-16px text-center text-xs text-muted-foreground/60 max-640:text-xs max-380:mt-12px">
               {t("login.rememberHint")}
             </p>
+            {isMobileShell() && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mt-8px w-full"
+                onClick={requestGatewayChange}
+              >
+                {t("gatewayWeb.mobile.changeGateway")}
+              </Button>
+            )}
           </form>
         </div>
       </div>

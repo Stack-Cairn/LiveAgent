@@ -14,6 +14,7 @@ LiveAgent 是 K-brain 的桌面和 Web 交互端：模型请求、Agent、工具
 | [architecture/gui.md](architecture/gui.md) | 桌面 GUI、Tauri commands/services/runtime、设置与本地执行 | 前端与桌面端开发 |
 | [architecture/gateway.md](architecture/gateway.md) | Go Gateway 的 HTTP/WebSocket（v2）、Session Manager、缓冲与认证 | Gateway 开发与排障 |
 | [architecture/webui.md](architecture/webui.md) | 浏览器 WebUI、socket 客户端、会话流订阅、状态与安全边界 | WebUI 开发 |
+| [architecture/mobile.md](architecture/mobile.md) | Android 单机应用与 iOS 客户端的结构、安全边界和构建 | 移动端开发 |
 | [architecture/protocols.md](architecture/protocols.md) | GUI 与 Gateway、WebUI 与 Gateway 的协议合同 | 联调与协议改造 |
 | [features/chat-runtime.md](features/chat-runtime.md) | 对话运行时、模型层、流式、压缩、hooks、上传与重发 | Chat 功能开发 |
 | [features/workspace-groups.md](features/workspace-groups.md) | 工作空间分组创建流程、共享侧栏实现与界面预览 | 前端开发与使用者 |
