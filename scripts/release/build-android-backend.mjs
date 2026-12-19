@@ -60,8 +60,7 @@ export async function buildAndroidBackend(options = {}) {
     let revision = "local";
     if (!kbrain) {
       kbrain = join(temporary, "source");
-      // Set while the revision the desktop app bundles has no Android support yet.
-      revision = lock.androidSourceRevision ?? lock.sourceRevision;
+      revision = lock.sourceRevision;
       run("git", ["clone", "--no-checkout", "--", lock.repository, kbrain], { stdio: "inherit" });
       run("git", ["-C", kbrain, "checkout", "--detach", revision], { stdio: "inherit" });
     }

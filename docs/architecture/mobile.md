@@ -79,7 +79,7 @@ make mobile-android-debug    # app/build/outputs/apk/debug/app-debug.apk
 make mobile-android-release  # 配置签名后输出 app-release.apk，否则为未签名包
 ```
 
-后两个命令会先执行 `mobile-android-backend`，由 `scripts/release/build-android-backend.mjs` 编译 K-brain 与 Gateway 并放入 `app/src/main/jniLibs`（不提交）。K-brain 默认取 `kbrain.lock.json` 锁定的版本；其中的 `androidSourceRevision`（可选）只对 Android 生效，用于桌面端锁定的版本尚未包含 Android 适配时。源码缺少适配会直接报错。
+后两个命令会先执行 `mobile-android-backend`，由 `scripts/release/build-android-backend.mjs` 编译 K-brain 与 Gateway 并放入 `app/src/main/jniLibs`（不提交）。K-brain 默认取 `kbrain.lock.json` 锁定的版本，与桌面端相同。源码缺少 Android 适配会直接报错。
 
 | Make 变量 | 说明 |
 |---|---|
