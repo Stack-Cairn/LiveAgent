@@ -42,7 +42,6 @@ import {
   readTurnErrorDetail,
   type TurnErrorDetail,
 } from "@liveagent/ui/lib/chat/turnError";
-import { recordTurnFailure } from "@liveagent/ui/lib/diagnostics/turnFailures";
 import type { Locale } from "../../i18n/config";
 import type { ConversationViewState } from "../chat/conversation/conversationState";
 import { appendMessagesToConversation } from "../chat/conversation/conversationState";
@@ -62,6 +61,7 @@ import { aiReviewTitle, localizeAIReviewReason } from "./reviewNotice";
 import { createKBrainSessionFor } from "./sessionRoles";
 import { isSubagentEventType } from "./subagentEvents";
 import { displayImageResultDetails, kbrainToolImages } from "./toolImages";
+import { acceptedRunIds, recordDesktopTurnFailure } from "./turnFailureRecord";
 import type {
   KBrainClientToolRequest,
   KBrainClientToolResult,
@@ -624,7 +624,7 @@ export async function runKBrainTurn(params: KBrainTurnParams): Promise<Assistant
   try {
     const message = await executeKBrainTurn(params);
     if (message.stopReason === "error") {
-      recordDesktopTurnFailure(params, message.errorMessage ?? "", message);
+      recordDesktopTurnFailure(params, message.errorMessage ?? "", message.errorDetail);
     }
     return message;
   } catch (error) {
@@ -637,41 +637,6 @@ export async function runKBrainTurn(params: KBrainTurnParams): Promise<Assistant
     params.onStatus?.(null);
   }
 }
-
-/**
- * Puts a failed turn into the diagnostics capture. This is the data path every
- * desktop turn takes (chat, scheduled tasks, turns synced to the Gateway), so
- * the failure is recorded once whether or not a transcript renders it.
- */
-function recordDesktopTurnFailure(
-  params: KBrainTurnParams,
-  error: string,
-  message?: AssistantMessage,
-) {
-  try {
-    // Absent when the turn failed before K-brain accepted a run.
-    const runId = acceptedRunIds.get(params);
-    recordTurnFailure({
-      surface: "desktop",
-      error,
-      errorDetail: message?.errorDetail,
-      providerId: params.model.provider,
-      // The request's own model id: a failure message K-brain synthesises
-      // names its model as "<model> @ <provider>".
-      model: params.model.model,
-      ...(runId ? { runId } : {}),
-    });
-  } catch {
-    // Diagnostics must never change the outcome of a turn.
-  }
-}
-
-/**
- * The run K-brain accepted for a turn, keyed by the turn's params object. It
- * lets the wrapper name the run of a failure whether the turn returned or
- * threw, without adding a field to the returned message.
- */
-const acceptedRunIds = new WeakMap<KBrainTurnParams, string>();
 
 async function executeKBrainTurn(params: KBrainTurnParams): Promise<AssistantMessage> {
   if (params.options?.client_tools?.length) {

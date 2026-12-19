@@ -69,7 +69,7 @@ export type DiagnosticsProxyStatus = {
 };
 
 /** One remembered "test connection" result (see `probeResults.ts`). */
-export type DiagnosticsProbeEntry = {
+type DiagnosticsProbeEntry = {
   providerId: string;
   at: number;
   result: ProviderProbeResult;
@@ -661,7 +661,7 @@ export async function createDiagnosticsZip(
 /** Characters of one file the export dialog renders; the saved file is never clipped. */
 export const DIAGNOSTICS_PREVIEW_MAX_CHARS = 64 * 1024;
 
-export type DiagnosticsFilePreview = {
+type DiagnosticsFilePreview = {
   text: string;
   /** Which part is shown when the file is longer than the preview limit. */
   clipped: "none" | "head" | "tail";

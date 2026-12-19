@@ -10,9 +10,9 @@
 import type { TurnErrorDetail } from "../chat/turnError";
 import { getDiagnosticsCapture, TURN_FAILURE_SOURCE } from "./recentErrors";
 
-export type TurnFailureSurface = "desktop" | "webui";
+type TurnFailureSurface = "desktop" | "webui";
 
-export type TurnFailureRecord = {
+type TurnFailureRecord = {
   surface: TurnFailureSurface;
   /** The error exactly as the backend reported it. */
   error: string;

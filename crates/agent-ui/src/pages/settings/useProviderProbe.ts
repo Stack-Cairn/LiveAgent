@@ -19,7 +19,7 @@ type ProviderProbeState =
  * `unsupported` only after the backend answered that it lacks the probe;
  * `unknown` when the check itself failed (backend starting, timeout).
  */
-export type ProviderProbeAvailability = "checking" | "available" | "unsupported" | "unknown";
+type ProviderProbeAvailability = "checking" | "available" | "unsupported" | "unknown";
 
 export type ProviderProbeController = {
   availability: ProviderProbeAvailability;

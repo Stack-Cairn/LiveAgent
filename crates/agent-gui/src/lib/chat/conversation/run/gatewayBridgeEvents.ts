@@ -62,7 +62,7 @@ type GatewayBridgeEventControllerParams = {
 };
 
 /** A failed run's `error_detail` as the desktop holds it (camelCase once read). */
-export type GatewayBridgeErrorDetail = {
+type GatewayBridgeErrorDetail = {
   kind: string;
   upstreamStatus?: number;
   providerMessage?: string;

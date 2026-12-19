@@ -720,6 +720,33 @@ impl GatewayController {
         Ok(())
     }
 
+    /// 检测要等握手超时（约 1.5s），测速最长 10s；spawn 出去，别让 Ping、
+    /// 聊天探活（ChatPrepareTimeout 2s）在单线程调度循环里排队。
+    pub(crate) fn spawn_proxy_detect_response(
+        self: &std::sync::Arc<Self>,
+        request_id: String,
+        request: proto::ProxyDetectRequest,
+    ) -> Result<(), String> {
+        let this = std::sync::Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let result = match gateway_bridge::handle_proxy_detect(request).await {
+                Ok(response) => {
+                    this.send_agent_envelope(proto::AgentEnvelope {
+                        request_id: request_id.clone(),
+                        timestamp: now_unix_seconds(),
+                        payload: Some(proto::agent_envelope::Payload::ProxyDetectResp(response)),
+                    })
+                    .await
+                }
+                Err(error) => this.send_error_response(request_id, 400, error).await,
+            };
+            if let Err(error) = result {
+                eprintln!("handle proxy detect failed: {error}");
+            }
+        });
+        Ok(())
+    }
+
     pub(crate) async fn send_error_response(
         &self,
         request_id: String,

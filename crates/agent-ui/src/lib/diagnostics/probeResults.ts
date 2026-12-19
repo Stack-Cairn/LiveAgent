@@ -55,7 +55,7 @@ export type ProviderProbeInput = {
   model?: string;
 };
 
-export type RememberedProbeResult = { at: number; result: ProviderProbeResult };
+type RememberedProbeResult = { at: number; result: ProviderProbeResult };
 
 const MAX_REMEMBERED = 16;
 const results = new Map<string, RememberedProbeResult>();

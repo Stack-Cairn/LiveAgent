@@ -281,6 +281,77 @@ pub(crate) fn fetch_diagnostics_logs(
     )
 }
 
+impl super::GatewayController {
+    /// Answers a connection test from the WebUI. K-brain can run for 30 seconds,
+    /// so the relay goes to a blocking thread and the single-threaded dispatch
+    /// loop is not held up.
+    pub(crate) fn spawn_provider_probe_response(
+        self: &Arc<Self>,
+        request_id: String,
+        request: proto::ProviderProbeRequest,
+    ) -> Result<(), String> {
+        let this = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let app = this.app_handle.clone();
+            let outcome = tauri::async_runtime::spawn_blocking(move || {
+                handle_provider_probe(&app, request)
+            })
+            .await
+            .unwrap_or_else(|error| Err(format!("provider probe task failed: {error}")));
+            let result = match outcome {
+                Ok(response) => {
+                    this.send_agent_envelope(proto::AgentEnvelope {
+                        request_id: request_id.clone(),
+                        timestamp: super::now_unix_seconds(),
+                        payload: Some(proto::agent_envelope::Payload::ProviderProbeResp(response)),
+                    })
+                    .await
+                }
+                Err(error) => this.send_error_response(request_id, 502, error).await,
+            };
+            if let Err(error) = result {
+                eprintln!("handle provider probe failed: {error}");
+            }
+        });
+        Ok(())
+    }
+
+    /// Answers the diagnostics export with K-brain's redacted log tails, read
+    /// on a blocking thread like the probe.
+    pub(crate) fn spawn_diagnostics_logs_response(
+        self: &Arc<Self>,
+        request_id: String,
+        request: proto::DiagnosticsLogsRequest,
+    ) -> Result<(), String> {
+        let this = Arc::clone(self);
+        tauri::async_runtime::spawn(async move {
+            let app = this.app_handle.clone();
+            let outcome = tauri::async_runtime::spawn_blocking(move || {
+                handle_diagnostics_logs(&app, request)
+            })
+            .await
+            .unwrap_or_else(|error| Err(format!("diagnostics logs task failed: {error}")));
+            let result = match outcome {
+                Ok(response) => {
+                    this.send_agent_envelope(proto::AgentEnvelope {
+                        request_id: request_id.clone(),
+                        timestamp: super::now_unix_seconds(),
+                        payload: Some(proto::agent_envelope::Payload::DiagnosticsLogsResp(
+                            response,
+                        )),
+                    })
+                    .await
+                }
+                Err(error) => this.send_error_response(request_id, 502, error).await,
+            };
+            if let Err(error) = result {
+                eprintln!("handle diagnostics logs failed: {error}");
+            }
+        });
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

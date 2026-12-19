@@ -17,10 +17,8 @@ import {
   List,
   Plus,
   RefreshCw,
-  Search,
   Settings,
   Trash2,
-  X,
 } from "@liveagent/ui/components/IconSet";
 import {
   FormField,
@@ -84,6 +82,7 @@ import {
 import { ProviderCredentialRow } from "./ProviderCredentialRow";
 import { ProviderHeaderNameInput } from "./ProviderHeaderNameInput";
 import type { ProviderModalViewModel } from "./ProviderModal";
+import { ProviderModelSearch } from "./ProviderModelSearch";
 import {
   customHeaderIssueMessage,
   DialogSwitch,
@@ -381,39 +380,7 @@ export function ProviderModalView({ viewModel }: { viewModel: ProviderModalViewM
                 <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl bg-settings-tile">
                   {/* Wraps at any width: three actions do not fit beside the search in a narrow tile. */}
                   <div className="flex flex-wrap items-center gap-2 border-b bg-muted/30 p-2.5">
-                    <div className="relative min-w-40 flex-1 max-[720px]:basis-full">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                      <Input
-                        variant="plain"
-                        value={modelSearch}
-                        className="h-8 pl-9 pr-9 text-xs shadow-none"
-                        placeholder={t("settings.searchModels")}
-                        aria-label={t("settings.searchModels")}
-                        autoComplete="off"
-                        spellCheck={false}
-                        onChange={(event) => setModelSearch(event.currentTarget.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape" && modelSearch) {
-                            event.stopPropagation();
-                            setModelSearch("");
-                          }
-                        }}
-                      />
-                      {modelSearch ? (
-                        <button
-                          type="button"
-                          className={cn(
-                            "absolute right-0 top-0 flex size-8 items-center justify-center",
-                            "rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-                          )}
-                          onClick={() => setModelSearch("")}
-                          title={t("settings.clearModelSearch")}
-                          aria-label={t("settings.clearModelSearch")}
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      ) : null}
-                    </div>
+                    <ProviderModelSearch value={modelSearch} onChange={setModelSearch} t={t} />
                     <RefreshButton
                       aria-busy={fetchingModels}
                       type="button"

@@ -20,7 +20,7 @@ function errorText(error: unknown): string {
  * K-brain's answer to `GET /v1/diagnostics/logs` (`{ files: [...] }`), as log
  * files for the bundle. Entries without a name or text content are dropped.
  */
-export function readBackendLogFiles(answer: unknown): DiagnosticsLogFile[] {
+function readBackendLogFiles(answer: unknown): DiagnosticsLogFile[] {
   const files = (answer as { files?: unknown } | null)?.files;
   if (!Array.isArray(files)) return [];
   const out: DiagnosticsLogFile[] = [];
