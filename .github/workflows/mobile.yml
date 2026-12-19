@@ -105,7 +105,9 @@ jobs:
         run: |
           set -euo pipefail
           trap 'rm -f "$LIVEAGENT_ANDROID_KEYSTORE"' EXIT
-          (umask 077 && base64 --decode <<<"$KEYSTORE_BASE64" > "$LIVEAGENT_ANDROID_KEYSTORE")
+          # Windows tools add CRLF and BEGIN/END lines.
+          (umask 077 && sed '/^-----/d' <<<"$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$LIVEAGENT_ANDROID_KEYSTORE")
+          keytool -list -keystore "$LIVEAGENT_ANDROID_KEYSTORE" -storepass:env LIVEAGENT_ANDROID_KEYSTORE_PASSWORD
           (cd crates/agent-mobile/android && sh gradlew --console=plain assembleRelease)
           apk=apk/liveagent-arm64-v8a.apk
           cp crates/agent-mobile/android/app/build/outputs/apk/release/app-release.apk "$apk"

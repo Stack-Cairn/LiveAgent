@@ -7,7 +7,7 @@
 | 入口 | Workflow | 动作 |
 |---|---|---|
 | PR / `main` push | `.github/workflows/ci.yml` | 跑 Gateway、WebUI、GUI、Tauri Rust 测试和 proto 一致性检查。 |
-| 移动端目录变更 / 手动触发 | `.github/workflows/mobile.yml` | 构建 Android 调试包并在模拟器上冒烟测试，测试并构建 iOS 模拟器版本；不签名、不发布。 |
+| 移动端目录变更 / 手动触发 | `.github/workflows/mobile.yml` | 构建 Android 调试包并在模拟器上冒烟测试，测试并构建 iOS 模拟器版本；main 和手动触发时另外构建签名的 Android 安装包；不发布。 |
 | 每日定时 | `.github/workflows/update-model-catalog.yml` | 刷新模型能力目录；仅在数据变化时由 GitHub Actions 创建或更新待审核 PR。 |
 | `v*` tag / 手动指定 tag | `.github/workflows/gateway-docker.yml` | 构建并推送 `vX.Y.Z` 与 `latest` Gateway 镜像。 |
 | `v*` tag / 手动指定 tag | `.github/workflows/desktop-release.yml` | 并行构建 macOS Intel、macOS Apple Silicon、Windows x64 和 Linux x64 桌面包，并上传到 GitHub Release。 |
@@ -106,6 +106,17 @@ macOS signed/notarized release 需要这些 secrets：
 | `TAURI_SIGNING_PRIVATE_KEY` | Tauri updater 私钥，用于生成 release 更新包签名。 |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Tauri updater 私钥密码；无密码时可为空。 |
 | `TAURI_UPDATER_PUBLIC_KEY` | Tauri updater 公钥，会编译进桌面端用于校验更新包。 |
+
+Android 签名安装包（`mobile.yml`）需要这些 secrets：
+
+| Secret | 说明 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | 签名文件（`.jks` / `.keystore`）的 base64。 |
+| `ANDROID_KEYSTORE_PASSWORD` | 签名文件口令。 |
+| `ANDROID_KEY_ALIAS` | 密钥别名。 |
+| `ANDROID_KEY_PASSWORD` | 密钥口令。 |
+
+手机只接受同一证书签名的更新，所以签名文件必须另行备份：GitHub Secrets 写入后无法读出，丢失后用户只能卸载重装。`mobile.yml` 里的 `CERTIFICATE_SHA256` 记录证书指纹，换了证书构建会失败。
 
 脚本化写入 GitHub 配置：
 
