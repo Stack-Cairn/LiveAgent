@@ -179,9 +179,11 @@ jobs:
       - name: Enforce SELinux again
         run: |
           set -euo pipefail
-          adb root
-          adb wait-for-device
-          adb shell setenforce 1
+          # adbd may still drop connections right after boot, and restarts as root.
+          for _ in $(seq 12); do
+            if timeout 10 adb root && timeout 30 adb wait-for-device && timeout 10 adb shell setenforce 1; then break; fi
+            sleep 5
+          done
           test "$(adb shell getenforce | tr -d '\r')" = Enforcing
 
       - name: Install the app and use it
