@@ -118,6 +118,7 @@ LiveAgent 是一个 **本地优先** 的 AI Agent 桌面客户端。它将大语
 ### 🌐 远程 Gateway
 
 - **浏览器随处访问** — Go 网关(WebSocket + Protobuf),WebUI 远程操控本地 Agent
+- **手机客户端** — Android 应用内置 K-brain,装上即可单独使用;iOS 应用连接你自己的 Gateway(目前需[从源码构建](docs/architecture/mobile.md))
 - **断线可恢复** — 有界 seq window 补齐短时断线,桌面端持久化兜底
 
 ---
@@ -302,6 +303,8 @@ location / {
 | `make desktop-build-macos-release` | macOS 签名发布构建 |
 | `make build-linux` | Linux amd64 网关 |
 | `make build-linux-arm` | Linux arm64 网关 |
+| `make mobile-android-debug` | 构建 Android 调试 APK |
+| `make mobile-ios-simulator` | 构建 iOS 模拟器版本(macOS) |
 | `make proto` | 重新生成 Protobuf 代码 |
 | `make clean` | 清理构建产物 |
 
@@ -327,11 +330,13 @@ LiveAgent/
 │   │   │   └── prompt/           #   System Prompt 模板
 │   │   └── src-tauri/            # Rust 后端 (Tauri)
 │   │
-│   └── agent-gateway/            # Go 网关服务
-│       ├── cmd/gateway/          #   入口
-│       ├── internal/             #   核心实现
-│       ├── proto/v2/             #   Protobuf 定义
-│       └── web/                  #   嵌入式 WebUI
+│   ├── agent-gateway/            # Go 网关服务
+│   │   ├── cmd/gateway/          #   入口
+│   │   ├── internal/             #   核心实现
+│   │   ├── proto/v2/             #   Protobuf 定义
+│   │   └── web/                  #   嵌入式 WebUI
+│   │
+│   └── agent-mobile/             # Android (Kotlin) 与 iOS (Swift) 客户端
 │
 ├── docs/                         # 项目文档
 │   ├── architecture/             #   架构设计

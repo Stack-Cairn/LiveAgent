@@ -24,6 +24,8 @@
 | `make proto` | 生成 Gateway proto。 |
 | `make webui` | 构建 Gateway WebUI 静态资源。 |
 | `make gateway-build` | proto + webui + Gateway 构建。 |
+| `make mobile-android-debug` | 构建 Android 调试 APK；环境要求见 [移动客户端架构](../architecture/mobile.md)。 |
+| `make mobile-ios-simulator` | 在 macOS 上构建 iOS 模拟器版本。 |
 
 ## 包管理与子项目
 
@@ -34,6 +36,8 @@
 | GUI frontend | `crates/agent-gui/package.json` | 桌面 React/Tauri 前端依赖与脚本。 |
 | Gateway | `crates/agent-gateway/go.mod` | Go Gateway 依赖。 |
 | Gateway WebUI | `crates/agent-gateway/web/package.json` | 浏览器 WebUI 依赖与构建脚本。 |
+| Android 客户端 | `crates/agent-mobile/android/app/build.gradle.kts` | Kotlin 应用，内置 K-brain 与 Gateway。 |
+| iOS 客户端 | `crates/agent-mobile/ios/LiveAgent.xcodeproj` | Swift WKWebView 壳。 |
 
 桌面开发和打包也需要 Go：Tauri 启动前会从当前工作区源码构建 Gateway sidecar，并嵌入对应
 WebUI。先使用根 `mise.toml` 对齐 Go、Node、pnpm、Rust 等工具链，再在仓库根安装全部 workspace

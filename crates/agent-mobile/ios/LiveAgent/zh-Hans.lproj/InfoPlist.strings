@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "用于在聊天输入框中进行语音输入。";
+"NSCameraUsageDescription" = "用于拍照并作为消息附件发送。";
+"NSLocalNetworkUsageDescription" = "用于连接局域网中的 LiveAgent Gateway。";

@@ -1,0 +1,3 @@
+"NSMicrophoneUsageDescription" = "Used for voice input in the chat composer.";
+"NSCameraUsageDescription" = "Used when you take a photo to attach to a message.";
+"NSLocalNetworkUsageDescription" = "Used to connect to a LiveAgent Gateway on your local network.";

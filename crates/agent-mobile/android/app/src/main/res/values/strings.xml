@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LiveAgent</string>
+    <string name="retry">Retry</string>
+    <string name="no_app_for_link">No app can open this link.</string>
+    <string name="no_file_picker">No file picker is available.</string>
+    <string name="folder_upload_unsupported">Folder upload is not available in the Android app. Select the files instead.</string>
+    <string name="download_saved">Saved</string>
+    <string name="download_failed">Could not save the file.</string>
+    <string name="download_too_large">This file is too large to save from the app.</string>
+    <string name="starting">Starting LiveAgent…</string>
+    <string name="error_backend">LiveAgent could not start</string>
+    <string name="error_page">The page could not be opened</string>
+    <string name="error_webview_outdated">Update Android System WebView (or Chrome) in your app store, then try again.</string>
+    <string name="notification_channel">Running in the background</string>
+    <string name="notification_title">LiveAgent is running</string>
+    <string name="notification_stop">Stop</string>
+</resources>

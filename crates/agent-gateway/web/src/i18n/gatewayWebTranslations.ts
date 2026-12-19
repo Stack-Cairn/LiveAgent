@@ -5,6 +5,7 @@ export const GATEWAY_WEB_TRANSLATIONS = {
     "gatewayWeb.noAgent": "没有可用的 Agent。",
     "gatewayWeb.sttSyncNeedsAgent": "桌面 Agent 未连接，无法同步 STT 配置",
     "gatewayWeb.backToChat": "返回聊天",
+    "gatewayWeb.mobile.changeGateway": "更换网关",
     "gatewayWeb.pathPrompt.cancel": "取消",
     "gatewayWeb.pathPrompt.confirm": "确认",
     "gatewayWeb.pathPrompt.workdirTitle": "选择工作目录",
@@ -30,6 +31,7 @@ export const GATEWAY_WEB_TRANSLATIONS = {
     "gatewayWeb.sttSyncNeedsAgent":
       "The desktop Agent is not connected, so the STT configuration cannot be synced",
     "gatewayWeb.backToChat": "Back to chat",
+    "gatewayWeb.mobile.changeGateway": "Change Gateway",
     "gatewayWeb.pathPrompt.cancel": "Cancel",
     "gatewayWeb.pathPrompt.confirm": "Confirm",
     "gatewayWeb.pathPrompt.workdirTitle": "Choose working directory",

@@ -117,6 +117,7 @@ LiveAgent is a **local-first** AI agent desktop client. It deeply integrates lar
 ### 🌐 Remote Gateway
 
 - **Access from any browser** — Go gateway (WebSocket + Protobuf) with a WebUI for remotely controlling the local agent
+- **Phone apps** — the Android app bundles K-brain and runs on its own; the iOS app connects to your own Gateway (currently [built from source](docs/architecture/mobile.md))
 - **Disconnect recovery** — a bounded seq window replays short outages, with desktop-side persistence as the safety net
 
 ---
@@ -302,6 +303,8 @@ Expand the Development Guide below for the full set of Make commands.
 | `make desktop-build-macos-release` | macOS signed release build |
 | `make build-linux` | Linux amd64 gateway |
 | `make build-linux-arm` | Linux arm64 gateway |
+| `make mobile-android-debug` | Build the Android debug APK |
+| `make mobile-ios-simulator` | Build the iOS app for the simulator (macOS) |
 | `make proto` | Regenerate Protobuf code |
 | `make clean` | Clean build artifacts |
 
@@ -327,11 +330,13 @@ LiveAgent/
 │   │   │   └── prompt/           #   System prompt templates
 │   │   └── src-tauri/            # Rust backend (Tauri)
 │   │
-│   └── agent-gateway/            # Go gateway service
-│       ├── cmd/gateway/          #   Entry point
-│       ├── internal/             #   Core implementation
-│       ├── proto/v2/             #   Protobuf definitions
-│       └── web/                  #   Embedded WebUI
+│   ├── agent-gateway/            # Go gateway service
+│   │   ├── cmd/gateway/          #   Entry point
+│   │   ├── internal/             #   Core implementation
+│   │   ├── proto/v2/             #   Protobuf definitions
+│   │   └── web/                  #   Embedded WebUI
+│   │
+│   └── agent-mobile/             # Android (Kotlin) and iOS (Swift) apps
 │
 ├── docs/                         # Project docs
 │   ├── architecture/             #   Architecture design

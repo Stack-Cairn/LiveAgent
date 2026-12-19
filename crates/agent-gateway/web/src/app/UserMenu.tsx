@@ -1,4 +1,4 @@
-import { ChevronDown, LogOut, User } from "@liveagent/ui/components/IconSet";
+import { ChevronDown, LogOut, Server, User } from "@liveagent/ui/components/IconSet";
 import { Button } from "@liveagent/ui/components/ui/button";
 import {
   DropdownMenu,
@@ -10,6 +10,7 @@ import {
 import { useLocale } from "@liveagent/ui/i18n/index";
 import { cn } from "@liveagent/ui/lib/shared/utils";
 import type { ReactNode } from "react";
+import { isMobileShell, isStandaloneApp, requestGatewayChange } from "@/lib/mobileShell";
 
 type UserMenuAgentStatus = "online" | "offline" | "reconnecting" | "unknown";
 
@@ -93,14 +94,22 @@ export function UserMenu(props: UserMenuProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent variant="soft" align="end" sideOffset={8}>
         {agentSelector}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={onLogout}
-          className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
-        >
-          <LogOut className="size-3.5" />
-          {t("common.logout")}
-        </DropdownMenuItem>
+        {!isStandaloneApp() && <DropdownMenuSeparator />}
+        {isMobileShell() && (
+          <DropdownMenuItem onSelect={requestGatewayChange} className="gap-2">
+            <Server className="size-3.5" />
+            {t("gatewayWeb.mobile.changeGateway")}
+          </DropdownMenuItem>
+        )}
+        {!isStandaloneApp() && (
+          <DropdownMenuItem
+            onSelect={onLogout}
+            className="gap-2 text-destructive focus:bg-destructive/10 focus:text-destructive"
+          >
+            <LogOut className="size-3.5" />
+            {t("common.logout")}
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
