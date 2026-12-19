@@ -10,7 +10,7 @@
 | 移动端目录变更 / 手动触发 | `.github/workflows/mobile.yml` | 构建 Android 调试包并在模拟器上冒烟测试，测试并构建 iOS 模拟器版本；main 和手动触发时另外构建签名的 Android 安装包；不发布。 |
 | 每日定时 | `.github/workflows/update-model-catalog.yml` | 刷新模型能力目录；仅在数据变化时由 GitHub Actions 创建或更新待审核 PR。 |
 | `v*` tag / 手动指定 tag | `.github/workflows/gateway-docker.yml` | 构建并推送 `vX.Y.Z` 与 `latest` Gateway 镜像。 |
-| `v*` tag / 手动指定 tag | `.github/workflows/desktop-release.yml` | 并行构建 macOS Intel、macOS Apple Silicon、Windows x64 和 Linux x64 桌面包，并上传到 GitHub Release。 |
+| `v*` tag / 手动指定 tag | `.github/workflows/desktop-release.yml` | 并行构建 macOS Intel、macOS Apple Silicon、Windows x64、Linux x64 桌面包和签名的 Android arm64 安装包，并上传到 GitHub Release。 |
 
 ## 模型目录同步
 
@@ -107,7 +107,7 @@ macOS signed/notarized release 需要这些 secrets：
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Tauri updater 私钥密码；无密码时可为空。 |
 | `TAURI_UPDATER_PUBLIC_KEY` | Tauri updater 公钥，会编译进桌面端用于校验更新包。 |
 
-Android 签名安装包（`mobile.yml`）需要这些 secrets：
+Android 签名安装包（`desktop-release.yml`、`mobile.yml`）需要这些 secrets：
 
 | Secret | 说明 |
 |---|---|
@@ -116,7 +116,7 @@ Android 签名安装包（`mobile.yml`）需要这些 secrets：
 | `ANDROID_KEY_ALIAS` | 密钥别名。 |
 | `ANDROID_KEY_PASSWORD` | 密钥口令。 |
 
-手机只接受同一证书签名的更新，所以签名文件必须另行备份：GitHub Secrets 写入后无法读出，丢失后用户只能卸载重装。`mobile.yml` 里的 `CERTIFICATE_SHA256` 记录证书指纹，换了证书构建会失败。
+手机只接受同一证书签名的更新，所以签名文件必须另行备份：GitHub Secrets 写入后无法读出，丢失后用户只能卸载重装。`scripts/release/build-android-release.sh` 记录证书指纹，换了证书构建会失败。
 
 脚本化写入 GitHub 配置：
 
@@ -153,6 +153,7 @@ Keychain 中必须是带私钥的 `Developer ID Application` identity。若 macO
 | macOS Apple Silicon | `macos-14` | `LiveAgent-vX.Y.Z-macOS-aarch64.dmg`，以及 updater 使用的 `.app.tar.gz` / `.sig`。 |
 | Windows x64 | `windows-latest` | `LiveAgent-vX.Y.Z-Windows-x64.msi`、`LiveAgent-vX.Y.Z-Windows-x64-Setup.exe`，以及 updater 使用的 `.zip` / `.sig`。 |
 | Linux x64 | `ubuntu-latest` | `LiveAgent-vX.Y.Z-Linux-x86_64.AppImage`、`.deb`、`.rpm`，以及 updater 使用的 `.tar.gz` / `.sig`。 |
+| Android arm64 | `ubuntu-latest` | `LiveAgent-vX.Y.Z-Android-arm64.apk`，固定证书签名，不参与 updater。 |
 
 macOS DMG 的安装窗口布局（背景图、窗口尺寸、图标位置）落盘在 DMG 根目录的 `.DS_Store`。tauri-bundler 通过 AppleScript 驱动 Finder 写入这份文件，但只要检测到 `CI=true` 就会跳过这一步，产出没有任何布局的白底 DMG。因此 `make desktop-build-macos-release` 不直接发布 tauri-bundler 生成的 DMG，而是在 `.app` 签名校验通过后用 [dmgbuild](https://github.com/dmgbuild/dmgbuild)（`dmgbuild==1.6.5`，CI 由 `desktop-release.yml` 的 `Install deterministic DMG builder` 步骤安装）按 `scripts/release/macos-dmg-settings.py` 重新生成 DMG：dmgbuild 直接写入 Finder 元数据，不依赖 GUI 会话，布局在任何 runner 上都是确定的。随后 DMG 再签名、公证、stapler 校验，并用 `scripts/release/verify-macos-dmg.sh` 挂载校验 `.DS_Store`、`.background.png`、`LiveAgent.app` 与 `Applications` 链接是否齐全，缺失即中止发布。本地排查时可以直接对任意 DMG 运行该脚本（`make desktop-verify-macos` 也会执行它）。
 

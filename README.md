@@ -117,7 +117,7 @@ LiveAgent is a **local-first** AI agent desktop client. It deeply integrates lar
 ### 🌐 Remote Gateway
 
 - **Access from any browser** — Go gateway (WebSocket + Protobuf) with a WebUI for remotely controlling the local agent
-- **Phone apps** — the Android app bundles K-brain and runs on its own; the iOS app connects to your own Gateway (currently [built from source](docs/architecture/mobile.md))
+- **Phone apps** — the Android app bundles K-brain and runs on its own; the iOS app connects to your own Gateway (iOS is currently [built from source](docs/architecture/mobile.md))
 - **Disconnect recovery** — a bounded seq window replays short outages, with desktop-side persistence as the safety net
 
 ---
@@ -133,6 +133,7 @@ Installers are automatically built, signed, and published by GitHub Actions — 
 | macOS | Both Intel (x64) and Apple Silicon (aarch64) architectures |
 | Windows | x64; requires the WebView2 runtime (bundled with Windows 11) |
 | Linux | x86_64; requires WebKitGTK 4.1 (Ubuntu 22.04+ / Debian 12+, etc.) |
+| Android | 64-bit ARM (arm64), Android 8 or later |
 
 ### macOS
 
@@ -162,6 +163,12 @@ Choose by distribution from [Releases](https://github.com/Stack-Cairn/LiveAgent/
 | AppImage | Any distribution | `chmod +x`, then run directly |
 | DEB | Debian / Ubuntu family | `sudo dpkg -i LiveAgent-<version>-Linux-x86_64.deb` |
 | RPM | Fedora / openSUSE family | `sudo rpm -i LiveAgent-<version>-Linux-x86_64.rpm` |
+
+### Android
+
+Download `LiveAgent-<version>-Android-arm64.apk` from [Releases](https://github.com/Stack-Cairn/LiveAgent/releases/latest), open it on the phone and allow installing from this source. Newer versions install over older ones and keep your data.
+
+> K-brain is included, no Gateway needed. Git, Node and Python are not available on the phone.
 
 ### Need Remote Access? Deploy the Gateway
 
