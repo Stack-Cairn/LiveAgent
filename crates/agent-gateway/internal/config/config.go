@@ -61,6 +61,8 @@ type Config struct {
 	KBrainAgentID  string
 	KBrainProvider string
 	KBrainModel    string
+	// KBrainEphemeralPort: see kbrain.Client.EphemeralPort.
+	KBrainEphemeralPort bool
 	// ModelCatalogURL is the upstream runtime model catalog served at
 	// /api/public/model-catalog; empty disables the proxy.
 	ModelCatalogURL string
@@ -107,6 +109,7 @@ func Load() *Config {
 	flag.StringVar(&cfg.KBrainURL, "kbrain-url", getenv("LIVEAGENT_GATEWAY_KBRAIN_URL", ""), "K-brain backend URL for the remote chat target")
 	flag.StringVar(&cfg.KBrainToken, "kbrain-token", "", "K-brain backend bearer token (or LIVEAGENT_GATEWAY_KBRAIN_TOKEN)")
 	flag.StringVar(&cfg.KBrainAgentID, "kbrain-agent-id", getenv("LIVEAGENT_GATEWAY_KBRAIN_AGENT_ID", "kbrain"), "Gateway target id for K-brain remote chat")
+	flag.BoolVar(&cfg.KBrainEphemeralPort, "kbrain-ephemeral-port", getenv("LIVEAGENT_GATEWAY_KBRAIN_EPHEMERAL_PORT", "") == "true", "the loopback K-brain gets a new port on every start")
 	flag.StringVar(&cfg.KBrainProvider, "kbrain-provider", getenv("LIVEAGENT_GATEWAY_KBRAIN_PROVIDER", ""), "default K-brain provider for Gateway chat")
 	flag.StringVar(&cfg.KBrainModel, "kbrain-model", getenv("LIVEAGENT_GATEWAY_KBRAIN_MODEL", ""), "default K-brain model for Gateway chat")
 	os.Args = normalizeLegacyArgs(os.Args)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,6 +26,9 @@ type Client struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// EphemeralPort says that whoever starts this loopback K-brain lets it pick
+	// a new port every time: the port is then no part of its identity.
+	EphemeralPort bool
 
 	handshakeMu  sync.Mutex
 	handshake    Health
@@ -349,6 +353,24 @@ func New(baseURL, token string, httpClient *http.Client) (*Client, error) {
 		httpClient = &http.Client{}
 	}
 	return &Client{BaseURL: baseURL, Token: strings.TrimSpace(token), HTTP: httpClient}, nil
+}
+
+// isBackend reports whether a stored base URL names this client's K-brain.
+func (c *Client) isBackend(stored string) bool {
+	if stored == c.BaseURL {
+		return true
+	}
+	if !c.EphemeralPort {
+		return false
+	}
+	before, beforeErr := url.Parse(stored)
+	now, nowErr := url.Parse(c.BaseURL)
+	if beforeErr != nil || nowErr != nil {
+		return false
+	}
+	ip := net.ParseIP(now.Hostname())
+	return ip != nil && ip.IsLoopback() &&
+		before.Scheme == now.Scheme && before.Hostname() == now.Hostname() && before.Path == now.Path
 }
 
 func (c *Client) request(ctx context.Context, method, path string, input any, output any) (*http.Response, error) {

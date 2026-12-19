@@ -120,6 +120,8 @@ class LocalBackend(
                 "LIVEAGENT_GATEWAY_DESKTOP_PARENT" to "1",
                 "LIVEAGENT_GATEWAY_KBRAIN_URL" to kbrainUrl,
                 "LIVEAGENT_GATEWAY_KBRAIN_TOKEN" to kbrainToken,
+                // Without it the Gateway takes a restarted K-brain for another one and refuses it.
+                "LIVEAGENT_GATEWAY_KBRAIN_EPHEMERAL_PORT" to "true",
                 "LIVEAGENT_GATEWAY_IMAGE_KBRAIN_URL" to kbrainUrl,
                 "LIVEAGENT_GATEWAY_IMAGE_KBRAIN_TOKEN" to kbrainToken,
             ),

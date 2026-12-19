@@ -32,6 +32,7 @@ libgateway.so ──-kbrain-url 直连──> libkbrain.so ──HTTPS──> �
 - **程序以 `lib*.so` 命名**：Android 10 起应用只能执行安装器解压到 `nativeLibraryDir` 的文件，因此开启 `useLegacyPackaging`。
 - **必须用 NDK 和 cgo 编译**：Go 自带的 DNS 解析依赖 `/etc/resolv.conf`，Android 上没有。
 - **端口固定**：WebUI 的部分设置保存在浏览器存储里，按来源隔离。首次启动选定端口后一直沿用，被其他应用占用时才更换，此时这部分设置会重置。
+- **K-brain 端口不固定**：每次启动由系统分配。Gateway 默认按完整地址校验上次的队列状态，端口变化会被当成另一个 K-brain，因此 App 设置 `LIVEAGENT_GATEWAY_KBRAIN_EPHEMERAL_PORT=true`，校验时忽略本机地址的端口。
 - **K-brain 的 Android 适配**在 K-brain 仓库：SELinux 禁止应用创建硬链接，改为独占重命名（`internal/exclusive`）；Go 在 Android 上的 `time.Local` 恒为 UTC，改为读取 App 传入的 `TZ`。
 
 ### 数据与安全边界
@@ -103,7 +104,7 @@ make mobile-ios-simulator    # 模拟器构建，不签名
 `.github/workflows/mobile.yml` 在移动端相关文件变更时运行：
 
 - 构建 Android 调试包，手机用的 `liveagent-android-arm64-debug` 可从运行结果页下载；
-- 在 Android 16 模拟器上运行 `crates/agent-mobile/test/android-smoke.mjs`：安装后自动登录，聊天，执行命令，访问外网，并在 K-brain 被终止后恢复，截图和日志附在运行结果中；
+- 在 Android 16 模拟器上运行 `crates/agent-mobile/test/android-smoke.mjs`：安装后自动登录，聊天，执行命令，访问外网，在 K-brain 被终止后恢复，并在关闭再打开后继续工作，截图和日志附在运行结果中；
 - 测试 iOS 核心逻辑并构建模拟器版本。
 
 签名和商店发布尚未接入发布流程。

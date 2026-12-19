@@ -2,7 +2,8 @@
 //   node crates/agent-mobile/test/android-smoke.mjs <debug.apk> <output-dir>
 // Installs the APK, then drives its WebView over the DevTools protocol: the app
 // signs in by itself, chats with a mock model on this machine, runs a command
-// on the device, reaches the internet and recovers from a killed K-brain.
+// on the device, reaches the internet, recovers from a killed K-brain and works
+// again after the app was closed.
 // `--timeout <seconds>` per step; an emulator without KVM needs far more than 120.
 // `--cdp <http-url>` checks an already running WebUI in a desktop browser instead.
 import { execFileSync } from "node:child_process";
@@ -153,17 +154,32 @@ async function exercise(page) {
 
   const command = values.cdp ? "echo smoke-$((40+2))" : "echo smoke-$((40+2)) $(getprop ro.build.version.sdk) > a; cat a";
   const expected = values.cdp ? "smoke-42" : `smoke-42 ${shell("getprop ro.build.version.sdk")}`;
-  await chat(page, `run: ${command}`);
-  await waitFor("a command runs after approval", async () => {
-    await page.evaluate(`[...document.querySelectorAll("button")]
-      .find((item) => /^(Allow once|允许本次)/.test(item.innerText))?.click()`);
-    return (await page.text()).includes(`result: ${expected}`);
-  });
+  await runCommand(page, "a command runs after approval", command, expected);
 
   // The Gateway downloads the catalog itself: name resolution and TLS work on the device.
   await waitFor("the internet is reachable", () =>
     page.evaluate(`fetch("/api/public/model-catalog").then((response) => response.ok)`),
   );
+}
+
+/** Starts the app and connects to the page it opens. */
+async function launch() {
+  shell(`am start -W -n ${APP}/.MainActivity`);
+  await waitFor("K-brain and the Gateway run", () => programs().length === 2);
+  const pid = shell(`pidof ${APP}`);
+  const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
+  return waitFor("the page opens", () => connect(`http://127.0.0.1:${port}`));
+}
+
+const programs = () => shell("ps -A -o PID,NAME").match(/\d+(?= lib(kbrain|gateway)\.so)/g) ?? [];
+
+async function runCommand(page, name, command, expected) {
+  await chat(page, `run: ${command}`);
+  await waitFor(name, async () => {
+    await page.evaluate(`[...document.querySelectorAll("button")]
+      .find((item) => /^(Allow once|允许本次)/.test(item.innerText))?.click()`);
+    return (await page.text()).includes(`result: ${expected}`);
+  });
 }
 
 async function testDevice() {
@@ -174,14 +190,8 @@ async function testDevice() {
   const data = "files/liveagent/k-brain";
   const config = Buffer.from(JSON.stringify(CONFIG)).toString("base64");
   shell(`run-as ${APP} sh -c 'mkdir -p ${data} && echo ${config} | base64 -d > ${data}/config.json'`);
-  shell(`am start -W -n ${APP}/.MainActivity`);
 
-  const programs = () => shell(`ps -A -o PID,NAME`).match(/\d+(?= lib(kbrain|gateway)\.so)/g) ?? [];
-  await waitFor("K-brain and the Gateway run", () => programs().length === 2);
-
-  const pid = shell(`pidof ${APP}`);
-  const port = adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`).trim();
-  const page = await waitFor("the page opens", () => connect(`http://127.0.0.1:${port}`));
+  const page = await launch();
   await exercise(page);
   writeFileSync(join(output, "chat.png"), execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 26 }));
 
@@ -192,16 +202,15 @@ async function testDevice() {
     const now = programs();
     return now.length === 2 && now.every((item) => !before.includes(item));
   });
-  await chat(page, "run: echo again-$((1+1))");
-  await waitFor("the open page works again", async () => {
-    await page.evaluate(`[...document.querySelectorAll("button")]
-      .find((item) => /^(Allow once|允许本次)/.test(item.innerText))?.click()`);
-    return (await page.text()).includes("result: again-2");
-  });
+  await runCommand(page, "the open page works again", "echo again-$((1+1))", "again-2");
   page.close();
 
   shell(`am force-stop ${APP}`);
   await waitFor("nothing is left running after the app is gone", () => programs().length === 0, 30_000);
+
+  const reopened = await launch();
+  await runCommand(reopened, "the app works after a restart", "echo reopened-$((2+1))", "reopened-3");
+  reopened.close();
 }
 
 const model = await startModel();
