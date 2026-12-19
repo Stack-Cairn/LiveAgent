@@ -63,7 +63,10 @@ test("without a source directory the locked revision is built", () =>
     const lock = await readLock();
     const attempt = buildAndroidBackend({ ...options, sourceDir: undefined });
     await assert.rejects(attempt, /no Android support/); // The fake clone is empty.
-    assert.deepEqual([calls[0].args.at(-2), calls[1].args.at(-1)], [lock.repository, lock.sourceRevision]);
+    assert.deepEqual([calls[0].args.at(-2), calls[1].args.at(-1)], [
+      lock.repository,
+      lock.androidSourceRevision ?? lock.sourceRevision,
+    ]);
   }));
 
 test("a K-brain without Android support is refused and earlier programs stay", () =>

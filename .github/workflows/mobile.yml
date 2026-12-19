@@ -50,7 +50,6 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      # K-brain may ask for a newer Go; the go command then fetches that toolchain.
       - uses: actions/setup-go@v6
         with:
           go-version-file: crates/agent-gateway/go.mod
@@ -64,11 +63,14 @@ jobs:
         run: |
           npm install -g pnpm@10.32.1
           pnpm install --frozen-lockfile --filter @liveagent/gateway-webui...
-          pnpm --dir crates/agent-gateway/web build
+          pnpm --dir crates/agent-gateway/web run build
 
       # One APK per ABI: phones get arm64-v8a, x86_64 is only for the emulator
       # below. The runner image ships an NDK and sets ANDROID_NDK_HOME.
       - name: Build the APKs
+        env:
+          # setup-go sets "local"; K-brain may need a newer Go than the Gateway.
+          GOTOOLCHAIN: auto
         run: |
           set -euo pipefail
           mkdir -p apk
