@@ -81,6 +81,36 @@ test("a reply cut off by a failure reopens with its text and its error", () => {
   assert.deepEqual(turnErrorDetailOf(reply.rounds), { kind: "connection_lost" });
 });
 
+test("a legacy read timeout keeps the partial reply and respects newer failure details", () => {
+  const { classifyTurnError } = loader.loadModule("@liveagent/ui/lib/chat/turnError.ts");
+  const readTimeout = "net/http: request canceled (Client.Timeout or context cancellation while reading body)";
+  for (const [errorMessage, errorDetail, expected] of [
+    [readTimeout, undefined, "timeout"],
+    [readTimeout, { kind: "timeout", stage: "stream" }, "timeout"],
+    [readTimeout, { kind: "connection_lost" }, "connection"],
+    ["HTTP/1.1 408 Request Timeout", undefined, "timeout"],
+    ["HTTP/2 408", { kind: "connection_lost" }, "connection"],
+  ]) {
+    const entries = parseHistoryMessagesJson(
+      JSON.stringify([
+        { id: "u1", role: "user", content: "continue" },
+        {
+          id: "a1",
+          role: "assistant",
+          content: [{ type: "text", text: "55.3" }],
+          stopReason: "error",
+          errorMessage,
+          errorDetail,
+        },
+      ]),
+    );
+    const reply = buildRowsFromEntries(entries, "history").at(-1);
+    assert.equal(replyText(reply), "55.3");
+    assert.equal(turnErrorOf(reply.rounds), errorMessage);
+    assert.equal(classifyTurnError(turnErrorOf(reply.rounds), turnErrorDetailOf(reply.rounds)).kind, expected);
+  }
+});
+
 test("a failure's classification reaches the error row", () => {
   const entries = parseHistoryMessagesJson(
     JSON.stringify([

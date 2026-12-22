@@ -93,12 +93,16 @@ const AUTH =
   /invalid[_ ]api[_ ]key|incorrect api key|unauthori[sz]ed|authentication|permission denied/i;
 const RATE_LIMIT = /rate[_ ]limit|too many requests|quota exceeded/i;
 const SERVER = /server[_ ]error|internal server error|bad gateway|service unavailable|overloaded/i;
+// Older history may contain only Go's transport error. A bare "request
+// canceled" has no deadline evidence and must not be treated as a timeout.
+const LEGACY_TIMEOUT =
+  /\bcontext deadline exceeded\b|\bClient\.Timeout (?:exceeded while awaiting headers|or context cancellation while reading body)\b|\bstream stalled: no data received for \d/i;
 const CONNECTION =
   /unexpected eof|connection (?:reset|refused|closed|lost)|econnreset|socket hang up|broken pipe|network error|failed to fetch|stream ended|event stream ended|ended without a terminal event/i;
 
 function statusOf(raw: string): number | undefined {
   const match =
-    /^\s*(?:http\s+)?([1-5]\d\d)\b/i.exec(raw) ??
+    /^\s*(?:http(?:\/\d+(?:\.\d+)?)?\s+)?([1-5]\d\d)\b/i.exec(raw) ??
     /\bstatus(?:[ _]?code)?["']?\s*[:=]?\s*([1-5]\d\d)\b/i.exec(raw) ??
     /\b([45]\d\d)\s+(?:unauthorized|forbidden|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b/i.exec(
       raw,
@@ -127,6 +131,8 @@ export function classifyTurnError(
   }
   const status = statusOf(raw);
   const detail = normalizeErrorMessage(raw, "");
+  if (status === 408 || status === 504) return { kind: "timeout", status, detail, raw };
+  if (status === undefined && LEGACY_TIMEOUT.test(raw)) return { kind: "timeout", detail, raw };
   const kind: TurnErrorKind =
     status === 401 || status === 403 || (status === undefined && AUTH.test(raw))
       ? "auth"
