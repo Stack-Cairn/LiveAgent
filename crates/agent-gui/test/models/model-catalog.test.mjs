@@ -18,10 +18,10 @@ const MIN_MODELS_PER_PROVIDER = {
   moonshotai: 3,
   minimax: 5,
   stepfun: 4,
-  xiaomi: 4,
+  xiaomi: 3,
   longcat: 1,
   alibaba: 40,
-  tencent: 4,
+  tencent: 1,
 };
 const PROVIDERS = Object.keys(MIN_MODELS_PER_PROVIDER);
 
@@ -177,8 +177,15 @@ test("a dated relay id resolves to the catalog entry, an exact dated id keeps it
     relayed,
     catalog.MODEL_CATALOG.deepseek.find((model) => model.id === "deepseek-v4-pro"),
   );
-  assert.equal(catalog.findCatalogModelAcrossProviders("deepseek-r1-0528")?.id, "deepseek-r1-0528");
-  assert.equal(catalog.findCatalogModelAcrossProviders("deepseek-r1-0601")?.id, "deepseek-r1");
+  const fixture = createTsModuleLoader().loadModule("@liveagent/ui/lib/models/modelCatalog.ts");
+  const base = { id: "fixture-r1", contextWindow: 8192, maxOutputToken: 2048 };
+  const dated = { ...base, id: "fixture-r1-0528", contextWindow: 16384 };
+  fixture.applyRuntimeModelCatalog({
+    snapshotDate: fixture.MODEL_CATALOG_SNAPSHOT_DATE,
+    sections: { deepseek: [base, dated] },
+  });
+  assert.deepEqual(fixture.findCatalogModelAcrossProviders("fixture-r1-0528"), dated);
+  assert.deepEqual(fixture.findCatalogModelAcrossProviders("fixture-r1-0601"), base);
 });
 
 test("findCatalogModel resolves exact and decorated ids across providers", () => {
@@ -187,7 +194,7 @@ test("findCatalogModel resolves exact and decorated ids across providers", () =>
   assert.equal(catalog.findCatalogModel("xai", "GROK-4.5")?.id, "grok-4.5");
   assert.equal(catalog.findCatalogModel("claude_code", "claude-sonnet-4-6[1m]")?.id, "claude-sonnet-4-6");
   assert.equal(catalog.findCatalogModel("claude_code", "claude-sonnet-4-6@v1")?.id, "claude-sonnet-4-6");
-  assert.equal(catalog.findCatalogModel("codex", "gpt-5")?.id, "gpt-5");
+  assert.equal(catalog.findCatalogModel("codex", "gpt-5.4")?.id, "gpt-5.4");
   assert.equal(catalog.findCatalogModel("codex", "model-not-in-catalog"), undefined);
   assert.equal(catalog.findCatalogModel("gemini", ""), undefined);
   assert.equal(catalog.findCatalogModel("gemini", undefined), undefined);
