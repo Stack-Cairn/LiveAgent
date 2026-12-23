@@ -178,10 +178,14 @@ test("notes or standalone tools still end a tool stage, but never split the reas
   assert.equal(countWorkTraceToolCalls(entries), 2);
 });
 
-test("reasoning under a second stays out of the trace; untimed history reasoning stays", () => {
+test("the one-second reasoning threshold applies only while the turn runs", () => {
   const cases = [
     // [running, active, detailed, settledMs, visible]
-    [false, false, false, 400, false],
+    [false, false, false, 0, true],
+    [false, false, false, 161, true],
+    [false, false, false, 999, true],
+    [true, false, false, 999, false],
+    [true, false, false, 1_000, true],
     [false, false, false, 1_000, true],
     [false, false, false, null, true],
     [true, true, false, null, false],
@@ -510,7 +514,7 @@ test("a live turn grows one reasoning row once a second of reasoning has settled
   });
 });
 
-test("a settled turn hides reasoning under a second", () => {
+test("a settled turn keeps short reasoning alongside the tool without a zero-second label", () => {
   withFakeClock((advance) => {
     const view = mountTurn();
     const live = reasoningRound("s1", "Quick check.", { open: true });
@@ -521,10 +525,54 @@ test("a settled turn hides reasoning under a second", () => {
     view.render({ rounds: [done, answer], isLive: false, isStreaming: false, durationMs: 3_000 });
     const toggle = view.host.querySelector("[data-chat-work-trace] > button");
     act(() => toggle.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    assert.equal(view.host.querySelectorAll("[data-assistant-operation]").length, 1);
-    assert.deepEqual(view.reasoningLabels(), []);
+    assert.equal(view.host.querySelectorAll("[data-assistant-operation]").length, 2);
+    assert.deepEqual(view.reasoningLabels(), ["思考过程"]);
     view.unmount();
   });
+});
+
+test("a summary received after reply text is available on first expansion and after remount", () => {
+  withFakeClock((advance) => {
+    const summary = "Checked both totals.";
+    const answer = { kind: "text", id: "final-answer", text: "Done." };
+    const view = mountTurn();
+    const live = reasoningRound("f1", summary, { open: true });
+    const streaming = (blocks) =>
+      view.render({ rounds: [{ ...live, blocks }], isLive: true, isStreaming: true });
+    streaming([answer]);
+    streaming([answer, ...live.blocks]);
+    advance(161);
+    assert.deepEqual(view.reasoningLabels(), []);
+    const check = (turn, key) => {
+      const done = reasoningRound(key, summary, { stopReason: "stop" });
+      turn.render({ rounds: [{ ...done, blocks: [...done.blocks, answer] }], isLive: false, isStreaming: false });
+      const toggle = turn.host.querySelector("[data-chat-work-trace] > button");
+      assert.equal(toggle.getAttribute("aria-expanded"), "false");
+      act(() => toggle.click());
+      assert.deepEqual(turn.reasoningLabels(), ["思考过程"]);
+      act(() => turn.host.querySelector("[data-thinking-disclosure] > button").click());
+      assert.equal(turn.host.textContent.split(summary).length - 1, 1);
+      assert.equal(turn.host.textContent.split(answer.text).length - 1, 1);
+      turn.unmount();
+    };
+    check(view, "f1");
+    check(mountTurn(), "f2");
+  });
+});
+
+test("empty and redacted summaries stay hidden after the reply settles", () => {
+  for (const [text, redactToolContent] of [["  \n ", false], ["Private summary", true]]) {
+    const view = mountTurn();
+    const done = reasoningRound("p1", text, { stopReason: "stop" });
+    const answer = { kind: "text", id: "p1-a", text: "Public reply" };
+    view.render({ rounds: [{ ...done, blocks: [...done.blocks, answer] }], redactToolContent });
+    const toggle = view.host.querySelector("[data-chat-work-trace] > button");
+    if (toggle) act(() => toggle.click());
+    assert.deepEqual(view.reasoningLabels(), []);
+    assert.doesNotMatch(view.host.textContent, /Private summary/);
+    assert.match(view.host.textContent, /Public reply/);
+    view.unmount();
+  }
 });
 
 test("the status row steps aside while reply text streams and returns when it stalls", () => {
