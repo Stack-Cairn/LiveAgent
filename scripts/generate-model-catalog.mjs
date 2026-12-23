@@ -82,10 +82,12 @@ const SECTIONS = [
   { key: "moonshotai", sources: ["moonshotai-cn", "moonshotai"], min: 3 },
   { key: "minimax", sources: ["minimax-cn", "minimax"], min: 5 },
   { key: "stepfun", sources: ["stepfun"], min: 4 },
-  { key: "xiaomi", sources: ["xiaomi"], min: 4 },
+  // models.dev 下架 MiMo V2.5 后，xiaomi 分区只剩三款 V2.6 文本模型。
+  { key: "xiaomi", sources: ["xiaomi"], min: 3 },
   { key: "longcat", sources: ["longcat"], min: 1 },
   { key: "alibaba", sources: ["alibaba-cn", "alibaba"], min: 40 },
-  { key: "tencent", sources: ["tencent-coding-plan"], min: 4 },
+  // 腾讯 Coding Plan 下架旧混元模型后只剩 tc-code-latest。
+  { key: "tencent", sources: ["tencent-coding-plan"], min: 1 },
 ];
 
 // Models that must exist (with the expected thinking shape); their absence
@@ -96,7 +98,8 @@ const SECTIONS = [
 // which would otherwise silently strip modality data from every entry.
 const SENTINELS = [
   { section: "anthropic", id: "claude-sonnet-4-6", level: "high", off: true, inputModality: "image" },
-  { section: "openai", id: "gpt-5", level: "minimal" },
+  // 用仍由 models.dev 单独提供的条目检查推理强度和关闭选项。
+  { section: "openai", id: "gpt-5.4", level: "xhigh", off: true },
   // 272k Codex input budget + 128k models.dev output = 400k total window.
   // Fails when either upstream changes semantics or Codex lifts the default
   // session budget — both require re-evaluating the merge conversion above.

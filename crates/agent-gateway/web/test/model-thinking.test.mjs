@@ -32,7 +32,8 @@ test("web thinking wrappers delegate to the shared resolver", () => {
   ]);
   assert.equal(settings.isThinkingAlwaysOnForModel("claude_code", "claude-sonnet-4-6"), false);
   assert.equal(settings.isThinkingAlwaysOnForModel("xai", "grok-4.5"), true);
-  assert.equal(settings.isThinkingAlwaysOnForModel("codex", "gpt-5"), true);
+  assert.equal(thinking.resolveModelThinking("codex", "gpt-5.2-pro").fromCatalog, true);
+  assert.equal(settings.isThinkingAlwaysOnForModel("codex", "gpt-5.2-pro"), true);
   assert.deepEqual(settings.getKnownModelThinkingLevels("codex", "gpt-4o"), []);
   // DeepSeek 正式供应商的 V4 Responses 模型：low/high/max，思考可关。
   assert.deepEqual(settings.getKnownModelThinkingLevels("deepseek", "deepseek-v4-flash"), [

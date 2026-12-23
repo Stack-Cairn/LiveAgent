@@ -24,7 +24,7 @@ const LIVE_FIXTURE = {
   },
   deepseek: {
     models: {
-      "deepseek-flash": {
+      "deepseek-live-only-fixture": {
         reasoning: true,
         reasoning_options: [{ type: "toggle" }, { type: "effort", values: ["low", "high", "max"] }],
       },
@@ -121,6 +121,7 @@ test("ingest rebuilds the store, applies client-side-off for anthropic, and reje
 });
 
 test("resolveModelThinking prefers snapshot, then live supplement, then fallback", () => {
+  thinkingLive.ingestLiveThinkingCatalog(LIVE_FIXTURE);
   // 快照命中（含 thinking）：实时数据即使存在也不夺权。
   const snapshotHit = modelThinking.resolveModelThinking("deepseek", "deepseek-v4-flash");
   assert.equal(snapshotHit.fromCatalog, true);
@@ -132,8 +133,9 @@ test("resolveModelThinking prefers snapshot, then live supplement, then fallback
   assert.deepEqual(flash.levels, ["low", "high", "max"]);
   assert.equal(flash.alwaysOn, true);
 
-  // 快照未命中 + 实时命中：中转/供应商作用域都查不到的 deepseek-flash 走补充层。
-  const liveOnly = modelThinking.resolveModelThinking("codex", "deepseek-flash");
+  // 快照未命中 + 实时命中：中转/供应商作用域都查不到的 deepseek-live-only-fixture 走补充层。
+  const liveOnly = modelThinking.resolveModelThinking("codex", "deepseek-live-only-fixture");
+  assert.equal(liveOnly.fromCatalog, false);
   assert.deepEqual(
     { levels: liveOnly.levels, alwaysOn: liveOnly.alwaysOn, fromLive: liveOnly.fromLive },
     { levels: ["low", "high", "max"], alwaysOn: false, fromLive: true },
@@ -173,7 +175,7 @@ test("loadThinkingLiveSupplement fetches once per TTL and degrades silently on f
     shouldFail = true;
     assert.equal(await thinkingLive.loadThinkingLiveSupplement({ force: true }), false);
     assert.equal(fetchCalls, 2);
-    assert.equal(thinkingLive.resolveLiveThinking("deepseek-flash")?.levels.length, 3);
+    assert.equal(thinkingLive.resolveLiveThinking("deepseek-live-only-fixture")?.levels.length, 3);
   } finally {
     globalThis.fetch = previousFetch;
   }
