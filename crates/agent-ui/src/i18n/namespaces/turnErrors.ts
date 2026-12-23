@@ -16,7 +16,7 @@ registerTranslations({
     "chat.turnError.connection.title": "连接已中断",
     "chat.turnError.connection.body": "回复在完成前中断了，已收到的内容保留在上方。",
     "chat.turnError.timeout.title": "请求超时",
-    "chat.turnError.timeout.body": "供应商没有及时响应，这一轮已中止。请稍后重试。",
+    "chat.turnError.timeout.body": "请求超过时限，系统已自动取消。已收到的内容会保留，你可以重试。",
     "chat.turnError.contextLimit.title": "超出上下文长度",
     "chat.turnError.contextLimit.body":
       "这次请求超出了模型的上下文窗口。请压缩对话、开启新对话或缩短输入后重试。",
@@ -49,7 +49,7 @@ registerTranslations({
       "The reply was interrupted before it finished. Anything that already arrived is kept above.",
     "chat.turnError.timeout.title": "Request timed out",
     "chat.turnError.timeout.body":
-      "The provider did not respond in time, so this turn was stopped. Retry in a moment.",
+      "The request exceeded its time limit and was cancelled automatically. Any partial reply is kept. You can retry.",
     "chat.turnError.contextLimit.title": "Context length exceeded",
     "chat.turnError.contextLimit.body":
       "This request is larger than the model's context window. Compact the conversation, start a new one, or shorten the input, then retry.",

@@ -40,6 +40,34 @@ test("a reply cut off by a failure reopens with its text and the stored error", 
   assert.deepEqual(turnErrorDetailOf(item.rounds), { kind: "connection_lost" });
 });
 
+test("legacy body timeout keeps the partial reply and is not a manual stop", () => {
+  const error = "net/http: request canceled (Client.Timeout or context cancellation while reading body)";
+  const item = reply([
+    user("u1", "continue"),
+    { id: "m1", role: "assistant", content: [{ type: "text", text: "55.3" }], stop_reason: "error", error },
+  ]);
+  assert.equal(replyText(item), "55.3");
+  const info = classifyTurnError(turnErrorOf(item.rounds), turnErrorDetailOf(item.rounds));
+  assert.equal(info.kind, "timeout");
+  assert.equal(info.raw, error);
+  assert.equal(classifyTurnError(error, { kind: "connection_lost" }).kind, "connection");
+  for (const raw of [
+    "context deadline exceeded",
+    "Post: context deadline exceeded (Client.Timeout exceeded while awaiting headers)",
+    "Responses stream stalled: no data received for 2m0s",
+    "HTTP 408 Request Timeout",
+    "HTTP/1.1 408 Request Timeout",
+    "HTTP/2 408",
+    "504 Gateway Timeout",
+  ]) {
+    assert.equal(classifyTurnError(raw).kind, "timeout", raw);
+  }
+  for (const raw of ["net/http: request canceled", "context canceled", "invalid timeout setting"]) {
+    assert.equal(classifyTurnError(raw).kind, "unknown", raw);
+  }
+  assert.equal(classifyTurnError(`HTTP 503 ${error}`).kind, "server");
+});
+
 test("history's leading thinking block reopens as the turn's reasoning", () => {
   const [, assistant] = convertMessages([
     user("u1", "q"),

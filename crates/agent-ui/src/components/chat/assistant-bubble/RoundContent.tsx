@@ -102,15 +102,12 @@ export function useRunningToolActivity(entries: readonly AssistantTurnLayoutEntr
   }, [entries, t]);
 }
 
-/** Reasoning shorter than this stays out of the trace (it would only add noise). */
-const MIN_VISIBLE_REASONING_MS = 1_000;
+const MIN_LIVE_REASONING_MS = 1_000;
 
 /**
- * Whether the turn's merged reasoning row is worth a row. A settled turn shows
- * it unless its measured total is under a second (an unmeasured history turn
- * shows it untimed). While the turn runs it appears once a second of reasoning
- * has settled, so the status row stays the only live indicator; the detailed
- * view also shows it while it streams.
+ * Suppress brief reasoning rows while streaming, except in detailed progress.
+ * Once the turn ends, even a summary delivered with the final event must be
+ * available in the expanded trace, regardless of its measured duration.
  */
 export function shouldShowReasoningRow(options: {
   running: boolean;
@@ -119,9 +116,8 @@ export function shouldShowReasoningRow(options: {
   settledMs: number | null;
 }) {
   const { running, active, detailed, settledMs } = options;
-  if (running && active && detailed) return true;
-  if (settledMs === null) return !running;
-  return settledMs >= MIN_VISIBLE_REASONING_MS;
+  if (!running || (active && detailed)) return true;
+  return settledMs !== null && settledMs >= MIN_LIVE_REASONING_MS;
 }
 
 /** One row of the processing trace (see buildWorkTraceItems for the merge rule). */
