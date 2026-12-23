@@ -36,7 +36,7 @@ function makeDocument(mutate, { snapshotDate = laterDate() } = {}) {
   const document = plain(
     generator.buildCatalogJson(plain(bundled.MODEL_CATALOG), {
       snapshotDate,
-      generatedAt: "2026-10-31T00:00:00Z",
+      generatedAt: `${snapshotDate}T00:00:00Z`,
       commit: "review",
     }),
   );
@@ -180,15 +180,15 @@ test("review: chat model options follow a live catalog that only changes modalit
     "src/lib/settings/index.ts",
   );
   const { useChatModelSelection } = loadModule("src/pages/chat/runtime/useChatModelSelection.ts");
-  // gpt-4 在内置快照里是纯文本；运行期目录只把模态改成 text+image，限额不变。
+  // glm-4.7 仅从文本输入变为支持图像，限额保持不变。
   const settings = normalizeSettings({
     customProviders: [
       { id: "p", type: "codex", name: "relay", apiKey: "", baseUrl: "",
-        models: ["gpt-4"], activeModels: ["gpt-4"] },
+        models: ["glm-4.7"], activeModels: ["glm-4.7"] },
     ],
-    selectedModel: { customProviderId: "p", model: "gpt-4" },
+    selectedModel: { customProviderId: "p", model: "glm-4.7" },
   });
-  const selection = { customProviderId: "p", model: "gpt-4" };
+  const selection = { customProviderId: "p", model: "glm-4.7" };
   const cache = { current: new Map([["one", { selectedModel: selection, isSending: false, errorMessage: null }]]) };
   const rows = new Map([["one", { id: "one", selectedModelJson: JSON.stringify(selection) }]]);
   let snapshot;
@@ -212,7 +212,7 @@ test("review: chat model options follow a live catalog that only changes modalit
       await activateLive(
         catalogLive,
         makeDocument((sections) => {
-          sections.openai.find((entry) => entry.id === "gpt-4").inputModalities = ["text", "image"];
+          sections.zhipuai.find((entry) => entry.id === "glm-4.7").inputModalities = ["text", "image"];
         }),
       );
     });
@@ -243,9 +243,9 @@ test("review: chat model options follow a live catalog that only changes modalit
 
 test("review r2: real provider declarations survive the read-back and a live catalog", async () => {
   const { catalogLive, providerSettings, settings } = freshModules();
-  // gpt-4 在目录里有限额（8192/2048）；供应商声明的 32K/4K 不得被目录覆盖。
+  // glm-4.7 在目录里有限额（202752/131072）；供应商声明的 32K/4K 不得被目录覆盖。
   const document = kbrainDocument([
-    { ...kbrainProjectedModel({ id: "gpt-4", contextWindow: 32_768, maxOutputToken: 4_096, limitsSource: "provider" }),
+    { ...kbrainProjectedModel({ id: "glm-4.7", contextWindow: 32_768, maxOutputToken: 4_096, limitsSource: "provider" }),
       inputModalities: ["text"] },
   ]);
   const [provider] = providerSettings.appProvidersFromKBrain(document);
@@ -256,8 +256,8 @@ test("review r2: real provider declarations survive the read-back and a live cat
   await activateLive(
     catalogLive,
     makeDocument((sections) => {
-      const entry = sections.openai.find((item) => item.id === "gpt-4");
-      entry.contextWindow = 9_000;
+      const entry = sections.zhipuai.find((item) => item.id === "glm-4.7");
+      entry.contextWindow = 256_000;
     }),
   );
   const appSettings = { ...settings.getDefaultSettings(), customProviders: [provider] };

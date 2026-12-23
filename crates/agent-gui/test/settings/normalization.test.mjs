@@ -91,8 +91,8 @@ test("codex provider normalization strips route suffixes and keeps only configur
     type: "codex",
     baseUrl: " https://api.openai.com/v1/responses/ ",
     apiKey: " key ",
-    models: [" gpt-5 ", "gpt-5", { id: "gpt-5-mini", contextWindow: "64000", maxTokens: "4096" }],
-    activeModels: ["missing", "gpt-5", "gpt-5"],
+    models: [" gpt-5.2-pro ", "gpt-5.2-pro", { id: "gpt-5.4-mini", contextWindow: "64000", maxTokens: "4096" }],
+    activeModels: ["missing", "gpt-5.2-pro", "gpt-5.2-pro"],
     requestFormat: "not-valid",
     reasoning: "xhigh",
     promptCachingEnabled: true,
@@ -107,10 +107,10 @@ test("codex provider normalization strips route suffixes and keeps only configur
   assert.equal(provider.promptCachingEnabled, true);
   assert.equal(provider.promptCacheHintMode, "auto");
   assert.equal(provider.nativeWebSearchEnabled, false);
-  assert.deepEqual(provider.activeModels, ["gpt-5"]);
+  assert.deepEqual(provider.activeModels, ["gpt-5.2-pro"]);
   assert.deepEqual(
     provider.models.map((model) => model.id),
-    ["gpt-5", "gpt-5-mini"],
+    ["gpt-5.2-pro", "gpt-5.4-mini"],
   );
   assert.equal(provider.models[0].contextWindow, 400_000);
   assert.equal(provider.models[0].maxOutputToken, 128_000);
@@ -3054,9 +3054,9 @@ test("degenerate catalog limits (output == context window) are clamped in the sn
   const grok45 = settings.getProviderModelDefaults("xai", "grok-4.5");
   assert.equal(grok45.contextWindow, 500_000);
   assert.equal(grok45.maxOutputToken, 32_000);
-  const grokBuild = settings.getProviderModelDefaults("xai", "grok-build-0.1");
-  assert.equal(grokBuild.contextWindow, 256_000);
-  assert.equal(grokBuild.maxOutputToken, 32_000);
+  const grok46 = settings.getProviderModelDefaults("xai", "grok-4.6");
+  assert.equal(grok46.contextWindow, 500_000);
+  assert.equal(grok46.maxOutputToken, 32_000);
   // 非退化条目原样透传（grok-4.3 = 1M/30K）。
   const grok43 = settings.getProviderModelDefaults("xai", "grok-4.3");
   assert.equal(grok43.contextWindow, 1_000_000);
@@ -3096,8 +3096,8 @@ test("cross-provider models resolve real catalog limits instead of provider fall
     modelCatalog.PROVIDER_FALLBACK_LIMITS.claude_code,
   );
   const glmUnderCodex = settings.getProviderModelDefaults("codex", "glm-4.7");
-  assert.equal(glmUnderCodex.contextWindow, 204_800);
-  assert.equal(glmUnderCodex.maxOutputToken, 131_072);
+  assert.deepEqual(pickLimits(glmUnderCodex), catalogLimits("zhipuai", "glm-4.7"));
+  assert.notDeepEqual(pickLimits(glmUnderCodex), modelCatalog.PROVIDER_FALLBACK_LIMITS.codex);
   // 混合大小写目录 id（MiniMax-M2.1）：小写配置经索引小写别名命中。
   assert.equal(settings.getProviderModelDefaults("codex", "minimax-m2.1").contextWindow, 204_800);
   // 全目录未收录的模型仍吃本供应商兜底值。
