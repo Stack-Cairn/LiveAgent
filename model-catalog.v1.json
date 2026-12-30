@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "snapshotDate": "2026-12-28",
-  "generatedAt": "2026-12-28T22:59:18.590Z",
+  "snapshotDate": "2026-12-30",
+  "generatedAt": "2026-12-30T19:54:23.643Z",
   "generator": {
     "commit": "29cc1862ce1ec385bbbfdf0f1cbc1b4b4cc5f3be",
     "sources": [
@@ -2712,7 +2712,8 @@
         "maxOutputToken": 32000,
         "inputModalities": [
           "text",
-          "image"
+          "image",
+          "video"
         ],
         "thinking": {
           "levels": [
@@ -3312,5 +3313,5 @@
     "alibaba": 40,
     "tencent": 1
   },
-  "sha256": "b7018f146f9600127fccabacf1a3d00202548cd4b26bf6f8b04b72cfc92e5991"
+  "sha256": "617e708bfea7aaf62c7bd9ecc3d85fafa3869e8c64f2cc7987c5765825702acf"
 }
