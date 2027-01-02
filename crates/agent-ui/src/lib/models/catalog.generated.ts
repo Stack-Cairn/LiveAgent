@@ -26,7 +26,7 @@ export type CatalogModelEntry = {
 
 export type CatalogProviderId = "anthropic" | "google" | "openai" | "xai" | "deepseek" | "zhipuai" | "moonshotai" | "minimax" | "stepfun" | "xiaomi" | "longcat" | "alibaba" | "tencent";
 
-export const MODEL_CATALOG_SNAPSHOT_DATE = "2026-12-23";
+export const MODEL_CATALOG_SNAPSHOT_DATE = "2027-01-02";
 
 export const MODEL_CATALOG: Record<CatalogProviderId, readonly CatalogModelEntry[]> = {
   anthropic: [
@@ -70,8 +70,8 @@ export const MODEL_CATALOG: Record<CatalogProviderId, readonly CatalogModelEntry
     { id: "gemini-3.6-flash", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["minimal", "low", "medium", "high"], off: false } },
     { id: "gemini-3.7-flash", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
     { id: "gemini-3.8-flash", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
-    { id: "gemini-4-argon", contextWindow: 1048576, maxOutputToken: 32768, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
-    { id: "gemini-4-carbon", contextWindow: 1048576, maxOutputToken: 32768, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
+    { id: "gemini-4-argon", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
+    { id: "gemini-4-carbon", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high"], off: false } },
     { id: "gemini-4-hydrogen", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high", "xhigh"], off: false } },
     { id: "gemini-4-neon", contextWindow: 1048576, maxOutputToken: 65536, inputModalities: ["text", "image", "audio", "video", "pdf"], thinking: { levels: ["low", "medium", "high", "xhigh"], off: false } },
     { id: "gemini-embedding-001", contextWindow: 2048, maxOutputToken: 1, inputModalities: ["text"] },
@@ -170,6 +170,7 @@ export const MODEL_CATALOG: Record<CatalogProviderId, readonly CatalogModelEntry
     { id: "kimi-k3", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "high", "max"], off: false } },
     { id: "kimi-k3.1-pro", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "high", "max"], off: false } },
     { id: "kimi-k3.1-pro-highspeed", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "high", "max"], off: false } },
+    { id: "kimi-k3.2-flash", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "medium", "high", "xhigh", "max"], off: false } },
   ],
   minimax: [
     { id: "DeepSeek-Flash", contextWindow: 1000000, maxOutputToken: 393216, inputModalities: ["text", "image"], thinking: { levels: ["low", "high", "max"], off: true } },
@@ -185,6 +186,7 @@ export const MODEL_CATALOG: Record<CatalogProviderId, readonly CatalogModelEntry
     { id: "MiniMax-M4-Highspeed", contextWindow: 1000000, maxOutputToken: 262144, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "medium", "high", "xhigh", "max"], off: false } },
   ],
   stepfun: [
+    { id: "deepseek-v4.1-flash", contextWindow: 1000000, maxOutputToken: 384000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "high", "max"], off: true } },
     { id: "step-1o-turbo-vision", contextWindow: 32768, maxOutputToken: 8192, inputModalities: ["text", "image", "video"] },
     { id: "step-3.5-flash", contextWindow: 256000, maxOutputToken: 32000, inputModalities: ["text"], thinking: { levels: ["low", "high"], off: false } },
     { id: "step-3.5-flash-2603", contextWindow: 256000, maxOutputToken: 32000, inputModalities: ["text"], thinking: { levels: ["low", "high"], off: false } },
@@ -204,12 +206,11 @@ export const MODEL_CATALOG: Record<CatalogProviderId, readonly CatalogModelEntry
   ],
   alibaba: [
     { id: "deepseek-v4-flash-0731", contextWindow: 1000000, maxOutputToken: 384000, inputModalities: ["text"], thinking: { levels: ["low", "high", "max"], off: true } },
-    { id: "deepseek-v4.1-flash", contextWindow: 1000000, maxOutputToken: 384000, inputModalities: ["text", "image"], thinking: { levels: ["low", "high", "max"], off: true } },
     { id: "deepseek-v4.1-flash-1214", contextWindow: 1000000, maxOutputToken: 393216, inputModalities: ["text", "image"], thinking: { levels: ["low", "high", "max"], off: true } },
     { id: "glm-5.2-fast-preview", contextWindow: 1000000, maxOutputToken: 131072, inputModalities: ["text"], thinking: { levels: ["high", "max"], off: true } },
     { id: "glm-5.3-prime", contextWindow: 1000000, maxOutputToken: 131072, inputModalities: ["text"], thinking: { levels: ["low", "high", "max"], off: false } },
     { id: "kimi-k2.5", contextWindow: 262144, maxOutputToken: 98304, inputModalities: ["text", "image", "video"], thinking: { levels: ["minimal", "low", "medium", "high"], off: true } },
-    { id: "kimi-k3.1-pro-prime", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image"], thinking: { levels: ["low", "medium", "high", "max"], off: true } },
+    { id: "kimi-k3.1-pro-prime", contextWindow: 1048576, maxOutputToken: 32000, inputModalities: ["text", "image", "video"], thinking: { levels: ["low", "medium", "high", "max"], off: true } },
     { id: "qwen-deep-research", contextWindow: 1000000, maxOutputToken: 32768, inputModalities: ["text"] },
     { id: "qwen-doc-turbo", contextWindow: 131072, maxOutputToken: 8192, inputModalities: ["text"] },
     { id: "qwen-flash", contextWindow: 1000000, maxOutputToken: 32768, inputModalities: ["text"], thinking: { levels: ["minimal", "low", "medium", "high"], off: true } },
